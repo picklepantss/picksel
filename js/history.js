@@ -48,7 +48,14 @@ function structural(fn, label) {
 function applyEntry(e, dir) {
   if (!e) return;
   if (e.type === 'proj') { applyProjEntry(e, dir); compDirty = true; docVer++; return; }
+  if (e.stay) { // change to another asset made from here (e.g. drawing through a room into its tileset): apply without switching
+    const A = project.assets.find(x => x.id === e.aid); if (!A) return;
+    if (e.type === 'tprops') A.tileProps = { ...(dir < 0 ? e.before : e.after) };
+    else { const l = A.layers.find(x => x.id === e.lid); if (l) { const v = dir < 0 ? e.before : e.after; l.cels[e.f] = v ? v.slice() : null; } }
+    compDirty = true; docVer++; return;
+  }
   if (e.aid && e.aid !== doc.id && !switchAsset(e.aid, true)) return;
+  if (e.type === 'tiles') { doc.tiles = (dir < 0 ? e.before : e.after).slice(); compDirty = true; docVer++; return; }
   if (e.type === 'cel') {
     const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;
     const v = dir < 0 ? e.before : e.after; doc.layers[li].cels[e.f] = v ? v.slice() : null;

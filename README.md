@@ -16,6 +16,13 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Effects:** outline, inner outline, replace color. Canvas resize (anchored), scale, flip, rotate.
 - **Reference image** overlay (behind or in front, adjustable opacity, never exported).
 
+## Worlds
+- **Rooms:** Project → *Room*. A room is a tile map built from one of your tilesets.
+- **Tiles tool** (rooms only): paint, erase, box-fill and pick tiles from the tile strip.
+- **Draw through the room:** any pixel tool on a room edits the tileset itself — every copy of that tile, in every room, updates live. Toggle *Drawing on: room layer* for one-off details.
+- **Collision:** Tiles → *Collision*, tap a tile to cycle solid → one-way → none (applies to all copies). Exported to Godot physics.
+- **Godot room export:** TileMap scene (.tscn) + TileSet (.tres, with collision) + tileset PNG. In Godot 4.3+, accept the prompt to convert TileMap to TileMapLayer.
+
 ## Drawing that helps you
 - **Precision loupe:** a magnifier above your finger while drawing or picking, so you always see the exact pixel.
 - **Quick ring:** hold two fingers still (or long-press the color swatch) for your most-used tools and recent colors, right where you are.
@@ -51,4 +58,4 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 `B E D S G L U O I M V` tools · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
 
 ## Code layout
-`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.
+`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `worlds.js` rooms, tiles, collision, Godot rooms · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.

@@ -18,6 +18,7 @@ function dirty(local) { compDirty = true; if (!local) docVer++; req(); scheduleT
 const stack = { key: '', below: null, above: null };
 function ensureComp() {
   if (!compDirty && compArr) return;
+  if (doc.kind === 'map') { compArr = composite(cur.frame, { display: true }); arrToCanvas(compArr, doc.w, doc.h, compC); compDirty = false; return; }
   const n = doc.layers.length, li = cur.layer, key = doc.id + ':' + docVer + ':' + cur.frame + ':' + li + ':' + n + ':' + !!S.isolate;
   if (stack.key !== key) {
     stack.below = li > 0 ? composite(cur.frame, { from: 0, to: li - 1, display: true }) : null;
@@ -87,7 +88,7 @@ function render() {
     for (let y = y0; y <= y1; y++) { const Y = Math.round(oy + y * z) + .5; ctx.moveTo(ox + x0 * z, Y); ctx.lineTo(ox + x1 * z, Y); }
     ctx.stroke();
   }
-  if ((S.tileGrid || doc.kind === 'tileset') && doc.tile.w > 0 && doc.tile.h > 0) {
+  if ((S.tileGrid || doc.kind === 'tileset' || doc.kind === 'map') && doc.tile.w > 0 && doc.tile.h > 0) {
     ctx.strokeStyle = 'rgba(155,211,90,.6)'; ctx.beginPath();
     for (let x = 0; x <= doc.w; x += doc.tile.w) { const X = Math.round(ox + x * z) + .5; ctx.moveTo(X, oy); ctx.lineTo(X, oy + dh); }
     for (let y = 0; y <= doc.h; y += doc.tile.h) { const Y = Math.round(oy + y * z) + .5; ctx.moveTo(ox, Y); ctx.lineTo(ox + dw, Y); }
@@ -108,6 +109,7 @@ function render() {
   }
   if (float) drawMaskOutline(float.mask, float.w, float.h, float.x, float.y);
   else if (sel) drawMaskOutline(sel.mask, doc.w, doc.h, 0, 0, sel);
+  drawCollision(ctx);
   drawLint(ctx);
   // brush preview / cursor
   const bp = S.cursorMode ? cursorPos : hover;

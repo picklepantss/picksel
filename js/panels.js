@@ -99,7 +99,8 @@ function fileSheet(b) {
   b.append(h('div', { class: 'list' },
     exportItem('PNG image', 'Current frame or all frames, scaled up', exportPNG),
     exportItem('Godot SpriteFrames', 'Sheet PNG + .tres (tags → animations) + JSON, zipped', exportGodot),
-    exportItem('Godot TileSet', 'Tile atlas PNG + .tres using your tile size', exportTileset),
+    doc.kind === 'map' ? exportItem('Godot room', 'TileMap scene + TileSet with collision + tileset PNG, zipped', exportRoom) : null,
+    exportItem('Godot TileSet', 'Tile atlas PNG + .tres using your tile size (with collision)', exportTileset),
     exportItem('Animated GIF', 'Loops, scaled for sharing', exportGIF),
     exportItem('Aseprite file', '.aseprite with layers, frames, tags & palette', exportAse),
     exportItem('Picksel project', '.picksel backup — everything, reopen on any device', exportProject)));
@@ -134,24 +135,25 @@ function projectSheet(b) {
   const grid = h('div', { class: 'projects' });
   for (const a of project.assets) {
     const th = arrToCanvas(composite(0, { float: false }, a), a.w, a.h);
-    const sub = a.kind === 'tileset' ? `Tileset · ${a.tile.w}×${a.tile.h} tiles` : `${a.w}×${a.h}${a.frames.length > 1 ? ' · ' + a.frames.length + ' frames' : ''}`;
+    const sub = a.kind === 'map' ? `Room · ${a.cols}×${a.rows} tiles` : a.kind === 'tileset' ? `Tileset · ${a.tile.w}×${a.tile.h} tiles` : `${a.w}×${a.h}${a.frames.length > 1 ? ' · ' + a.frames.length + ' frames' : ''}`;
     const card = h('div', { class: 'proj' + (a === doc ? ' cur' : '') }, th, h('div', {}, a.name), h('small', { style: 'color:var(--dim)' }, sub));
     longPress(card, () => assetMenu(a), () => { if (a !== doc) { switchAsset(a.id); closeSheet(); } });
     grid.append(card);
   }
   b.append(grid);
-  b.append(h('div', { class: 'row', style: 'margin-top:12px' }, btn('Sprite', () => newAssetDialog('sprite'), 'pri', 'plus'), btn('Tileset', () => newAssetDialog('tileset'), '', 'plus'), btn('From file…', () => pickFile('', f => importFile(f, true)))));
+  b.append(h('div', { class: 'row', style: 'margin-top:12px' }, btn('Sprite', () => newAssetDialog('sprite'), 'pri', 'plus'), btn('Tileset', () => newAssetDialog('tileset'), '', 'plus'), btn('Room', newRoomDialog, '', 'plus'), btn('From file…', () => pickFile('', f => importFile(f, true)))));
 }
 function assetMenu(a) {
   menu(a.name, [
     a !== doc ? { label: 'Open', fn: () => { switchAsset(a.id); closeSheet(); } } : null,
     { label: 'Rename…', fn: () => renameAsset(a) },
     { label: 'Duplicate', fn: () => { const c = hydrateAsset({ ...serializeAsset(a), id: nid(), name: a.name + ' copy' }); for (const l of c.layers) l.id = nid(); addAsset(c); renderSheet(); } },
-    { label: a.kind === 'tileset' ? 'Treat as sprite' : 'Treat as tileset', fn: () => { a.kind = a.kind === 'tileset' ? 'sprite' : 'tileset'; dirty(); renderSheet(); } },
+    a.kind !== 'map' ? { label: a.kind === 'tileset' ? 'Treat as sprite' : 'Treat as tileset', fn: () => { a.kind = a.kind === 'tileset' ? 'sprite' : 'tileset'; dirty(); renderSheet(); } } : null,
     { label: 'Delete', danger: true, fn: async () => {
       if (project.assets.length < 2) return toast('A project needs at least one asset');
       commitFloat();
-      if (!await confirmBox('Delete asset?', `"${a.name}" will be removed from this project. History steps on it will be skipped.`, 'Delete', true)) return;
+      const users = project.assets.filter(m => m.kind === 'map' && m.tilesetId === a.id).length;
+      if (!await confirmBox('Delete asset?', `"${a.name}" will be removed from this project.${users ? ` ${users} room${users > 1 ? 's use' : ' uses'} it and will go blank.` : ''} History steps on it will be skipped.`, 'Delete', true)) return;
       project.assets = project.assets.filter(x => x !== a); assetViews.delete(a.id);
       if (a === doc) { doc = null; switchAsset(project.assets[0].id); }
       scheduleSave(); renderSheet();

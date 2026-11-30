@@ -29,7 +29,9 @@ const DB = {
 let saveT = 0, saving = false;
 function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(() => saveNow(), 1500); }
 function serializeAsset(a) {
-  return { id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
+  const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
+  if (a.tileProps) extra.tileProps = { ...a.tileProps };
+  return { ...extra, id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels: l.cels.map(c => c && c.slice()) })) };
 }
 function serialize() {
@@ -53,6 +55,7 @@ window.addEventListener('pagehide', () => saveNow());
 function hydrateAsset(a) {
   a.kind = a.kind || 'sprite'; a.tags = a.tags || []; a.tile = a.tile || { w: 16, h: 16 }; a.ref = a.ref || null; a.frames = a.frames && a.frames.length ? a.frames : [{ dur: 100 }];
   a.id = a.id || nid(); a.name = a.name || 'Sprite';
+  if (a.kind === 'map') { a.tiles = a.tiles instanceof Int16Array ? a.tiles : Int16Array.from(a.tiles || new Array(a.cols * a.rows).fill(-1)); }
   for (const l of a.layers) { l.id = l.id || nid(); l.cels = l.cels || []; while (l.cels.length < a.frames.length) l.cels.push(null); l.opacity = l.opacity ?? 255; l.visible = l.visible !== false; }
   return bindPalette(a);
 }
@@ -165,10 +168,12 @@ async function importPicksel(file) {
       }
       layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, cels });
     }
-    return { id: nid(), name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers };
+    return { id: nid(), name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
+      tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex };
   };
   const assets = [];
   for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
+  for (const a of assets) { if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex; if (!a.tileProps) delete a.tileProps; }
   await saveNow();
   doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
   setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
@@ -239,10 +244,10 @@ async function exportTileset() {
   const arr = composite(cur.frame), coords = [];
   for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) {
     let any = false; for (let y = 0; y < th && !any; y++) for (let x = 0; x < tw; x++) if (arr[(ty * th + y) * doc.w + tx * tw + x] >>> 24) { any = true; break; }
-    if (any) coords.push([tx, ty]);
+    if (any || (doc.tileProps && doc.tileProps[ty * cols + tx])) coords.push([tx, ty]);
   }
   const base = safeName(doc.name), png = await blobBytes(await canvasBlob(arrToCanvas(arr, doc.w, doc.h)));
-  deliver(Formats.zip([{ name: base + '.png', data: png }, { name: base + '_tileset.tres', data: new TextEncoder().encode(Formats.godotTileSet(dir + base + '.png', tw, th, coords)) }]), base + '_tileset.zip');
+  deliver(Formats.zip([{ name: base + '.png', data: png }, { name: base + '_tileset.tres', data: new TextEncoder().encode(Formats.godotTileSet(dir + base + '.png', tw, th, coords, tilePropsByCoord(doc))) }]), base + '_tileset.zip');
 }
 async function exportGIF() {
   commitFloat();
@@ -264,7 +269,8 @@ async function exportProject() {
       }
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels });
     }
-    assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers });
+    assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps,
+      ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: project.assets.findIndex(x => x.id === A.tilesetId) } : {}) });
   }
   const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), rampStarts: project.rampStarts.map(k => hex(k)), moods: project.moods, activeMood: project.activeMood, active: project.assets.indexOf(doc), assets };
   files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });

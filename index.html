@@ -82,7 +82,7 @@ svg{display:block}
 .sw.cur{border-color:#fff;box-shadow:0 0 0 1px #000}
 #tools{grid-area:tools;display:flex;gap:2px;padding:4px 6px calc(var(--sb) + 4px);background:var(--panel);border-top:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 #tools .ib{width:44px;height:44px}
-@media (max-width:819px){#tools .ib{flex:1 0 32px;width:auto;max-width:52px}}
+@media (max-width:819px){#tools{gap:0;padding-left:2px;padding-right:2px}#tools .ib{flex:1 1 28px;min-width:0;width:auto;max-width:52px}#tools .ib svg{width:21px;height:21px}}
 #tools .ib.on{background:var(--acc);color:#14200a}
 /* sheets */
 #scrim{position:fixed;inset:0;background:#0007;z-index:20;display:none}
@@ -198,6 +198,7 @@ label.f span{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
 <script src="js/history.js"></script>
 <script src="js/color.js"></script>
 <script src="js/assist.js"></script>
+<script src="js/worlds.js"></script>
 <script src="js/input.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/panels.js"></script>

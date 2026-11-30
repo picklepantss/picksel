@@ -85,6 +85,7 @@ function trySnap() {
     s.tool = eR < eE ? 'rect' : 'ellipse'; s.sx = Math.floor(minx); s.sy = Math.floor(miny);
     shapeTo(Math.floor(maxx), Math.floor(maxy)); toast(`Snapped to ${s.tool === 'rect' ? 'a rectangle' : 'an ellipse'} — drag to resize`);
   }
+  if (s.via) propagateTiles(s);
   dirty(true);
 }
 

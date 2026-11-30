@@ -89,7 +89,12 @@ function buildStatic() {
   const pv = $('preview'); pv.onclick = () => { previewPlaying = !previewPlaying; toast(previewPlaying ? 'Preview playing' : 'Preview paused'); };
 }
 function openHistory() { openSheet('history', 'History', historySheet); }
+function updToolVisibility() {
+  const isMap = doc && doc.kind === 'map'; $('tool-tiles').style.display = isMap ? '' : 'none';
+  if (!isMap && S.tool === 'tiles') setTool('pencil');
+}
 function updTop() {
+  updToolVisibility();
   $('bUndo').classList.toggle('dis', !canUndo() && !float); $('bRedo').classList.toggle('dis', !canRedo());
   $('docName').innerHTML = ''; $('docName').append(doc.name, h('small', {}, project.assets.length > 1 ? `${project.assets.indexOf(doc) + 1}/${project.assets.length} ▾` : `${doc.w}×${doc.h} ▾`));
   $('bAnim').classList.toggle('on', !!S.showTimeline);
@@ -125,6 +130,8 @@ function buildOpts() {
     o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
       chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
   }
+  if (t === 'tiles') return tilesOpts(o);
+  if (doc.kind === 'map' && [...BRUSH_TOOLS, ...SHAPE_TOOLS, 'fill'].includes(t)) o.append(chip(S.paintTiles !== false ? 'Drawing on: tiles (all copies)' : 'Drawing on: room layer', S.paintTiles !== false, () => { S.paintTiles = S.paintTiles === false; saveS(); buildOpts(); }), h('div', { class: 'sep' }));
   if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tip: long-press with any brush'));
   if (t === 'select') {
     o.append(chip('Rect', S.selMode === 'rect', () => { S.selMode = 'rect'; saveS(); buildOpts(); }), chip('Wand', S.selMode === 'wand', () => { S.selMode = 'wand'; saveS(); buildOpts(); }),

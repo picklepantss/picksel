@@ -166,7 +166,7 @@ window.addEventListener('keydown', e => {
   if (mod && k === 'd') { e.preventDefault(); deselect(); return; }
   if (mod && k === 's') { e.preventDefault(); saveNow(true); return; }
   if (mod) return;
-  const t = TOOLS.find(t => t[2] === k); if (t) { setTool(t[0]); return; }
+  const t = TOOLS.find(t => t[2] === k); if (t && (t[0] !== 'tiles' || doc.kind === 'map')) { setTool(t[0]); return; }
   if (k === 'x') swapColors();
   else if (k === '[') setSize(S.size - 1); else if (k === ']') setSize(S.size + 1);
   else if (k === 'delete' || k === 'backspace') deleteSel();

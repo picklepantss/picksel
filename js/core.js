@@ -1,6 +1,6 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -70,6 +70,7 @@ const ICONS = {
   merge: '<path d="M12 4v10M7 9l5 5 5-5M5 20h14"/>',
   mx: '<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 7L4 12l5 5zM15 7l5 5-5 5z"/>',
   my: '<path d="M3 12h18" stroke-dasharray="2 2.5"/><path d="M7 9l5-5 5 5zM7 15l5 5 5-5z"/>',
+  tiles: '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1" fill="currentColor"/>',
   cursor: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
 };
 const I = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
@@ -77,7 +78,7 @@ const I = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const TOOLS = [
   ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['dither', 'Dither brush', 'd'], ['shade', 'Shade (palette ramp)', 's'],
   ['fill', 'Fill', 'g'], ['line', 'Line', 'l'], ['rect', 'Rectangle', 'u'], ['ellipse', 'Ellipse', 'o'],
-  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'],
+  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'],
 ];
 const BRUSH_TOOLS = ['pencil', 'eraser', 'dither', 'shade'];
 const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];
@@ -88,7 +89,7 @@ const S = Object.assign({
   dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
   onion: true, onionN: 1, grid: true, tileGrid: false, wrap: false, tiled: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
-  recent: [], lastProject: null, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
+  recent: [], lastProject: null, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
 let saveSTimer = 0;
 const saveS = () => { clearTimeout(saveSTimer); saveSTimer = setTimeout(() => { try { localStorage.setItem('picksel.settings', JSON.stringify(S)); } catch {} }, 300); };
@@ -134,7 +135,7 @@ function blendPx(dst, i, s, op) {
   dst[i] = pack(((R(s) * sf + R(d) * df) / oa) | 0, ((G(s) * sf + G(d) * df) / oa) | 0, ((B(s) * sf + B(d) * df) / oa) | 0, Math.round(oa * 255));
 }
 function composite(f, opt = {}, a = doc) {
-  const W = a.w, H = a.h, out = new Uint32Array(W * H), from = opt.from ?? 0, to = opt.to ?? a.layers.length - 1;
+  const W = a.w, H = a.h, from = opt.from ?? 0, to = opt.to ?? a.layers.length - 1, out = a.kind === 'map' && from === 0 ? tilesArr(a) : new Uint32Array(W * H);
   a.layers.forEach((l, li) => {
     if (!l.visible || li < from || li > to) return;
     const c = l.cels[f], op = opt.display && S.isolate && a === doc && li !== cur.layer ? Math.round(l.opacity * 0.2) : l.opacity;

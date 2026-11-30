@@ -101,15 +101,19 @@ function strokeBegin(x, y, e) {
     else { const l = L(), wasNull = !l.cels[cur.frame], c = cel(); stroke = { tool: t, mode: 'cel', l, f: cur.frame, c, before: wasNull ? null : c.slice(), base: c.slice(), sx: x, sy: y, dx: 0, dy: 0, t0: now() }; }
     return;
   }
-  if (!canEdit()) { stroke = { tool: 'none' }; return; }
+  if (t === 'tiles') { if (doc.kind !== 'map') { stroke = { tool: 'none' }; return; } commitFloat(); return tilesBegin(x, y); }
+  let pt = null;
+  if (doc.kind === 'map' && S.paintTiles !== false) { pt = paintThroughBegin(); if (!pt) { stroke = { tool: 'none' }; return; } }
+  else if (!canEdit()) { stroke = { tool: 'none' }; return; }
   commitFloat();
-  const l = L(), wasNull = !l.cels[cur.frame], c = cel();
-  stroke = { tool: t, l, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], path: [[x, y]], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
+  const l = pt ? null : L(), wasNull = pt ? false : !l.cels[cur.frame], c = pt ? pt.c : cel();
+  stroke = { tool: t, l, via: pt ? pt.via : null, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], path: [[x, y]], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
   pattern = t === 'dither' || (t === 'fill' && S.ditherFill) ? PATTERNS[S.dither] : null;
   if (t === 'fill') flood(c, px, py, S.fg);
   else if (BRUSH_TOOLS.includes(t)) brushTo(px, py, true);
   else shapeTo(px, py, e && e.shiftKey);
   pattern = null;
+  if (stroke.via) propagateTiles(stroke);
   dirty(true);
 }
 function ppAdd(x, y) {
@@ -166,9 +170,11 @@ function strokeMove(x, y, e) {
       return;
     }
     case 'none': case 'fill': return;
+    case 'tiles': tilesMove(x, y); return;
   }
   if (BRUSH_TOOLS.includes(s.tool)) { noteStrokePoint(x, y); if (px === s.lx && py === s.ly) return; s.moved = true; pattern = s.tool === 'dither' ? PATTERNS[S.dither] : null; brushTo(px, py); pattern = null; }
   else { if (px === s.ex && py === s.ey && !(e && e.shiftKey)) return; s.moved = true; shapeTo(px, py, e && e.shiftKey); }
+  if (s.via) propagateTiles(s);
   dirty(true);
 }
 function shiftCel(c, base, dx, dy, wrap) {
@@ -188,14 +194,18 @@ function strokeEnd() {
       buildOpts(); req(); return;
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
     case 'picker': case 'none': return;
+    case 'tiles': tilesEnd(s); return;
   }
-  celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]);
+  if (s.via) paintThroughEnd(s);
+  else celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]);
   if (s.tool !== 'eraser' && s.tool !== 'shade') addRecent(S.fg);
   dirty();
 }
 function strokeCancel() {
   clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
+  else if (s.tool === 'tiles') doc.tiles.set(s.before);
+  else if (s.via) s.via.tl.cels[0].set(s.via.tsBefore);
   else if (s.c && s.before) { s.c.set(s.before); if (s.wasNull) s.l.cels[s.f] = null; }
   dirty(true);
 }

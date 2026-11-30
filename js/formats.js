@@ -276,12 +276,28 @@ const Formats = (() => {
     lines.push('[resource]', `animations = [${anims.join(', ')}]`, '');
     return lines.join('\n');
   }
-  function godotTileSet(png, tw, th, coords) {
+  function godotTileSet(png, tw, th, coords, props = {}) {
     const L = ['[gd_resource type="TileSet" load_steps=3 format=3]', '', `[ext_resource type="Texture2D" path="res://${png}" id="1_tex"]`, '',
       '[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_1"]', 'texture = ExtResource("1_tex")', `texture_region_size = Vector2i(${tw}, ${th})`];
-    for (const [x, y] of coords) L.push(`${x}:${y}/0 = 0`);
-    L.push('', '[resource]', `tile_size = Vector2i(${tw}, ${th})`, 'sources/0 = SubResource("TileSetAtlasSource_1")', '');
+    const hw = tw / 2, hh = th / 2, poly = `PackedVector2Array(${-hw}, ${-hh}, ${hw}, ${-hh}, ${hw}, ${hh}, ${-hw}, ${hh})`;
+    let phys = false;
+    for (const [x, y] of coords) {
+      L.push(`${x}:${y}/0 = 0`);
+      const p = props[`${x}:${y}`];
+      if (p) { phys = true; L.push(`${x}:${y}/0/physics_layer_0/polygon_0/points = ${poly}`); if (p === 'oneway') L.push(`${x}:${y}/0/physics_layer_0/polygon_0/one_way = true`); }
+    }
+    L.push('', '[resource]', `tile_size = Vector2i(${tw}, ${th})`);
+    if (phys) L.push('physics_layer_0/collision_layer = 1');
+    L.push('sources/0 = SubResource("TileSetAtlasSource_1")', '');
     return L.join('\n');
+  }
+  // TileMap scene (format 2). cells: [x, y, atlasX, atlasY]
+  function godotRoom(tilesetPath, name, cells) {
+    const ints = [];
+    for (const [x, y, ax, ay] of cells) ints.push(((y << 16) | (x & 0xFFFF)) | 0, (ax << 16) | 0, ay | 0);
+    return ['[gd_scene load_steps=2 format=3]', '', `[ext_resource type="TileSet" path="res://${tilesetPath}" id="1_ts"]`, '',
+      `[node name="${name.replace(/[^\w]/g, '_')}" type="TileMap"]`, 'texture_filter = 1', 'tile_set = ExtResource("1_ts")', 'format = 2',
+      `layer_0/tile_data = PackedInt32Array(${ints.join(', ')})`, ''].join('\n');
   }
   function asepriteJSON(png, rects, durs, tags, w, h, sheetW, sheetH) {
     const frames = rects.map((r, i) => ({ filename: `frame ${i}`, frame: r, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w, h }, sourceSize: { w, h }, duration: durs[i] }));
@@ -304,5 +320,5 @@ const Formats = (() => {
     return 'GIMP Palette\nName: ' + name + '\nColumns: 8\n#\n' + palette.map(c => `${c & 255} ${(c >> 8) & 255} ${(c >> 16) & 255}\tUntitled`).join('\n') + '\n';
   }
 
-  return { zip, unzip, gif, readAseprite, writeAseprite, godotSpriteFrames, godotTileSet, asepriteJSON, parsePalette, gpl, crc32 };
+  return { zip, unzip, godotRoom, gif, readAseprite, writeAseprite, godotSpriteFrames, godotTileSet, asepriteJSON, parsePalette, gpl, crc32 };
 })();
