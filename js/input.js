@@ -9,6 +9,7 @@ const touches = () => [...ptrs.values()].filter(p => p.type === 'touch');
 function beginAt(e) {
   const d = screenToDoc(e.clientX, e.clientY);
   lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType };
+  if (e.pointerType === 'touch') loupePt = { x: e.clientX, y: e.clientY };
   strokeBegin(d.x, d.y, e); startAutoPan();
 }
 function startLP(id) {
@@ -18,7 +19,7 @@ function startLP(id) {
   lpTimer = setTimeout(() => {
     const p = ptrs.get(id); if (!p || Math.hypot(p.x - p.sx, p.y - p.sy) > 8) return;
     if (gmode === 'draw' && stroke) strokeCancel();
-    strokePtr = null; gmode = 'pick'; pickAt(p.x, p.y); toast('Eyedropper — slide to pick');
+    strokePtr = null; gmode = 'pick'; pickAt(p.x, p.y); if (p.type === 'touch') { loupePt = { x: p.x, y: p.y }; req(); } toast('Eyedropper — slide to pick');
   }, 420);
 }
 function gestureBase() {
@@ -53,11 +54,12 @@ cv.addEventListener('pointerdown', e => {
     }
     clearTimeout(lpTimer);
     if (gmode === 'draw' && stroke) { if (now() - stroke.t0 < 400 || !stroke.moved) strokeCancel(); else strokeEnd(); }
-    strokePtr = null; lastScreen = null;
+    strokePtr = null; lastScreen = null; loupePt = null;
     if (gmode !== 'gesture') gest = { n: t.length, t0: now(), moved: false };
     else gest.n = Math.max(gest.n, t.length);
     gmode = 'gesture';
     if (t.length >= 3 && !gest.scrub) scrubStart(); else if (!gest.scrub) gestureBase();
+    if (t.length === 2) { clearTimeout(gest.holdT); const g = gest; g.holdT = setTimeout(() => { if (gmode === 'gesture' && gest === g && !g.moved && !g.scrub && touches().length === 2) { g.ringed = true; g.moved = true; const q = touches(); openRing((q[0].x + q[1].x) / 2, (q[0].y + q[1].y) / 2); } }, 480); }
     return;
   }
   if (e.pointerType === 'mouse' && (e.button === 1 || spaceDown)) { gmode = 'pan'; return; }
@@ -75,6 +77,7 @@ cv.addEventListener('pointermove', e => {
     case 'draw': {
       if (e.pointerId !== strokePtr) return;
       lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType };
+      if (e.pointerType === 'touch') loupePt = { x: e.clientX, y: e.clientY };
       const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
       for (const ev of (evs.length ? evs : [e])) { const d = screenToDoc(ev.clientX, ev.clientY); strokeMove(d.x, d.y, e); }
       if (e.pointerType !== 'touch') req();
@@ -87,13 +90,13 @@ cv.addEventListener('pointermove', e => {
       if (drawHeld) strokeMove(cursorPos.x, cursorPos.y, e);
       req(); break;
     case 'gesture': if (gest.scrub) scrubMove(); else gestureMove(); break;
-    case 'pick': pickAt(e.clientX, e.clientY); break;
+    case 'pick': pickAt(e.clientX, e.clientY); if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); } break;
     case 'gestureEnd': if (gest && gest.scrub) scrubMove(); break;
   }
 });
 function pointerUp(e) {
   const p = ptrs.get(e.pointerId); if (!p) return;
-  ptrs.delete(e.pointerId); clearTimeout(lpTimer);
+  ptrs.delete(e.pointerId); clearTimeout(lpTimer); if (loupePt) { loupePt = null; req(); }
   if (gmode === 'draw') { if (e.pointerId === strokePtr) { strokeEnd(); strokePtr = null; lastScreen = null; gmode = null; } }
   else if (gmode === 'gesture' || gmode === 'gestureEnd') {
     const rem = touches().length;

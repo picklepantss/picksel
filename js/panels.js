@@ -13,10 +13,13 @@ function moreSheet(b) {
     toggleRow('Tiled preview', 'Repeats the canvas 3×3 around itself', () => S.tiled, v => { S.tiled = v; saveS(); req(); }));
   b.append(h('h4', {}, 'View'),
     toggleRow('Pixel grid', 'When zoomed in', () => S.grid, v => { S.grid = v; saveS(); req(); }),
+    toggleRow('Pixel lint', 'Flags corner pixels, strays and off-palette colors on the current layer', () => S.lint, v => { S.lint = v; saveS(); req(); }),
     toggleRow('Value check', 'Grayscale view to judge light and dark', () => S.valueView, v => { S.valueView = v; saveS(); moodVer++; refreshColorUI(); }),
     toggleRow('Preview window', 'Live mini preview; tap it to play/pause the loop', () => S.preview, v => { S.preview = v; saveS(); previewTick(); req(); }));
   b.append(h('h4', {}, 'Touch & Pencil'),
     toggleRow('Precision cursor', 'iPhone mode: drag anywhere to aim, hold DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),
+    toggleRow('Precision loupe', 'Magnifier above your finger while drawing and picking', () => S.loupe, v => { S.loupe = v; saveS(); }),
+    toggleRow('Smart shapes', 'Hold still at the end of a stroke to snap it to a line, rectangle or ellipse', () => S.smartSnap, v => { S.smartSnap = v; saveS(); }),
     toggleRow('Long-press eyedropper', 'Hold a finger still to pick a color', () => S.longPress, v => { S.longPress = v; saveS(); }),
     toggleRow('Follow while drawing', 'View pans when your stroke reaches the edge', () => S.autoPan, v => { S.autoPan = v; saveS(); }));
   const po = h('select', {}, h('option', { value: 'auto' }, 'Auto (when a Pencil is used)'), h('option', { value: 'on' }, 'Always — fingers only pan'), h('option', { value: 'off' }, 'Never — fingers draw too'));

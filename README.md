@@ -16,6 +16,14 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Effects:** outline, inner outline, replace color. Canvas resize (anchored), scale, flip, rotate.
 - **Reference image** overlay (behind or in front, adjustable opacity, never exported).
 
+## Drawing that helps you
+- **Precision loupe:** a magnifier above your finger while drawing or picking, so you always see the exact pixel.
+- **Quick ring:** hold two fingers still (or long-press the color swatch) for your most-used tools and recent colors, right where you are.
+- **Smart shapes:** draw a line or a loop and hold still — it snaps to a clean line, rectangle or ellipse; keep dragging to adjust.
+- **Find layers by touch:** the eyedropper can select the layer it samples; Layers → *Pick by touch* and *Isolate* (fades other layers).
+- **Pixel lint:** flags stair-step corners (pixel-perfect), stray pixels and off-palette colors on the current layer, with one-tap fixes. Rectangle corners are left alone.
+- **Custom brushes:** select pixels → *Make brush*. Paint with its own colors or the current color.
+
 ## Color that thinks in systems
 - **Living palette:** long-press a swatch → *Edit color everywhere*. Every pixel of that color in every asset previews live; *Apply* makes it real (undoable).
 - **Ramps:** the palette is grouped into shading ramps. *New ramp…* builds a hue-shifted ramp from your color (cool shadows, warm highlights). The **Shade** tool steps along the pixel's own ramp and stops at its ends.
@@ -43,4 +51,4 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 `B E D S G L U O I M V` tools · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
 
 ## Code layout
-`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.
+`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.

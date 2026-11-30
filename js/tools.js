@@ -27,7 +27,7 @@ function brushOffsets(size) {
   }
   brushCache = { key, o }; return o;
 }
-function stamp(c, x, y, fn, size = S.size) { for (const [dx, dy] of brushOffsets(size)) plot(c, x + dx, y + dy, fn); }
+function stamp(c, x, y, fn, size = S.size) { if (size === S.size && stroke && BRUSH_TOOLS.includes(stroke.tool) && stroke.tool !== 'shade' && customBrush()) return stampCustom(c, x, y, fn); for (const [dx, dy] of brushOffsets(size)) plot(c, x + dx, y + dy, fn); }
 function linePts(x0, y0, x1, y1) {
   const pts = [], dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   let err = dx + dy;
@@ -87,6 +87,7 @@ function toolFn(t) {
 function strokeBegin(x, y, e) {
   if (playing) stopPlay();
   const t = S.tool, px = Math.floor(x), py = Math.floor(y);
+  if (pickLayerNext) { pickLayerNext = false; stroke = { tool: 'none' }; if (!pickLayerAt(px, py)) toast('No layer has pixels there'); return; }
   if (t === 'picker') { stroke = { tool: t, t0: now() }; pickDoc(px, py); return; }
   if (t === 'select') {
     commitFloat();
@@ -103,7 +104,7 @@ function strokeBegin(x, y, e) {
   if (!canEdit()) { stroke = { tool: 'none' }; return; }
   commitFloat();
   const l = L(), wasNull = !l.cels[cur.frame], c = cel();
-  stroke = { tool: t, l, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
+  stroke = { tool: t, l, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], path: [[x, y]], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
   pattern = t === 'dither' || (t === 'fill' && S.ditherFill) ? PATTERNS[S.dither] : null;
   if (t === 'fill') flood(c, px, py, S.fg);
   else if (BRUSH_TOOLS.includes(t)) brushTo(px, py, true);
@@ -124,7 +125,7 @@ function ppAdd(x, y) {
 }
 function brushTo(x, y, first) {
   const s = stroke, pts = first ? [[x, y]] : linePts(s.lx, s.ly, x, y).slice(1);
-  const pp = s.tool === 'pencil' && S.pp && S.size === 1;
+  const pp = s.tool === 'pencil' && S.pp && S.size === 1 && !customBrush();
   for (const [px, py] of pts) { if (pp) ppAdd(px, py); else stamp(s.c, px, py, s.fn); }
   s.lx = x; s.ly = y;
 }
@@ -142,12 +143,12 @@ function shapeTo(x, y, shift) {
   if (s.tool === 'line') { for (const [px, py] of linePts(x0, y0, x1, y1)) stamp(s.c, px, py, fn); return; }
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
   if (s.tool === 'rect') {
-    if (S.filled) { for (let yy = ay; yy <= by; yy++) for (let xx = ax; xx <= bx; xx++) plot(s.c, xx, yy, fn); }
+    if (S.filled && !s.noFill) { for (let yy = ay; yy <= by; yy++) for (let xx = ax; xx <= bx; xx++) plot(s.c, xx, yy, fn); }
     else for (const [p, q] of [...linePts(ax, ay, bx, ay), ...linePts(ax, by, bx, by), ...linePts(ax, ay, ax, by), ...linePts(bx, ay, bx, by)]) stamp(s.c, p, q, fn);
     return;
   }
   const pts = ellipsePts(ax, ay, bx, by);
-  if (S.filled) {
+  if (S.filled && !s.noFill) {
     const rows = new Map(); for (const [p, q] of pts) { const r = rows.get(q); if (!r) rows.set(q, [p, p]); else { r[0] = Math.min(r[0], p); r[1] = Math.max(r[1], p); } }
     for (const [q, [a, b]] of rows) for (let p = a; p <= b; p++) plot(s.c, p, q, fn);
   } else for (const [p, q] of pts) stamp(s.c, p, q, fn);
@@ -166,7 +167,7 @@ function strokeMove(x, y, e) {
     }
     case 'none': case 'fill': return;
   }
-  if (BRUSH_TOOLS.includes(s.tool)) { if (px === s.lx && py === s.ly) return; s.moved = true; pattern = s.tool === 'dither' ? PATTERNS[S.dither] : null; brushTo(px, py); pattern = null; }
+  if (BRUSH_TOOLS.includes(s.tool)) { noteStrokePoint(x, y); if (px === s.lx && py === s.ly) return; s.moved = true; pattern = s.tool === 'dither' ? PATTERNS[S.dither] : null; brushTo(px, py); pattern = null; }
   else { if (px === s.ex && py === s.ey && !(e && e.shiftKey)) return; s.moved = true; shapeTo(px, py, e && e.shiftKey); }
   dirty(true);
 }
@@ -180,7 +181,7 @@ function shiftCel(c, base, dx, dy, wrap) {
 }
 const TOOL_LABEL = { pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse' };
 function strokeEnd() {
-  const s = stroke; stroke = null; if (!s) return;
+  clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
   switch (s.tool) {
     case 'select':
       if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
@@ -193,7 +194,7 @@ function strokeEnd() {
   dirty();
 }
 function strokeCancel() {
-  const s = stroke; stroke = null; if (!s) return;
+  clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
   else if (s.c && s.before) { s.c.set(s.before); if (s.wasNull) s.l.cels[s.f] = null; }
   dirty(true);
@@ -205,6 +206,7 @@ function pickDoc(px, py) {
   if (px < 0 || py < 0 || px >= doc.w || py >= doc.h) return;
   ensureComp(); const c = compArr[py * doc.w + px];
   if (c >>> 24) setFG(c);
+  if (S.pickLayer) pickLayerAt(px, py);
 }
 function pickAt(cx, cy) { const d = screenToDoc(cx, cy); pickDoc(Math.floor(d.x), Math.floor(d.y)); }
 

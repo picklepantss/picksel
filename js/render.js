@@ -18,10 +18,10 @@ function dirty(local) { compDirty = true; if (!local) docVer++; req(); scheduleT
 const stack = { key: '', below: null, above: null };
 function ensureComp() {
   if (!compDirty && compArr) return;
-  const n = doc.layers.length, li = cur.layer, key = doc.id + ':' + docVer + ':' + cur.frame + ':' + li + ':' + n;
+  const n = doc.layers.length, li = cur.layer, key = doc.id + ':' + docVer + ':' + cur.frame + ':' + li + ':' + n + ':' + !!S.isolate;
   if (stack.key !== key) {
-    stack.below = li > 0 ? composite(cur.frame, { from: 0, to: li - 1 }) : null;
-    stack.above = li < n - 1 ? composite(cur.frame, { from: li + 1, to: n - 1 }) : null;
+    stack.below = li > 0 ? composite(cur.frame, { from: 0, to: li - 1, display: true }) : null;
+    stack.above = li < n - 1 ? composite(cur.frame, { from: li + 1, to: n - 1, display: true }) : null;
     stack.key = key;
   }
   const out = stack.below ? stack.below.slice() : new Uint32Array(doc.w * doc.h);
@@ -108,13 +108,15 @@ function render() {
   }
   if (float) drawMaskOutline(float.mask, float.w, float.h, float.x, float.y);
   else if (sel) drawMaskOutline(sel.mask, doc.w, doc.h, 0, 0, sel);
+  drawLint(ctx);
   // brush preview / cursor
   const bp = S.cursorMode ? cursorPos : hover;
   if (bp && (BRUSH_TOOLS.includes(S.tool) || SHAPE_TOOLS.includes(S.tool) || S.tool === 'fill' || S.tool === 'picker')) {
-    const s = BRUSH_TOOLS.includes(S.tool) || S.tool === 'line' ? S.size : 1, off = Math.floor((s - 1) / 2);
-    const px = Math.floor(bp.x) - off, py = Math.floor(bp.y) - off;
-    ctx.strokeStyle = '#fff'; ctx.strokeRect(ox + px * z - .5, oy + py * z - .5, s * z + 1, s * z + 1);
-    ctx.strokeStyle = '#000'; ctx.strokeRect(ox + px * z - 1.5, oy + py * z - 1.5, s * z + 3, s * z + 3);
+    const cb = BRUSH_TOOLS.includes(S.tool) && S.tool !== 'shade' ? customBrush() : null;
+    const s = BRUSH_TOOLS.includes(S.tool) || S.tool === 'line' ? S.size : 1, bw = cb ? cb.w : s, bh = cb ? cb.h : s;
+    const px = Math.floor(bp.x) - (cb ? Math.floor(cb.w / 2) : Math.floor((s - 1) / 2)), py = Math.floor(bp.y) - (cb ? Math.floor(cb.h / 2) : Math.floor((s - 1) / 2));
+    ctx.strokeStyle = '#fff'; ctx.strokeRect(ox + px * z - .5, oy + py * z - .5, bw * z + 1, bh * z + 1);
+    ctx.strokeStyle = '#000'; ctx.strokeRect(ox + px * z - 1.5, oy + py * z - 1.5, bw * z + 3, bh * z + 3);
   }
   if (S.cursorMode) {
     const sx = ox + cursorPos.x * z, sy = oy + cursorPos.y * z;
@@ -123,6 +125,7 @@ function render() {
     ctx.moveTo(sx, sy - 14); ctx.lineTo(sx, sy - 5); ctx.moveTo(sx, sy + 5); ctx.lineTo(sx, sy + 14); ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.lineWidth = 1;
   }
+  drawLoupe(ctx, shownC);
   if (S.preview && doc.frames.length === 1) drawPreview(compArr);
 }
 function ants(pathFn) {

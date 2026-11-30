@@ -1,6 +1,6 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -88,7 +88,7 @@ const S = Object.assign({
   dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
   onion: true, onionN: 1, grid: true, tileGrid: false, wrap: false, tiled: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
-  recent: [], lastProject: null,
+  recent: [], lastProject: null, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
 let saveSTimer = 0;
 const saveS = () => { clearTimeout(saveSTimer); saveSTimer = setTimeout(() => { try { localStorage.setItem('picksel.settings', JSON.stringify(S)); } catch {} }, 300); };
@@ -137,8 +137,8 @@ function composite(f, opt = {}, a = doc) {
   const W = a.w, H = a.h, out = new Uint32Array(W * H), from = opt.from ?? 0, to = opt.to ?? a.layers.length - 1;
   a.layers.forEach((l, li) => {
     if (!l.visible || li < from || li > to) return;
-    const c = l.cels[f];
-    if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(out, i, c[i], l.opacity);
+    const c = l.cels[f], op = opt.display && S.isolate && a === doc && li !== cur.layer ? Math.round(l.opacity * 0.2) : l.opacity;
+    if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(out, i, c[i], op);
     if (float && a === doc && opt.float !== false && float.lid === l.id && float.frame === f) {
       for (let y = 0; y < float.h; y++) {
         const Y = float.y + y; if (Y < 0 || Y >= H) continue;

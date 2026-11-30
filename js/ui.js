@@ -77,9 +77,10 @@ function buildStatic() {
     () => { S.onion = !S.onion; saveS(); buildTimeline(); req(); });
   $('bAddFrame').onclick = () => addFrame(false);
   $('docName').onclick = openProjectSheet;
-  $('fgc').onclick = () => openSheet('color', 'Color', colorSheet);
+  longPress($('fgc'), () => { const r = $('fgc').getBoundingClientRect(); openRing(r.left + r.width / 2, r.top - 120); }, () => openSheet('color', 'Color', colorSheet));
   $('bgc').onclick = swapColors;
   $('moodPill').onclick = moodMenu;
+  $('lintPill').onclick = lintMenu;
   const tb = $('tools'); tb.innerHTML = '';
   for (const [id, name, key] of TOOLS) {
     const b = h('button', { class: 'ib', id: 'tool-' + id, title: `${name} (${key.toUpperCase()})`, html: I(id) });
@@ -95,7 +96,7 @@ function updTop() {
 }
 function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
-  S.tool = id; saveS();
+  S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1; saveS();
   for (const [t] of TOOLS) $('tool-' + t).classList.toggle('on', t === id);
   buildOpts(); req();
 }
@@ -104,11 +105,18 @@ function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip
 function buildOpts() {
   const o = $('opts'); o.innerHTML = ''; const t = S.tool;
   const sep = () => h('div', { class: 'sep' });
-  if (BRUSH_TOOLS.includes(t) || t === 'line' || ((t === 'rect' || t === 'ellipse') && !S.filled)) {
+  const cb = ['pencil', 'eraser', 'dither'].includes(t) ? customBrush() : null;
+  if (['pencil', 'eraser', 'dither'].includes(t) && (S.brushes || []).length) {
+    o.append(chip(cb ? '■' : '■ Std', !cb, () => { S.brush = null; saveS(); buildOpts(); req(); }));
+    for (const b of S.brushes) { const c = h('button', { class: 'chip' + (S.brush === b.id ? ' on' : '') }, brushThumb(b)); longPress(c, () => menu('Custom brush', [{ label: 'Delete brush', danger: true, fn: () => { S.brushes = S.brushes.filter(x => x !== b); if (S.brush === b.id) S.brush = null; saveS(); buildOpts(); } }]), () => { S.brush = b.id; saveS(); buildOpts(); req(); }); o.append(c); }
+    if (cb && t === 'pencil') o.append(chip('Brush colors', S.brushColor, () => { S.brushColor = !S.brushColor; saveS(); buildOpts(); }));
+    o.append(h('div', { class: 'sep' }));
+  }
+  if (!cb && (BRUSH_TOOLS.includes(t) || t === 'line' || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
     o.append(h('div', { class: 'stepper' }, h('button', { onclick: () => setSize(S.size - 1) }, '−'), h('b', {}, S.size + 'px'), h('button', { onclick: () => setSize(S.size + 1) }, '+')));
     if (S.size > 2) o.append(chip(S.round ? '● Round' : '■ Square', false, () => { S.round = !S.round; saveS(); buildOpts(); }));
   }
-  if (t === 'pencil') o.append(chip('Pixel-perfect', S.pp, () => { S.pp = !S.pp; saveS(); buildOpts(); }));
+  if (t === 'pencil' && !cb) o.append(chip('Pixel-perfect', S.pp, () => { S.pp = !S.pp; saveS(); buildOpts(); }));
   if (t === 'dither') for (const p of [25, 50, 75]) o.append(chip(p + '%', S.dither === p, () => { S.dither = p; saveS(); buildOpts(); }));
   if (t === 'shade') { o.append(chip('Darker', S.shadeDir === 1, () => { S.shadeDir = 1; saveS(); buildOpts(); }), chip('Lighter', S.shadeDir === -1, () => { S.shadeDir = -1; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Steps along palette order')); }
   if (t === 'rect' || t === 'ellipse') o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
@@ -117,7 +125,7 @@ function buildOpts() {
     o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
       chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
   }
-  if (t === 'picker') o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tap to pick · tip: long-press with any brush'));
+  if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tip: long-press with any brush'));
   if (t === 'select') {
     o.append(chip('Rect', S.selMode === 'rect', () => { S.selMode = 'rect'; saveS(); buildOpts(); }), chip('Wand', S.selMode === 'wand', () => { S.selMode = 'wand'; saveS(); buildOpts(); }),
       chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(),
@@ -127,6 +135,7 @@ function buildOpts() {
     o.append(sep(), chip('Copy', false, () => copySel(false)), chip('Cut', false, () => copySel(true)), chip('Paste', false, paste));
     if (sel || float) o.append(chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')));
     if (sel && !float && t === 'select') o.append(chip('Crop', false, cropToSel));
+    if (sel || float) o.append(chip('Make brush', false, makeBrush));
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
     if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, S.wrap ? 'Drag to offset layer (wraps — check seams!)' : 'Drag to move layer'));
   }
@@ -309,6 +318,9 @@ function layersSheet(b) {
   b.append(h('div', { class: 'row', style: 'margin-top:10px' },
     btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up'), btn('', () => moveLayer(-1), '', 'down'),
     btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash')));
+  b.append(h('h4', {}, 'Find & focus'), h('div', { class: 'row' },
+    btn('Pick by touch', () => { pickLayerNext = true; if (!wide()) closeSheet(); toast('Tap the art to select its layer'); }),
+    chip(S.isolate ? 'Isolate: on' : 'Isolate', S.isolate, () => { S.isolate = !S.isolate; saveS(); compDirty = true; req(); renderSheet(); })));
 }
 function addLayer() { nextLabel = 'Add layer'; structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
 function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const l = { ...mkLayer(s.name + ' copy', 0), opacity: s.opacity, visible: s.visible, cels: s.cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
