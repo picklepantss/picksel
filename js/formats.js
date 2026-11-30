@@ -119,6 +119,7 @@ const Formats = (() => {
   async function deflate(u8) { const s = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate')); return new Uint8Array(await new Response(s).arrayBuffer()); }
 
   const pack = (r, g, b, a) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  const ASE_BLEND = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten']; ASE_BLEND[16] = 'add';
 
   /* ---------- Aseprite reader ---------- */
   async function readAseprite(buf) {
@@ -140,9 +141,9 @@ const Formats = (() => {
       for (let c = 0; c < n; c++) {
         const cs = u32(p), ct = u16(p + 4), b = p + 6;
         if (ct === 0x2004) {
-          const fl = u16(b), type = u16(b + 2), op = u8[b + 12];
+          const fl = u16(b), type = u16(b + 2), bm = u16(b + 10), op = u8[b + 12];
           const [name] = str(b + 16);
-          layers.push({ name, visible: !!(fl & 1), opacity: (hflags & 1) ? op : 255, type });
+          layers.push({ name, visible: !!(fl & 1), opacity: (hflags & 1) ? op : 255, type, blend: ASE_BLEND[bm] || 'normal' });
         } else if (ct === 0x2005) {
           const li = u16(b), x = i16(b + 2), y = i16(b + 4), op = u8[b + 6], type = u16(b + 7);
           if (type === 0) { const cw = u16(b + 16), ch = u16(b + 18); pending.push({ li, f, x, y, op, cw, ch, raw: u8.slice(b + 20, b + 20 + cw * ch * (depth / 8)) }); }
@@ -177,7 +178,7 @@ const Formats = (() => {
     for (let i = 0; i < palette.length; i++) if (palette[i] === undefined) palette[i] = 0xFF000000;
     // convert cels
     const map = []; const outLayers = [];
-    layers.forEach((L, i) => { if (L.type === 0) { map[i] = outLayers.length; outLayers.push({ name: L.name, visible: L.visible, opacity: L.opacity, cels: new Array(nFrames).fill(null) }); } });
+    layers.forEach((L, i) => { if (L.type === 0) { map[i] = outLayers.length; outLayers.push({ name: L.name, visible: L.visible, opacity: L.opacity, blend: L.blend, cels: new Array(nFrames).fill(null) }); } });
     const bpp = depth / 8;
     for (const c of pending) {
       if (c.link !== undefined || map[c.li] === undefined) continue;
@@ -222,7 +223,7 @@ const Formats = (() => {
       const chunk = (type, body) => chunks.push({ type, body });
       if (f === 0) {
         for (const L of doc.layers) {
-          const b = new BW(); b.u16((L.visible ? 1 : 0) | 2); b.u16(0); b.u16(0); b.u16(0); b.u16(0); b.u16(0);
+          const b = new BW(); b.u16((L.visible ? 1 : 0) | 2); b.u16(0); b.u16(0); b.u16(0); b.u16(0); b.u16(Math.max(0, ASE_BLEND.indexOf(L.blend || 'normal')));
           b.u8(L.opacity); b.zeros(3); b.str(L.name); chunk(0x2004, b.a);
         }
         if (doc.palette.length) {

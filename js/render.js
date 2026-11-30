@@ -18,7 +18,7 @@ function dirty(local) { compDirty = true; if (!local) docVer++; req(); scheduleT
 const stack = { key: '', below: null, above: null };
 function ensureComp() {
   if (!compDirty && compArr) return;
-  if (doc.kind === 'map') { compArr = composite(cur.frame, { display: true }); arrToCanvas(compArr, doc.w, doc.h, compC); compDirty = false; return; }
+  if (doc.kind === 'map' || doc.layers.some(l => l.blend && l.blend !== 'normal')) { compArr = composite(cur.frame, { display: true }); arrToCanvas(compArr, doc.w, doc.h, compC); compDirty = false; return; }
   const n = doc.layers.length, li = cur.layer, key = doc.id + ':' + docVer + ':' + cur.frame + ':' + li + ':' + n + ':' + !!S.isolate;
   if (stack.key !== key) {
     stack.below = li > 0 ? composite(cur.frame, { from: 0, to: li - 1, display: true }) : null;
@@ -109,6 +109,7 @@ function render() {
   }
   if (float) drawMaskOutline(float.mask, float.w, float.h, float.x, float.y);
   else if (sel) drawMaskOutline(sel.mask, doc.w, doc.h, 0, 0, sel);
+  drawExtras(ctx);
   drawCollision(ctx);
   drawLint(ctx);
   // brush preview / cursor

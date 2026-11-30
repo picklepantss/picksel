@@ -1,7 +1,7 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.5.1';
-const WHATS_NEW = 'Version label and one-tap update check. Worlds: rooms from tilesets, draw through rooms into tiles, collision, Godot room export.';
+const VERSION = '1.6.0';
+const WHATS_NEW = 'Catch-up release: curve pen, stabilizer & Pencil pressure, lasso/polygon select, free transform (RotSprite), gradient, spray, lock transparency, blend modes, adjust colors, grouped toolbar.';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -71,6 +71,9 @@ const ICONS = {
   merge: '<path d="M12 4v10M7 9l5 5 5-5M5 20h14"/>',
   mx: '<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 7L4 12l5 5zM15 7l5 5-5 5z"/>',
   my: '<path d="M3 12h18" stroke-dasharray="2 2.5"/><path d="M7 9l5-5 5 5zM7 15l5 5 5-5z"/>',
+  curve: '<path d="M4 19C6 6 18 6 20 19"/><circle cx="4" cy="19" r="1.8" fill="currentColor"/><circle cx="20" cy="19" r="1.8" fill="currentColor"/><path d="M4 19L8 8M20 19l-4-11" stroke-dasharray="1.5 2" opacity=".7"/>',
+  gradient: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M7.5 7.5h0M7.5 11h0M7.5 14.5h0M11 9h0M11 13h0M14.5 11h0" stroke-width="3"/>',
+  spray: '<path d="M7 11h6v9H7z"/><path d="M9 11V8h2v3"/><path d="M15.5 6.5h0M18 4.5h0M18 8.5h0M20.5 6.5h0M16 10.5h0" stroke-width="2.6"/>',
   tiles: '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1" fill="currentColor"/>',
   cursor: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
 };
@@ -79,7 +82,7 @@ const I = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const TOOLS = [
   ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['dither', 'Dither brush', 'd'], ['shade', 'Shade (palette ramp)', 's'],
   ['fill', 'Fill', 'g'], ['line', 'Line', 'l'], ['rect', 'Rectangle', 'u'], ['ellipse', 'Ellipse', 'o'],
-  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'],
+  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'], ['spray', 'Spray', 'a'], ['gradient', 'Gradient', 'j'], ['curve', 'Curve pen', 'c'],
 ];
 const BRUSH_TOOLS = ['pencil', 'eraser', 'dither', 'shade'];
 const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];
@@ -90,7 +93,7 @@ const S = Object.assign({
   dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
   onion: true, onionN: 1, grid: true, tileGrid: false, wrap: false, tiled: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
-  recent: [], lastProject: null, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
+  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', curveChain: false, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
 let saveSTimer = 0;
 const saveS = () => { clearTimeout(saveSTimer); saveSTimer = setTimeout(() => { try { localStorage.setItem('picksel.settings', JSON.stringify(S)); } catch {} }, 300); };
@@ -127,8 +130,9 @@ function cel(li = cur.layer, f = cur.frame) {
 }
 
 /* ---------------- compositing ---------------- */
-function blendPx(dst, i, s, op) {
+function blendPx(dst, i, s, op, mode) {
   let sa = s >>> 24; if (!sa) return;
+  if (mode && mode !== 'normal') s = blendColor(dst[i], s, mode);
   if (op !== 255) { sa = (sa * op / 255) | 0; if (!sa) return; }
   const d = dst[i], da = d >>> 24;
   if (sa === 255 || !da) { dst[i] = ((s & 0xFFFFFF) | (sa << 24)) >>> 0; return; }
@@ -140,7 +144,7 @@ function composite(f, opt = {}, a = doc) {
   a.layers.forEach((l, li) => {
     if (!l.visible || li < from || li > to) return;
     const c = l.cels[f], op = opt.display && S.isolate && a === doc && li !== cur.layer ? Math.round(l.opacity * 0.2) : l.opacity;
-    if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(out, i, c[i], op);
+    if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(out, i, c[i], op, l.blend);
     if (float && a === doc && opt.float !== false && float.lid === l.id && float.frame === f) {
       for (let y = 0; y < float.h; y++) {
         const Y = float.y + y; if (Y < 0 || Y >= H) continue;

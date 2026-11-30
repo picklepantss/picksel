@@ -81,11 +81,8 @@ function buildStatic() {
   $('bgc').onclick = swapColors;
   $('moodPill').onclick = moodMenu;
   $('lintPill').onclick = lintMenu;
-  const tb = $('tools'); tb.innerHTML = '';
-  for (const [id, name, key] of TOOLS) {
-    const b = h('button', { class: 'ib', id: 'tool-' + id, title: `${name} (${key.toUpperCase()})`, html: I(id) });
-    b.onclick = () => setTool(id); tb.append(b);
-  }
+  buildToolbar();
+
   const pv = $('preview'); pv.onclick = () => { previewPlaying = !previewPlaying; toast(previewPlaying ? 'Preview playing' : 'Preview paused'); };
 }
 function openHistory() { openSheet('history', 'History', historySheet); }
@@ -101,8 +98,11 @@ function updTop() {
 }
 function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
-  S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1; saveS();
-  for (const [t] of TOOLS) $('tool-' + t).classList.toggle('on', t === id);
+  if (id !== 'curve' && curve) commitCurve();
+  if (id !== 'select' && polySel) polySel = null;
+  S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1;
+  const g = TOOL_GROUPS.find(g => g.includes(id)); if (g) { S.groupSel = S.groupSel || {}; S.groupSel[g[0]] = id; }
+  saveS(); buildToolbar();
   buildOpts(); req();
 }
 function setSize(n) { S.size = clamp(n, 1, 32); saveS(); buildOpts(); req(); }
@@ -117,30 +117,40 @@ function buildOpts() {
     if (cb && t === 'pencil') o.append(chip('Brush colors', S.brushColor, () => { S.brushColor = !S.brushColor; saveS(); buildOpts(); }));
     o.append(h('div', { class: 'sep' }));
   }
-  if (!cb && (BRUSH_TOOLS.includes(t) || t === 'line' || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
+  if (t === 'curve') { if (curve) o.append(chip('✓ Apply', true, commitCurve), chip('Cancel', false, cancelCurve), sep()); else o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Drag a line, then bend it by the handles')); o.append(chip('Chain', S.curveChain, () => { S.curveChain = !S.curveChain; saveS(); buildOpts(); }, null, 'Next curve starts where the last ended')); }
+  if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'curve', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
     o.append(h('div', { class: 'stepper' }, h('button', { onclick: () => setSize(S.size - 1) }, '−'), h('b', {}, S.size + 'px'), h('button', { onclick: () => setSize(S.size + 1) }, '+')));
     if (S.size > 2) o.append(chip(S.round ? '● Round' : '■ Square', false, () => { S.round = !S.round; saveS(); buildOpts(); }));
   }
+  if (['pencil', 'eraser', 'dither', 'shade'].includes(t)) {
+    const lv = { 0: 'Off', 3: 'Low', 6: 'Med', 10: 'High' }, nx = { 0: 3, 3: 6, 6: 10, 10: 0 };
+    o.append(chip('Smooth: ' + (lv[S.smooth] || 'Off'), !!S.smooth, () => { S.smooth = nx[S.smooth] ?? 0; saveS(); buildOpts(); }, null, 'Stabilizer: steadies shaky strokes'));
+    if (penSeen && S.size > 1) o.append(chip('Pressure', S.pressure, () => { S.pressure = !S.pressure; saveS(); buildOpts(); }, null, 'Pencil pressure changes size'));
+  }
+  if (t === 'spray') o.append(chip('Density ' + ['', 'low', 'med', 'high'][S.sprayDensity || 1], false, () => { S.sprayDensity = (S.sprayDensity || 1) % 3 + 1; saveS(); buildOpts(); }));
+  if (t === 'gradient') { for (const [m, lbl] of [['dither', 'Dither'], ['ramp', 'Palette ramp'], ['smooth', 'Smooth']]) o.append(chip(lbl, S.gradMode === m, () => { S.gradMode = m; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, sel ? 'Fills the selection' : 'Fills the area you start in · main → secondary color')); }
   if (t === 'pencil' && !cb) o.append(chip('Pixel-perfect', S.pp, () => { S.pp = !S.pp; saveS(); buildOpts(); }));
   if (t === 'dither') for (const p of [25, 50, 75]) o.append(chip(p + '%', S.dither === p, () => { S.dither = p; saveS(); buildOpts(); }));
   if (t === 'shade') { o.append(chip('Darker', S.shadeDir === 1, () => { S.shadeDir = 1; saveS(); buildOpts(); }), chip('Lighter', S.shadeDir === -1, () => { S.shadeDir = -1; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Steps along palette order')); }
   if (t === 'rect' || t === 'ellipse') o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
   if (t === 'fill') o.append(chip('Contiguous', S.contiguous, () => { S.contiguous = !S.contiguous; saveS(); buildOpts(); }), chip('Dither fill', !!S.ditherFill, () => { S.ditherFill = !S.ditherFill; saveS(); buildOpts(); }));
-  if ([...BRUSH_TOOLS, ...SHAPE_TOOLS].includes(t)) {
+  if ([...BRUSH_TOOLS, ...SHAPE_TOOLS, 'curve', 'spray'].includes(t)) {
     o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
       chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
   }
   if (t === 'tiles') return tilesOpts(o);
-  if (doc.kind === 'map' && [...BRUSH_TOOLS, ...SHAPE_TOOLS, 'fill'].includes(t)) o.append(chip(S.paintTiles !== false ? 'Drawing on: tiles (all copies)' : 'Drawing on: room layer', S.paintTiles !== false, () => { S.paintTiles = S.paintTiles === false; saveS(); buildOpts(); }), h('div', { class: 'sep' }));
+  if (doc.kind === 'map' && [...BRUSH_TOOLS, ...SHAPE_TOOLS, 'fill', 'spray', 'gradient'].includes(t)) o.append(chip(S.paintTiles !== false ? 'Drawing on: tiles (all copies)' : 'Drawing on: room layer', S.paintTiles !== false, () => { S.paintTiles = S.paintTiles === false; saveS(); buildOpts(); }), h('div', { class: 'sep' }));
   if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tip: long-press with any brush'));
   if (t === 'select') {
-    o.append(chip('Rect', S.selMode === 'rect', () => { S.selMode = 'rect'; saveS(); buildOpts(); }), chip('Wand', S.selMode === 'wand', () => { S.selMode = 'wand'; saveS(); buildOpts(); }),
-      chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(),
+    for (const [m, lbl] of [['rect', 'Rect'], ['lasso', 'Lasso'], ['poly', 'Polygon'], ['wand', 'Wand']]) o.append(chip(lbl, S.selMode === m, () => { S.selMode = m; polySel = null; saveS(); buildOpts(); req(); }));
+    if (polySel) o.append(chip('✓ Close shape', true, closePoly), chip('Cancel', false, () => { polySel = null; buildOpts(); req(); }));
+    else if (S.selMode === 'poly') o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tap corners · tap the first to close'));
+    o.append(chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(),
       chip('All', false, selectAll), chip('None', false, deselect), chip('Invert', false, invertSel));
   }
   if (t === 'select' || t === 'move') {
     o.append(sep(), chip('Copy', false, () => copySel(false)), chip('Cut', false, () => copySel(true)), chip('Paste', false, paste));
-    if (sel || float) o.append(chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')));
+    if (sel || float) o.append(chip('Transform…', false, transformDialog), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')));
     if (sel && !float && t === 'select') o.append(chip('Crop', false, cropToSel));
     if (sel || float) o.append(chip('Make brush', false, makeBrush));
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
@@ -309,7 +319,7 @@ function layersSheet(b) {
     const th = arrToCanvas(l.cels[cur.frame], doc.w, doc.h); th.className = 'thumb';
     const row = h('div', { class: 'item' + (i === cur.layer ? ' cur' : '') },
       h('button', { class: 'ib', onclick: e => { e.stopPropagation(); l.visible = !l.visible; dirty(); renderSheet(); }, html: I(l.visible ? 'eye' : 'eyeoff') }),
-      th, h('div', { class: 't' }, l.name, h('small', {}, `${Math.round(l.opacity / 2.55)}%${i === cur.layer ? ' · tap to rename' : ''}`)),
+      th, h('div', { class: 't' }, l.name, h('small', {}, `${Math.round(l.opacity / 2.55)}%${l.blend && l.blend !== 'normal' ? ' · ' + l.blend : ''}${l.alphaLock ? ' · α-lock' : ''}${i === cur.layer ? ' · tap to rename' : ''}`)),
       h('button', { class: 'ib', onclick: e => { e.stopPropagation(); l.locked = !l.locked; renderSheet(); }, html: I(l.locked ? 'lock' : 'unlock') }));
     row.onclick = async () => {
       if (cur.layer === i) { const r = await ask('Rename layer', [{ key: 'n', label: 'Name', value: l.name }]); if (r && r.n.trim()) { l.name = r.n.trim(); dirty(); renderSheet(); } }
@@ -321,7 +331,10 @@ function layersSheet(b) {
   const op = h('input', { type: 'range', min: 0, max: 255, value: L().opacity });
   op.oninput = () => { L().opacity = +op.value; dirty(); };
   op.onchange = () => renderSheet();
-  b.append(h('h4', {}, `Opacity — ${L().name}`), op);
+  const bl = h('select', {}, BLENDS.map(m => h('option', { value: m }, m[0].toUpperCase() + m.slice(1))));
+  bl.value = L().blend || 'normal'; bl.onchange = () => { nextLabel = 'Blend mode'; const v = bl.value; structural(() => { L().blend = v; }); };
+  b.append(h('h4', {}, `Opacity — ${L().name}`), op, h('div', { class: 'grid2', style: 'margin-top:8px;align-items:center' }, bl,
+    chip(L().alphaLock ? '🔒 Transparency locked' : 'Lock transparency', !!L().alphaLock, () => { L().alphaLock = !L().alphaLock; dirty(); renderSheet(); toast(L().alphaLock ? 'Painting only where pixels exist' : 'Transparency unlocked'); })));
   b.append(h('div', { class: 'row', style: 'margin-top:10px' },
     btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up'), btn('', () => moveLayer(-1), '', 'down'),
     btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash')));
@@ -341,7 +354,7 @@ function mergeDown() {
       const c = top.cels[f]; if (!c || !top.visible) continue;
       const d = bot.cels[f] || (bot.cels[f] = new Uint32Array(doc.w * doc.h));
       if (bot.opacity !== 255) { for (let i = 0; i < d.length; i++) { const a = Math.round(A(d[i]) * bot.opacity / 255); d[i] = ((d[i] & 0xFFFFFF) | (a << 24)) >>> 0; } }
-      for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(d, i, c[i], top.opacity);
+      for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(d, i, c[i], top.opacity, top.blend);
     }
     bot.opacity = 255; doc.layers.splice(cur.layer, 1); cur.layer--;
   });

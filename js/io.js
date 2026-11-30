@@ -32,7 +32,7 @@ function serializeAsset(a) {
   const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
   if (a.tileProps) extra.tileProps = { ...a.tileProps };
   return { ...extra, id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
-    frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels: l.cels.map(c => c && c.slice()) })) };
+    frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels: l.cels.map(c => c && c.slice()) })) };
 }
 function serialize() {
   return { id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset) };
@@ -123,7 +123,7 @@ async function importFile(file, intoProject) {
   if (ext === 'aseprite' || ext === 'ase') {
     const a = await Formats.readAseprite(await file.arrayBuffer());
     const sprite = { id: nid(), name, kind: 'sprite', w: a.w, h: a.h, tags: a.tags, tile: a.grid || { w: 16, h: 16 }, ref: null, frames: a.frames,
-      layers: a.layers.map(l => ({ id: nid(), name: l.name, visible: l.visible, locked: false, opacity: l.opacity, cels: l.cels })) };
+      layers: a.layers.map(l => ({ id: nid(), name: l.name, visible: l.visible, locked: false, opacity: l.opacity, blend: l.blend, cels: l.cels })) };
     const msg = `${a.layers.length} layer${a.layers.length > 1 ? 's' : ''}, ${a.frames.length} frame${a.frames.length > 1 ? 's' : ''}`;
     const asNew = async () => { await saveNow(); doc = hydrate({ ...sprite, palette: a.palette.length ? a.palette : DEFAULT_PAL(), created: Date.now() }); setupDoc(); closeSheet(); toast('Opened ' + msg); };
     const addIn = () => { const n = mergePalette(a.palette); addAsset(hydrateAsset(sprite)); closeSheet(); toast(`Added ${name}${n ? ` · ${n} new colors` : ''}`); };
@@ -166,7 +166,7 @@ async function importPicksel(file) {
         const bmp = await createImageBitmap(new Blob([files[name]], { type: 'image/png' }));
         const c = document.createElement('canvas'); c.width = A.w; c.height = A.h; c.getContext('2d').drawImage(bmp, 0, 0); cels.push(canvasToArr(c));
       }
-      layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, cels });
+      layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
     return { id: nid(), name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
       tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex };
@@ -267,7 +267,7 @@ async function exportProject() {
         const c = l.cels[f]; if (!c || isEmpty(c)) { cels.push(null); continue; }
         const name = `assets/${ai}/${li}_${f}.png`; files.push({ name, data: await blobBytes(await canvasBlob(arrToCanvas(c, A.w, A.h))) }); cels.push(name);
       }
-      layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels });
+      layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
     assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps,
       ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: project.assets.findIndex(x => x.id === A.tilesetId) } : {}) });
