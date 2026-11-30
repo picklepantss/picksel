@@ -68,7 +68,7 @@ function buildStatic() {
   $('bAnim').innerHTML = I('film'); $('bLayers').innerHTML = I('layers'); $('bMore').innerHTML = I('more');
   $('bOnion').innerHTML = I('onion'); $('bAddFrame').innerHTML = I('plus');
   longPress($('bUndo'), () => openHistory(), undo); longPress($('bRedo'), () => openHistory(), redo);
-  $('bFile').onclick = () => openSheet('file', 'Picksel', fileSheet);
+  $('bFile').onclick = () => openSheet('file', 'Picksel  v' + VERSION, fileSheet);
   $('bLayers').onclick = () => openSheet('layers', 'Layers', layersSheet);
   $('bMore').onclick = () => openSheet('more', 'Canvas & settings', moreSheet);
   $('bAnim').onclick = () => { S.showTimeline = !S.showTimeline; saveS(); buildTimeline(); };

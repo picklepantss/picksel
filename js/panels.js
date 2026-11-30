@@ -94,6 +94,8 @@ async function loadRef(file) {
 
 /* ---------------- file sheet ---------------- */
 function fileSheet(b) {
+  b.append(h('div', { class: 'item', style: 'margin-bottom:10px' }, h('div', { class: 't', style: 'white-space:normal' }, `You're on v${VERSION}`, h('small', {}, WHATS_NEW)),
+    h('button', { class: 'btn', onclick: () => checkForUpdate(true) }, 'Check for update')));
   b.append(h('div', { class: 'row' }, btn('New', newProjectDialog, 'pri', 'plus'), btn('Import…', () => pickFile('', importFile)), btn('Rename', renameDoc), btn('History', openHistory, '', 'undo')));
   b.append(h('h4', {}, 'Export'));
   b.append(h('div', { class: 'list' },

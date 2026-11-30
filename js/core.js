@@ -1,6 +1,7 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
+const WHATS_NEW = 'Version label and one-tap update check. Worlds: rooms from tilesets, draw through rooms into tiles, collision, Godot room export.';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);

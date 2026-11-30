@@ -9,6 +9,28 @@ async function init() {
   setupDoc(true); applyCursorMode(); previewTick();
   requestAnimationFrame(() => { fit(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (S.seenVersion !== VERSION) { if (S.seenVersion) setTimeout(() => toast('Updated to v' + VERSION + ' ✓'), 900); S.seenVersion = VERSION; saveS(); }
+  setTimeout(() => checkForUpdate(false), 2500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(false); });
   window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB, get H() { return H; }, get project() { return project; }, switchAsset, addAsset, mkAsset, recolorEverywhere, genRamp, shadeStep, setMood, MOOD_PRESETS, displayFn, openRing, tilesArr, tsOf, newRoomDialog, exportRoom, cycleCollision, computeLint, lintFix, makeBrush, pickLayerAt, trySnap, jumpTo, activeLine, exportProject };
+}
+/* Updates: version.json on the server says what's live. If it's newer than this build, offer a one-tap update. */
+const verNum = v => String(v).split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
+async function checkForUpdate(manual) {
+  if (!/^https?:/.test(location.protocol)) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw 0;
+    const live = (await r.json()).version;
+    if (verNum(live) > verNum(VERSION)) {
+      const p = $('updPill'); p.textContent = `Update to v${live} — tap`; p.style.display = 'block'; p.onclick = applyUpdate;
+      if (manual) applyUpdate();
+    } else if (manual) toast(`You're on the latest version (v${VERSION})`);
+  } catch { if (manual) toast("Couldn't check — are you online?"); }
+}
+async function applyUpdate() {
+  toast('Updating…'); try { await saveNow(); } catch {}
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch {}
+  location.reload();
 }
 init();
