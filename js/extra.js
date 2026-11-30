@@ -3,7 +3,7 @@
    free transform (RotSprite), gradient, spray, lock transparency, blend modes, color adjust. */
 
 /* ---------- grouped toolbar: related tools share one button; tap the active one to switch ---------- */
-const TOOL_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line'], ['rect', 'ellipse'], ['picker'], ['select'], ['move'], ['tiles']];
+const TOOL_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line'], ['rect', 'ellipse'], ['picker'], ['select'], ['move'], ['tiles', 'objects']];
 const toolName = t => (TOOLS.find(x => x[0] === t) || [t, t])[1];
 function buildToolbar() {
   const tb = $('tools'); tb.innerHTML = ''; S.groupSel = S.groupSel || {};

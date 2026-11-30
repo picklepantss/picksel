@@ -293,12 +293,25 @@ const Formats = (() => {
     return L.join('\n');
   }
   // TileMap scene (format 2). cells: [x, y, atlasX, atlasY]
-  function godotRoom(tilesetPath, name, cells) {
+  function godotRoom(tilesetPath, name, cells, objs = []) {
     const ints = [];
     for (const [x, y, ax, ay] of cells) ints.push(((y << 16) | (x & 0xFFFF)) | 0, (ax << 16) | 0, ay | 0);
-    return ['[gd_scene load_steps=2 format=3]', '', `[ext_resource type="TileSet" path="res://${tilesetPath}" id="1_ts"]`, '',
-      `[node name="${name.replace(/[^\w]/g, '_')}" type="TileMap"]`, 'texture_filter = 1', 'tile_set = ExtResource("1_ts")', 'format = 2',
-      `layer_0/tile_data = PackedInt32Array(${ints.join(', ')})`, ''].join('\n');
+    const texs = [...new Set(objs.map(o => o.tex))], root = name.replace(/[^\w]/g, '_');
+    const out = [`[gd_scene load_steps=${2 + texs.length} format=3]`, '', `[ext_resource type="TileSet" path="res://${tilesetPath}" id="1_ts"]`];
+    texs.forEach((t, i) => out.push(`[ext_resource type="Texture2D" path="res://${t}" id="${i + 2}_tx"]`));
+    out.push('', `[node name="${root}" type="Node2D"]`, 'texture_filter = 1', '', `[node name="Tiles" type="TileMap" parent="."]`, 'tile_set = ExtResource("1_ts")', 'format = 2',
+      `layer_0/tile_data = PackedInt32Array(${ints.join(', ')})`);
+    if (objs.length) {
+      out.push('', '[node name="Objects" type="Node2D" parent="."]');
+      const seen = {};
+      for (const o of objs) {
+        seen[o.name] = (seen[o.name] || 0) + 1;
+        out.push('', `[node name="${o.name.replace(/[^\w]/g, '_')}${seen[o.name] > 1 ? seen[o.name] : ''}" type="Sprite2D" parent="Objects"]`,
+          ...(o.back ? ['z_index = -1'] : []), `position = Vector2(${o.x}, ${o.y})`, 'texture = ExtResource("' + (texs.indexOf(o.tex) + 2) + '_tx")', 'centered = false', ...(o.flip ? ['flip_h = true'] : []));
+      }
+    }
+    out.push('');
+    return out.join('\n');
   }
   function asepriteJSON(png, rects, durs, tags, w, h, sheetW, sheetH) {
     const frames = rects.map((r, i) => ({ filename: `frame ${i}`, frame: r, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w, h }, sourceSize: { w, h }, duration: durs[i] }));

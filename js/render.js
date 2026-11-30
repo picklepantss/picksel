@@ -112,6 +112,7 @@ function render() {
   drawExtras(ctx);
   drawSnapHint(ctx);
   drawCollision(ctx);
+  drawObjSel(ctx);
   drawLint(ctx);
   // brush preview / cursor
   const bp = S.cursorMode ? cursorPos : hover;

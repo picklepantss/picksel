@@ -31,6 +31,7 @@ function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(() => saveNow(
 function serializeAsset(a) {
   const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
   if (a.tileProps) extra.tileProps = { ...a.tileProps };
+  if (a.objects && a.objects.length) extra.objects = cloneObjs(a.objects);
   return { ...extra, id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels: l.cels.map(c => c && c.slice()) })) };
 }
@@ -169,11 +170,12 @@ async function importPicksel(file) {
       layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
     return { id: nid(), name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
-      tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex };
+      tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex, objects: A.objects };
   };
   const assets = [];
   for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
-  for (const a of assets) { if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex; if (!a.tileProps) delete a.tileProps; }
+  for (const a of assets) { if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
+    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => ({ ...o, id: nid(), src: assets[o.src].id })); else delete a.objects; if (!a.tileProps) delete a.tileProps; }
   await saveNow();
   doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
   setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
@@ -270,7 +272,7 @@ async function exportProject() {
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
     assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps,
-      ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: project.assets.findIndex(x => x.id === A.tilesetId) } : {}) });
+      ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: project.assets.findIndex(x => x.id === A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: project.assets.findIndex(x => x.id === o.src) })).filter(o => o.src >= 0) } : {}) });
   }
   const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), rampStarts: project.rampStarts.map(k => hex(k)), moods: project.moods, activeMood: project.activeMood, active: project.assets.indexOf(doc), assets };
   files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });

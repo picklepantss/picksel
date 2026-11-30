@@ -30,8 +30,9 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Rooms:** Project → *Room*. A room is a tile map built from one of your tilesets.
 - **Tiles tool** (rooms only): paint, erase, box-fill and pick tiles from the tile strip.
 - **Draw through the room:** any pixel tool on a room edits the tileset itself — every copy of that tile, in every room, updates live. Toggle *Drawing on: room layer* for one-off details.
+- **Objects (v1.9):** the Objects tool (next to Tiles) places sprites anywhere in a room, off the grid — a truck, a lamp, an AC unit. Every copy is **linked**: edit the sprite once and every copy in every room updates. Flip, *Behind tiles* (shows through empty tile pixels — backdrops and skylines), To front, Duplicate, *Snap to tiles* (sits on the tile line). **Select → Make part** turns anything you've drawn into a linked part.
 - **Collision:** Tiles → *Collision*, tap a tile to cycle solid → one-way → none (applies to all copies). Exported to Godot physics.
-- **Godot room export:** TileMap scene (.tscn) + TileSet (.tres, with collision) + tileset PNG. In Godot 4.3+, accept the prompt to convert TileMap to TileMapLayer.
+- **Godot room export:** scene (.tscn) with the TileMap and every object as a Sprite2D + TileSet (.tres, with collision) + tileset PNG. In Godot 4.3+, accept the prompt to convert TileMap to TileMapLayer.
 
 ## Drawing that helps you
 - **Precision loupe:** a magnifier above your finger while drawing or picking, so you always see the exact pixel.
@@ -68,4 +69,4 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 `B E D S G L U O I M V` tools · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
 
 ## Code layout
-`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `worlds.js` rooms, tiles, collision, Godot rooms · `extra.js` live shapes, `snap.js` smart snapping, `nav.js` navigator · stabilizer, lasso/polygon, transform, gradient, spray, blend modes · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.
+`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `worlds.js` rooms, tiles, collision, Godot rooms · `objects.js` objects & linked parts · `extra.js` live shapes, `snap.js` smart snapping, `nav.js` navigator · stabilizer, lasso/polygon, transform, gradient, spray, blend modes · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.

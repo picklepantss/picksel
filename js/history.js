@@ -55,6 +55,7 @@ function applyEntry(e, dir) {
     compDirty = true; docVer++; return;
   }
   if (e.aid && e.aid !== doc.id && !switchAsset(e.aid, true)) return;
+  if (e.type === 'objs') { doc.objects = cloneObjs(dir < 0 ? e.before : e.after); if (!doc.objects.some(o => o.id === objSel)) objSel = null; compDirty = true; docVer++; buildOpts(); return; }
   if (e.type === 'tiles') { doc.tiles = (dir < 0 ? e.before : e.after).slice(); compDirty = true; docVer++; return; }
   if (e.type === 'cel') {
     const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;

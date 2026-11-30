@@ -88,7 +88,7 @@ function buildStatic() {
 function openHistory() { openSheet('history', 'History', historySheet); }
 function updToolVisibility() {
   const isMap = doc && doc.kind === 'map'; $('tool-tiles').style.display = isMap ? '' : 'none';
-  if (!isMap && S.tool === 'tiles') setTool('pencil');
+  if (!isMap && (S.tool === 'tiles' || S.tool === 'objects')) setTool('pencil');
 }
 function updTop() {
   updToolVisibility();
@@ -141,6 +141,7 @@ function buildOpts() {
       chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
   }
   if (t === 'tiles') return tilesOpts(o);
+  if (t === 'objects') return objOpts(o);
   if (doc.kind === 'map' && [...BRUSH_TOOLS, ...SHAPE_TOOLS, 'fill', 'spray', 'gradient'].includes(t)) o.append(chip(S.paintTiles !== false ? 'Drawing on: tiles (all copies)' : 'Drawing on: room layer', S.paintTiles !== false, () => { S.paintTiles = S.paintTiles === false; saveS(); buildOpts(); }), h('div', { class: 'sep' }));
   if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tip: long-press with any brush'));
   if (t === 'select') {
@@ -154,7 +155,7 @@ function buildOpts() {
     o.append(sep(), chip('Copy', false, () => copySel(false)), chip('Cut', false, () => copySel(true)), chip('Paste', false, paste));
     if (sel || float) o.append(chip('Transform…', false, transformDialog), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')));
     if (sel && !float && t === 'select') o.append(chip('Crop', false, cropToSel));
-    if (sel || float) o.append(chip('Make brush', false, makeBrush));
+    if (sel || float) o.append(chip('Make brush', false, makeBrush), chip('Make part', false, makePart, null, 'Save as a sprite you can place as linked copies in rooms'));
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
     if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, S.wrap ? 'Drag to offset layer (wraps — check seams!)' : 'Drag to move layer'));
   }

@@ -152,7 +152,7 @@ function tilesetCoords(ts, extra = []) {
 async function exportRoom() {
   const ts = tsOf(doc); if (!ts) return toast('This room has no tileset');
   const r = await ask('Godot room', [{ key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }], 'Export',
-    'A TileMap scene, its TileSet (.tres with collision) and the tileset PNG. In Godot 4.3+, accept the offer to convert TileMap to TileMapLayer.');
+    'A scene with the TileMap, its TileSet (.tres with collision), the tileset PNG, and every placed object as a Sprite2D. In Godot 4.3+, accept the offer to convert TileMap to TileMapLayer.');
   if (!r) return; const dir = godotDir(r.dir);
   const used = [...new Set(Array.from(doc.tiles).filter(t => t >= 0))], { arr, coords } = tilesetCoords(ts, used), cols = tsCols(ts);
   const tsName = safeName(ts.name), roomName = safeName(doc.name), te = new TextEncoder();
@@ -160,8 +160,10 @@ async function exportRoom() {
   const files = [
     { name: tsName + '.png', data: await blobBytes(await canvasBlob(arrToCanvas(arr, ts.w, ts.h))) },
     { name: tsName + '.tres', data: te.encode(Formats.godotTileSet(dir + tsName + '.png', ts.tile.w, ts.tile.h, coords, tilePropsByCoord(ts))) },
-    { name: roomName + '.tscn', data: te.encode(Formats.godotRoom(dir + tsName + '.tres', roomName, cells)) },
-    { name: roomName + '_preview.png', data: await blobBytes(await canvasBlob(arrToCanvas(composite(0, { float: false }), doc.w, doc.h))) },
   ];
+  const ob = await objExportFiles(dir);
+  files.push(...ob.files,
+    { name: roomName + '.tscn', data: te.encode(Formats.godotRoom(dir + tsName + '.tres', roomName, cells, ob.nodes)) },
+    { name: roomName + '_preview.png', data: await blobBytes(await canvasBlob(arrToCanvas(composite(0, { float: false }), doc.w, doc.h))) });
   deliver(Formats.zip(files), roomName + '_godot.zip');
 }

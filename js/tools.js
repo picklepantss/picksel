@@ -112,6 +112,7 @@ function strokeBegin(x, y, e) {
     else { const l = L(), wasNull = !l.cels[cur.frame], c = cel(); stroke = { tool: t, mode: 'cel', l, f: cur.frame, c, before: wasNull ? null : c.slice(), base: c.slice(), sx: x, sy: y, dx: 0, dy: 0, t0: now() }; }
     return;
   }
+  if (t === 'objects') { if (doc.kind !== 'map') { stroke = { tool: 'none' }; return; } commitFloat(); return objBegin(x, y); }
   if (t === 'tiles') { if (doc.kind !== 'map') { stroke = { tool: 'none' }; return; } commitFloat(); return tilesBegin(x, y); }
   let pt = null;
   if (doc.kind === 'map' && S.paintTiles !== false) { pt = paintThroughBegin(); if (!pt) { stroke = { tool: 'none' }; return; } }
@@ -199,6 +200,7 @@ function strokeMove(x, y, e) {
     }
     case 'none': case 'fill': return;
     case 'tiles': tilesMove(x, y); return;
+    case 'objects': objMove(x, y); return;
   }
   if (s.tool === 'spray') { s.sp = [x, y]; sprayAt(s, x, y); s.moved = true; if (s.via) propagateTiles(s); dirty(true); return; }
   if (s.tool === 'gradient') { applyGradient(s, x, y); s.moved = true; if (s.via) propagateTiles(s); dirty(true); return; }
@@ -235,6 +237,7 @@ function strokeEnd() {
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
     case 'picker': case 'none': return;
     case 'tiles': tilesEnd(s); return;
+    case 'objects': objEnd(s); return;
   }
   if (SHAPE_TOOLS.includes(s.tool) && !s.via && s.shape) {
     if (!s.moved && s.committedLive) { s.c.set(s.before); if (s.wasNull) s.l.cels[s.f] = null; dirty(); return; }
@@ -252,6 +255,7 @@ function strokeCancel() {
   if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }); liveDraw(); return; }
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
   else if (s.tool === 'tiles') doc.tiles.set(s.before);
+  else if (s.tool === 'objects') objCancel(s);
   else if (s.via) s.via.tl.cels[0].set(s.via.tsBefore);
   else if (s.c && s.before) { s.c.set(s.before); if (s.wasNull) s.l.cels[s.f] = null; }
   dirty(true);

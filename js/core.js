@@ -1,6 +1,6 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const WHATS_NEW = 'Lines and shapes stay editable after you lift (drag the middle of a line to bend it), plus a live mini-map with bird\'s-eye peek and zoom memory for big canvases.';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
@@ -74,6 +74,7 @@ const ICONS = {
   curve: '<path d="M4 19C6 6 18 6 20 19"/><circle cx="4" cy="19" r="1.8" fill="currentColor"/><circle cx="20" cy="19" r="1.8" fill="currentColor"/><path d="M4 19L8 8M20 19l-4-11" stroke-dasharray="1.5 2" opacity=".7"/>',
   gradient: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M7.5 7.5h0M7.5 11h0M7.5 14.5h0M11 9h0M11 13h0M14.5 11h0" stroke-width="3"/>',
   spray: '<path d="M7 11h6v9H7z"/><path d="M9 11V8h2v3"/><path d="M15.5 6.5h0M18 4.5h0M18 8.5h0M20.5 6.5h0M16 10.5h0" stroke-width="2.6"/>',
+  objects: '<path d="M4 20h16"/><rect x="6" y="9" width="7" height="11" rx="1"/><path d="M15 20v-7l3-3 3 3v7" fill="currentColor" stroke="none" opacity=".8"/><path d="M9.5 9V5"/>',
   tiles: '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1" fill="currentColor"/>',
   cursor: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
 };
@@ -82,7 +83,7 @@ const I = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const TOOLS = [
   ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['dither', 'Dither brush', 'd'], ['shade', 'Shade (palette ramp)', 's'],
   ['fill', 'Fill', 'g'], ['line', 'Line', 'l'], ['rect', 'Rectangle', 'u'], ['ellipse', 'Ellipse', 'o'],
-  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'], ['spray', 'Spray', 'a'], ['gradient', 'Gradient', 'j'],
+  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'], ['objects', 'Objects (rooms)', 'k'], ['spray', 'Spray', 'a'], ['gradient', 'Gradient', 'j'],
 ];
 const BRUSH_TOOLS = ['pencil', 'eraser', 'dither', 'shade'];
 const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];
@@ -93,7 +94,7 @@ const S = Object.assign({
   dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
   onion: true, onionN: 1, grid: true, tileGrid: false, wrap: false, tiled: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
-  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', chain: false, nav: 'auto', snap: true, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
+  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', chain: false, nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
 let saveSTimer = 0;
 const saveS = () => { clearTimeout(saveSTimer); saveSTimer = setTimeout(() => { try { localStorage.setItem('picksel.settings', JSON.stringify(S)); } catch {} }, 300); };
@@ -140,7 +141,7 @@ function blendPx(dst, i, s, op, mode) {
   dst[i] = pack(((R(s) * sf + R(d) * df) / oa) | 0, ((G(s) * sf + G(d) * df) / oa) | 0, ((B(s) * sf + B(d) * df) / oa) | 0, Math.round(oa * 255));
 }
 function composite(f, opt = {}, a = doc) {
-  const W = a.w, H = a.h, from = opt.from ?? 0, to = opt.to ?? a.layers.length - 1, out = a.kind === 'map' && from === 0 ? tilesArr(a) : new Uint32Array(W * H);
+  const W = a.w, H = a.h, from = opt.from ?? 0, to = opt.to ?? a.layers.length - 1, out = a.kind === 'map' && from === 0 ? roomArr(a) : new Uint32Array(W * H);
   a.layers.forEach((l, li) => {
     if (!l.visible || li < from || li > to) return;
     const c = l.cels[f], op = opt.display && S.isolate && a === doc && li !== cur.layer ? Math.round(l.opacity * 0.2) : l.opacity;
