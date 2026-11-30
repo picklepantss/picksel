@@ -1,7 +1,7 @@
 'use strict';
 /* Picksel — touch-first pixel art & animation editor. */
 (() => {
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -484,16 +484,17 @@ function shiftCel(c, base, dx, dy, wrap) {
     c[y * W + x] = base[sy * W + sx];
   }
 }
+const TOOL_LABEL = { pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse' };
 function strokeEnd() {
   const s = stroke; stroke = null; if (!s) return;
   switch (s.tool) {
     case 'select':
       if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
       buildOpts(); req(); return;
-    case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before); buildOpts(); dirty(); return;
+    case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
     case 'picker': case 'none': return;
   }
-  celUndo(s.l, s.f, s.wasNull ? null : s.before);
+  celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]);
   if (s.tool !== 'eraser' && s.tool !== 'shade') addRecent(S.fg);
   dirty();
 }
@@ -569,13 +570,13 @@ function commitFloat() {
     const X = f.x + x, Y = f.y + y; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
     const i = Y * W + X; mask[i] = 1; if (f.data[k] >>> 24) c[i] = f.data[k];
   }
-  celUndo(l, f.frame, f.before);
+  celUndo(l, f.frame, f.before, f.label || 'Move selection');
   const b = boundsOf(mask, W, H); sel = b ? { mask, ...b } : null;
   dirty(); buildOpts();
 }
 function discardFloatPixels() {
   if (!float) return; const f = float; float = null;
-  const l = doc.layers.find(l => l.id === f.lid); if (l) celUndo(l, f.frame, f.before);
+  const l = doc.layers.find(l => l.id === f.lid); if (l) celUndo(l, f.frame, f.before, 'Delete selection');
   sel = null; dirty(); buildOpts();
 }
 function copySel(cut) {
@@ -593,7 +594,7 @@ function deleteSel() {
   const l = L(), c = l.cels[cur.frame]; if (!c) return;
   const before = c.slice();
   for (let i = 0; i < c.length; i++) if (!sel || sel.mask[i]) c[i] = 0;
-  celUndo(l, cur.frame, before); dirty();
+  celUndo(l, cur.frame, before, 'Delete'); dirty();
 }
 function paste() {
   if (!clip) return toast('Clipboard is empty');
@@ -603,7 +604,7 @@ function paste() {
   let x, y;
   if (sel) { x = sel.x0; y = sel.y0; }
   else { const r = stageRect(), d = screenToDoc(r.left + r.width / 2, r.top + r.height / 2); x = clamp(Math.round(d.x - clip.w / 2), 0, Math.max(0, doc.w - clip.w)); y = clamp(Math.round(d.y - clip.h / 2), 0, Math.max(0, doc.h - clip.h)); }
-  float = { lid: l.id, frame: cur.frame, x, y, w: clip.w, h: clip.h, data: clip.data.slice(), mask: clip.mask.slice(), before: wasNull ? null : c.slice() };
+  float = { lid: l.id, frame: cur.frame, x, y, w: clip.w, h: clip.h, data: clip.data.slice(), mask: clip.mask.slice(), before: wasNull ? null : c.slice(), label: 'Paste' };
   sel = null; setTool('move', true); dirty(true); toast('Pasted — drag to place');
 }
 function transformFloat(kind) {
@@ -621,17 +622,32 @@ function transformFloat(kind) {
   f.w = nw; f.h = nh; f.data = nd; f.mask = nm; dirty(true); buildOpts();
 }
 
-/* ---------------- undo ---------------- */
-const undoS = [], redoS = [];
+/* ---------------- history tree ----------------
+   Every edit is a node. Undo walks to the parent, redo to the most recently visited child.
+   Undoing and then editing starts a new branch: the old future is kept, never discarded. */
+const HMAX = 320;
+let H = null, nextLabel = null, histSaveT = 0;
+function newHistory() {
+  H = { nodes: new Map(), root: 0, cur: 0, seq: 1 };
+  H.nodes.set(0, { id: 0, parent: -1, children: [], entry: null, label: 'Opened', t: Date.now(), redo: -1, name: '' });
+}
 function eqArr(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 function isEmpty(a) { for (let i = 0; i < a.length; i++) if (a[i] >>> 24) return false; return true; }
-function pushUndo(e) { undoS.push(e); if (undoS.length > 150) undoS.shift(); redoS.length = 0; updTop(); }
-function celUndo(l, f, before) {
+const hn = id => H.nodes.get(id);
+function pushUndo(e, label) {
+  const p = hn(H.cur), id = H.seq++;
+  H.nodes.set(id, { id, parent: H.cur, children: [], entry: e, label: label || nextLabel || 'Edit', t: Date.now(), redo: -1, name: '' });
+  nextLabel = null;
+  p.children.push(id); p.redo = id; H.cur = id;
+  pruneHistory(); updTop(); scheduleHistSave();
+  if (sheetName === 'history') renderSheet();
+}
+function celUndo(l, f, before, label) {
   let after = l.cels[f];
   if (after && isEmpty(after) && !before) { l.cels[f] = null; after = null; }
-  if (!before && !after) return;
-  if (before && after && eqArr(before, after)) return;
-  pushUndo({ type: 'cel', lid: l.id, f, before, after: after ? after.slice() : null });
+  if (!before && !after) { nextLabel = null; return; }
+  if (before && after && eqArr(before, after)) { nextLabel = null; return; }
+  pushUndo({ type: 'cel', lid: l.id, f, before, after: after ? after.slice() : null }, label);
 }
 function snap() {
   return { w: doc.w, h: doc.h, layers: doc.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: doc.frames.map(f => ({ ...f })),
@@ -644,29 +660,156 @@ function restoreSnap(s) {
   cur = { layer: clamp(s.cur.layer, 0, doc.layers.length - 1), frame: clamp(s.cur.frame, 0, doc.frames.length - 1) };
   sel = null; if (sizeChanged) fit();
 }
-function structural(fn) {
-  commitFloat(); const b = snap();
+function structural(fn, label) {
+  commitFloat(); const lbl = label || nextLabel; nextLabel = null;
+  const b = snap();
   if (fn() === false) return;
-  pushUndo({ type: 'doc', before: b, after: snap() }); dirty(); refreshAll();
+  pushUndo({ type: 'doc', before: b, after: snap() }, lbl); dirty(); refreshAll();
 }
-function applyUndo(e, dir) {
+function applyEntry(e, dir) {
+  if (!e) return;
   if (e.type === 'cel') {
     const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;
     const v = dir < 0 ? e.before : e.after; doc.layers[li].cels[e.f] = v ? v.slice() : null;
-    if (e.f < doc.frames.length && e.f !== cur.frame) cur.frame = e.f;
+    if (e.f < doc.frames.length) cur.frame = e.f;
   } else restoreSnap(dir < 0 ? e.before : e.after);
-  dirty(); refreshAll();
+  compDirty = true; docVer++;
 }
+function stepBack() {
+  const n = hn(H.cur); if (n.parent < 0 || !H.nodes.has(n.parent)) return false;
+  applyEntry(n.entry, -1); hn(n.parent).redo = n.id; H.cur = n.parent; return true;
+}
+function redoChild(n) { return n.redo >= 0 && H.nodes.has(n.redo) && n.children.includes(n.redo) ? n.redo : n.children.at(-1); }
+function stepFwd() {
+  const c = redoChild(hn(H.cur)); if (c == null) return false;
+  applyEntry(hn(c).entry, 1); H.cur = c; return true;
+}
+function afterHistoryMove() {
+  sel = null; dirty(); refreshAll(); updTop(); scheduleHistSave();
+}
+function canUndo() { return !!H && hn(H.cur).parent >= 0; }
+function canRedo() { return !!H && redoChild(hn(H.cur)) != null; }
 function undo() {
   if (stroke) return;
-  if (float) { const f = float; float = null; const l = doc.layers.find(l => l.id === f.lid); if (l) l.cels[f.frame] = f.before ? f.before.slice() : null; sel = null; dirty(); buildOpts(); return; }
-  const e = undoS.pop(); if (!e) return toast('Nothing to undo');
-  applyUndo(e, -1); redoS.push(e); updTop();
+  if (float) { const f = float; float = null; const l = doc.layers.find(l => l.id === f.lid); if (l) l.cels[f.frame] = f.before ? f.before.slice() : null; sel = null; dirty(); buildOpts(); updTop(); return; }
+  if (!stepBack()) return toast('Nothing to undo');
+  afterHistoryMove(); flashHUD();
 }
 function redo() {
   if (stroke) return; commitFloat();
-  const e = redoS.pop(); if (!e) return toast('Nothing to redo');
-  applyUndo(e, 1); undoS.push(e); updTop();
+  if (!stepFwd()) return toast('Nothing to redo');
+  afterHistoryMove(); flashHUD();
+}
+function activeLine() { // root → … → cur → … → tip (following redo pointers)
+  const line = []; for (let k = H.cur; k >= 0 && H.nodes.has(k); k = hn(k).parent) line.push(k);
+  line.reverse();
+  for (let k = H.cur, c; (c = redoChild(hn(k))) != null; k = c) line.push(c);
+  return line;
+}
+function jumpTo(id) {
+  if (stroke || !H.nodes.has(id)) return; commitFloat();
+  const anc = new Set(); for (let k = id; k >= 0 && H.nodes.has(k); k = hn(k).parent) anc.add(k);
+  while (!anc.has(H.cur)) if (!stepBack()) break;
+  const path = []; for (let k = id; k !== H.cur && k >= 0; k = hn(k).parent) path.push(k);
+  for (let i = path.length - 1; i >= 0; i--) { const n = hn(path[i]); hn(n.parent).redo = n.id; stepFwd(); }
+  afterHistoryMove();
+}
+function branchTip(id) { let k = id; for (let c; (c = redoChild(hn(k))) != null; k = c); return k; }
+function removeSubtree(id) { const n = hn(id); if (!n) return; for (const c of n.children) removeSubtree(c); H.nodes.delete(id); }
+function pruneHistory() {
+  if (H.nodes.size <= HMAX) return;
+  const keep = new Set(activeLine());
+  for (const n of H.nodes.values()) if (n.name) for (let k = n.id; k >= 0 && H.nodes.has(k); k = hn(k).parent) keep.add(k);
+  while (H.nodes.size > HMAX) {
+    let oldest = null;
+    for (const n of H.nodes.values()) if (!n.children.length && !keep.has(n.id) && (!oldest || n.t < oldest.t)) oldest = n;
+    if (!oldest) break;
+    const p = hn(oldest.parent); if (p) p.children = p.children.filter(c => c !== oldest.id);
+    H.nodes.delete(oldest.id);
+  }
+  while (H.nodes.size > HMAX && H.root !== H.cur) {
+    const r = hn(H.root), line = activeLine(), next = line[1]; if (next == null) break;
+    for (const c of r.children) if (c !== next) removeSubtree(c);
+    H.nodes.delete(H.root); const n = hn(next); n.parent = -1; n.entry = null; H.root = next;
+  }
+}
+function scheduleHistSave() { clearTimeout(histSaveT); histSaveT = setTimeout(saveHistory, 2500); }
+async function saveHistory() {
+  clearTimeout(histSaveT); if (!H || !doc) return;
+  try { await DB.putHist(doc.id, { root: H.root, cur: H.cur, seq: H.seq, nodes: [...H.nodes.values()] }); } catch (e) { console.warn('history save', e); }
+}
+async function loadHistory(id) {
+  try {
+    const d = await DB.getHist(id);
+    if (d && d.nodes && d.nodes.length) {
+      H = { nodes: new Map(d.nodes.map(n => [n.id, n])), root: d.root, cur: d.cur, seq: d.seq };
+      if (H.nodes.has(H.cur) && H.nodes.has(H.root)) return;
+    }
+  } catch (e) { console.warn('history load', e); }
+  newHistory();
+}
+
+/* history HUD + 3-finger scrub */
+let hudT = 0;
+function flashHUD(scrub) {
+  const el = $('hud'); if (!el || !H) return;
+  const line = activeLine(), i = line.indexOf(H.cur), n = hn(H.cur);
+  const branches = [...line].filter(k => hn(k).children.length > 1).length;
+  el.innerHTML = `<b>${i} / ${line.length - 1}</b> ${n.name ? '★ ' + n.name : n.label}${branches ? ` <i>⑂ ${branches}</i>` : ''}${scrub ? '<small>slide to travel · lift to land</small>' : ''}`;
+  el.classList.add('show'); clearTimeout(hudT); hudT = setTimeout(() => el.classList.remove('show'), scrub ? 99999 : 1100);
+}
+function scrubStart() { commitFloat(); gest.scrub = { x0: avgX(), line: activeLine(), i0: activeLine().indexOf(H.cur), i: activeLine().indexOf(H.cur) }; flashHUD(true); }
+function avgX() { const t = touches(); return t.reduce((a, p) => a + p.x, 0) / (t.length || 1); }
+function scrubMove() {
+  const s = gest.scrub; if (!s) return;
+  const step = clamp(Math.round((avgX() - s.x0) / 22), -s.i0, s.line.length - 1 - s.i0), target = s.i0 + step;
+  if (target === s.i) return;
+  while (s.i > target) { if (!stepBack()) break; s.i--; }
+  while (s.i < target) { const nx = s.line[s.i + 1]; hn(H.cur).redo = nx; if (!stepFwd()) break; s.i++; }
+  gest.moved = true; compDirty = true; req(); flashHUD(true);
+}
+function scrubEnd() { gest.scrub = null; afterHistoryMove(); flashHUD(); }
+
+/* history sheet */
+const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + 'm ago' : s < 86400 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago'; };
+function historySheet(b) {
+  const line = activeLine(), named = [...H.nodes.values()].filter(n => n.name).sort((a, c) => c.t - a.t);
+  b.append(h('p', { style: 'color:var(--dim);margin:0 0 8px;font-size:13px' }, 'Nothing is ever lost. Undo, then draw, and the old future becomes a branch. Drag three fingers sideways on the canvas to scrub. Long-press a step to name it.'));
+  if (named.length) {
+    b.append(h('h4', {}, 'Named states'));
+    const l = h('div', { class: 'list' });
+    for (const n of named) { const it = h('div', { class: 'item' + (n.id === H.cur ? ' cur' : '') }, h('div', { class: 't' }, '★ ' + n.name, h('small', {}, `${n.label} · ${ago(n.t)}`))); longPress(it, () => nodeMenu(n), () => { jumpTo(n.id); renderSheet(); }); l.append(it); }
+    b.append(l);
+  }
+  b.append(h('h4', {}, `Timeline · ${line.length - 1} steps`));
+  const l = h('div', { class: 'list' });
+  for (let i = line.length - 1; i >= 0; i--) {
+    const n = hn(line[i]), future = i > line.indexOf(H.cur), others = n.children.filter(c => c !== line[i + 1]);
+    const it = h('div', { class: 'item' + (n.id === H.cur ? ' cur' : ''), style: future ? 'opacity:.5' : '' },
+      h('div', { class: 't' }, (n.name ? '★ ' + n.name + ' — ' : '') + n.label, h('small', {}, `${i === 0 ? 'start' : 'step ' + i} · ${ago(n.t)}${n.id === H.cur ? ' · you are here' : ''}`)),
+      others.length ? h('button', { class: 'chip', onclick: e => { e.stopPropagation(); branchMenu(n, others); } }, `⑂ ${others.length} branch${others.length > 1 ? 'es' : ''}`) : null);
+    longPress(it, () => nodeMenu(n), () => { jumpTo(n.id); renderSheet(); });
+    l.append(it);
+  }
+  b.append(l);
+}
+function branchMenu(n, others) {
+  menu(`Branches after "${n.label}"`, others.map(c => { const tip = branchTip(c); let len = 0; for (let k = tip; k !== n.id; k = hn(k).parent) len++;
+    return { label: `${hn(c).name ? '★ ' + hn(c).name + ' · ' : ''}${hn(c).label} → ${hn(tip).label} · ${len} step${len > 1 ? 's' : ''} · ${ago(hn(tip).t)}`, fn: () => { jumpTo(tip); renderSheet(); toast('Switched branch'); } }; }));
+}
+function nodeMenu(n) {
+  menu(n.name ? '★ ' + n.name : n.label, [
+    { label: 'Go to this state', fn: () => { jumpTo(n.id); renderSheet(); } },
+    { label: n.name ? 'Rename…' : 'Name this state…', fn: async () => { const r = await ask('Name this state', [{ key: 'n', label: 'Name (e.g. "before recolor")', value: n.name || '' }]); if (r) { n.name = r.n.trim(); scheduleHistSave(); renderSheet(); } } },
+    n.name ? { label: 'Remove name', fn: () => { n.name = ''; scheduleHistSave(); renderSheet(); } } : null,
+    { label: 'Duplicate as new project', fn: () => forkProject(n.id) },
+  ]);
+}
+async function forkProject(id) {
+  const back = H.cur; jumpTo(id);
+  const d = serialize(); d.id = nid(); d.name = doc.name + (hn(id).name ? ' — ' + hn(id).name : ' (variation)');
+  const th = thumbURL(); jumpTo(back);
+  await DB.put(d, th); toast('Saved as "' + d.name + '"'); 
 }
 
 /* ---------------- input ---------------- */
@@ -725,7 +868,9 @@ cv.addEventListener('pointerdown', e => {
     strokePtr = null; lastScreen = null;
     if (gmode !== 'gesture') gest = { n: t.length, t0: now(), moved: false };
     else gest.n = Math.max(gest.n, t.length);
-    gmode = 'gesture'; gestureBase(); return;
+    gmode = 'gesture';
+    if (t.length >= 3 && !gest.scrub) scrubStart(); else if (!gest.scrub) gestureBase();
+    return;
   }
   if (e.pointerType === 'mouse' && (e.button === 1 || spaceDown)) { gmode = 'pan'; return; }
   if (e.pointerType === 'mouse' && e.button === 2) { gmode = 'pick'; pickAt(e.clientX, e.clientY); return; }
@@ -753,8 +898,9 @@ cv.addEventListener('pointermove', e => {
       keepCursorVisible();
       if (drawHeld) strokeMove(cursorPos.x, cursorPos.y, e);
       req(); break;
-    case 'gesture': gestureMove(); break;
+    case 'gesture': if (gest.scrub) scrubMove(); else gestureMove(); break;
     case 'pick': pickAt(e.clientX, e.clientY); break;
+    case 'gestureEnd': if (gest && gest.scrub) scrubMove(); break;
   }
 });
 function pointerUp(e) {
@@ -763,9 +909,10 @@ function pointerUp(e) {
   if (gmode === 'draw') { if (e.pointerId === strokePtr) { strokeEnd(); strokePtr = null; lastScreen = null; gmode = null; } }
   else if (gmode === 'gesture' || gmode === 'gestureEnd') {
     const rem = touches().length;
-    if (rem >= 2) gestureBase();
-    else if (rem === 1) gmode = 'gestureEnd';
+    if (rem >= 2 && !gest.scrub) gestureBase();
+    else if (rem >= 1) gmode = 'gestureEnd';
     else {
+      if (gest.scrub) { if (gest.moved) { scrubEnd(); gmode = null; gest = null; return; } gest.scrub = null; $('hud').classList.remove('show'); }
       if (!gest.moved && now() - gest.t0 < 380) { if (gest.n === 2) undo(); else if (gest.n >= 3) redo(); }
       else if (gest.lc) { const r = stageRect(); snapZoom(gest.lc.x + r.left, gest.lc.y + r.top); }
       gmode = null; gest = null;
@@ -838,6 +985,7 @@ window.addEventListener('keydown', e => {
   else if (k === '-') { const r = stageRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, view.zoom / 2); snapZoom(r.left + r.width / 2, r.top + r.height / 2); }
   else if (k === '0') fit();
   else if (k === 'p') togglePlay();
+  else if (k === 'h') openHistory();
 });
 window.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
 
@@ -908,7 +1056,7 @@ function buildStatic() {
   $('bFile').innerHTML = I('menu'); $('bUndo').innerHTML = I('undo'); $('bRedo').innerHTML = I('redo');
   $('bAnim').innerHTML = I('film'); $('bLayers').innerHTML = I('layers'); $('bMore').innerHTML = I('more');
   $('bOnion').innerHTML = I('onion'); $('bAddFrame').innerHTML = I('plus');
-  $('bUndo').onclick = undo; $('bRedo').onclick = redo;
+  longPress($('bUndo'), () => openHistory(), undo); longPress($('bRedo'), () => openHistory(), redo);
   $('bFile').onclick = () => openSheet('file', 'Picksel', fileSheet);
   $('bLayers').onclick = () => openSheet('layers', 'Layers', layersSheet);
   $('bMore').onclick = () => openSheet('more', 'Canvas & settings', moreSheet);
@@ -927,8 +1075,9 @@ function buildStatic() {
   }
   const pv = $('preview'); pv.onclick = () => { previewPlaying = !previewPlaying; toast(previewPlaying ? 'Preview playing' : 'Preview paused'); };
 }
+function openHistory() { openSheet('history', 'History', historySheet); }
 function updTop() {
-  $('bUndo').classList.toggle('dis', !undoS.length && !float); $('bRedo').classList.toggle('dis', !redoS.length);
+  $('bUndo').classList.toggle('dis', !canUndo() && !float); $('bRedo').classList.toggle('dis', !canRedo());
   $('docName').innerHTML = ''; $('docName').append(doc.name, h('small', {}, `${doc.w}×${doc.h}`));
   $('bAnim').classList.toggle('on', !!S.showTimeline);
 }
@@ -1037,7 +1186,7 @@ function drawThumbs() {
 function shiftTagsInsert(k) { for (const t of doc.tags) { if (t.from >= k) t.from++; if (t.to >= k) t.to++; } }
 function shiftTagsDelete(k) { for (const t of doc.tags) { if (t.from > k) t.from--; if (t.to >= k) t.to--; } doc.tags = doc.tags.filter(t => t.to >= t.from); }
 function addFrame(copy, at = cur.frame) {
-  structural(() => {
+  nextLabel = copy ? 'Duplicate frame' : 'Add frame'; structural(() => {
     const k = at + 1; doc.frames.splice(k, 0, { dur: doc.frames[at].dur });
     for (const l of doc.layers) l.cels.splice(k, 0, copy && l.cels[at] ? l.cels[at].slice() : null);
     shiftTagsInsert(k); cur.frame = k;
@@ -1046,18 +1195,18 @@ function addFrame(copy, at = cur.frame) {
 }
 function deleteFrame(i) {
   if (doc.frames.length < 2) return toast('Need at least one frame');
-  structural(() => { doc.frames.splice(i, 1); for (const l of doc.layers) l.cels.splice(i, 1); shiftTagsDelete(i); cur.frame = clamp(cur.frame >= i ? cur.frame - 1 : cur.frame, 0, doc.frames.length - 1); });
+  nextLabel = 'Delete frame'; structural(() => { doc.frames.splice(i, 1); for (const l of doc.layers) l.cels.splice(i, 1); shiftTagsDelete(i); cur.frame = clamp(cur.frame >= i ? cur.frame - 1 : cur.frame, 0, doc.frames.length - 1); });
 }
 function moveFrame(i, d) {
   const j = i + d; if (j < 0 || j >= doc.frames.length) return;
-  structural(() => { const sw = a => { [a[i], a[j]] = [a[j], a[i]]; }; sw(doc.frames); for (const l of doc.layers) sw(l.cels); cur.frame = j; });
+  nextLabel = 'Move frame'; structural(() => { const sw = a => { [a[i], a[j]] = [a[j], a[i]]; }; sw(doc.frames); for (const l of doc.layers) sw(l.cels); cur.frame = j; });
 }
 async function frameMenu(i) {
   setFrame(i);
   menu(`Frame ${i + 1} · ${doc.frames[i].dur}ms`, [
     { label: 'Duplicate frame', fn: () => addFrame(true, i) },
     { label: 'Insert empty frame after', fn: () => addFrame(false, i) },
-    { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }); } },
+    { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }, 'Frame timing'); } },
     { label: 'Move left', fn: () => moveFrame(i, -1) },
     { label: 'Move right', fn: () => moveFrame(i, 1) },
     { label: 'New tag (animation)…', fn: newTag },
@@ -1070,10 +1219,10 @@ async function newTag() {
     { key: 'from', label: 'From frame', type: 'number', value: cur.frame + 1 }, { key: 'to', label: 'To frame', type: 'number', value: doc.frames.length }]);
   if (!r || !r.name) return;
   const from = clamp(Math.min(r.from, r.to) - 1, 0, doc.frames.length - 1), to = clamp(Math.max(r.from, r.to) - 1, 0, doc.frames.length - 1);
-  structural(() => { doc.tags.push({ name: r.name.trim(), from, to }); });
+  nextLabel = 'Add tag'; structural(() => { doc.tags.push({ name: r.name.trim(), from, to }); });
 }
 function manageTags() {
-  menu('Tags', doc.tags.map((t, i) => ({ label: `🗑 ${t.name} (${t.from + 1}–${t.to + 1})`, danger: true, fn: () => structural(() => { doc.tags.splice(i, 1); }) })));
+  menu('Tags', doc.tags.map((t, i) => ({ label: `🗑 ${t.name} (${t.from + 1}–${t.to + 1})`, danger: true, fn: () => structural(() => { doc.tags.splice(i, 1); }, 'Delete tag') })));
 }
 function togglePlay() { playing ? stopPlay() : startPlay(); }
 function startPlay() {
@@ -1138,13 +1287,13 @@ function layersSheet(b) {
     btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up'), btn('', () => moveLayer(-1), '', 'down'),
     btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash')));
 }
-function addLayer() { structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
-function dupLayer() { structural(() => { const s = L(); const l = { ...mkLayer(s.name + ' copy', 0), opacity: s.opacity, visible: s.visible, cels: s.cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
-function deleteLayer() { if (doc.layers.length < 2) return toast('Need at least one layer'); structural(() => { doc.layers.splice(cur.layer, 1); cur.layer = Math.max(0, cur.layer - 1); }); }
-function moveLayer(d) { const j = cur.layer + d; if (j < 0 || j >= doc.layers.length) return; structural(() => { const a = doc.layers; [a[cur.layer], a[j]] = [a[j], a[cur.layer]]; cur.layer = j; }); }
+function addLayer() { nextLabel = 'Add layer'; structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
+function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const l = { ...mkLayer(s.name + ' copy', 0), opacity: s.opacity, visible: s.visible, cels: s.cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
+function deleteLayer() { if (doc.layers.length < 2) return toast('Need at least one layer'); nextLabel = 'Delete layer'; structural(() => { doc.layers.splice(cur.layer, 1); cur.layer = Math.max(0, cur.layer - 1); }); }
+function moveLayer(d) { const j = cur.layer + d; if (j < 0 || j >= doc.layers.length) return; nextLabel = 'Reorder layers'; structural(() => { const a = doc.layers; [a[cur.layer], a[j]] = [a[j], a[cur.layer]]; cur.layer = j; }); }
 function mergeDown() {
   if (cur.layer === 0) return toast('No layer below');
-  structural(() => {
+  nextLabel = 'Merge down'; structural(() => {
     const top = L(), bot = doc.layers[cur.layer - 1];
     for (let f = 0; f < doc.frames.length; f++) {
       const c = top.cels[f]; if (!c || !top.visible) continue;
@@ -1246,7 +1395,7 @@ function moreSheet(b) {
   const po = h('select', {}, h('option', { value: 'auto' }, 'Auto (when a Pencil is used)'), h('option', { value: 'on' }, 'Always — fingers only pan'), h('option', { value: 'off' }, 'Never — fingers draw too'));
   po.value = S.penOnly; po.onchange = () => { S.penOnly = po.value; saveS(); };
   b.append(h('label', { class: 'f' }, h('span', {}, 'Pencil-only drawing'), po));
-  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, '2-finger tap = undo · 3-finger tap = redo · pinch = zoom · 2-finger drag = pan'));
+  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, '2-finger tap = undo · 3-finger tap = redo · 3-finger slide = scrub history · pinch = zoom · 2-finger drag = pan · long-press undo = history'));
   b.append(h('h4', {}, 'Reference image (not exported)'));
   b.append(h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { doc.ref = null; dirty(); renderSheet(); }, 'dan') : null));
   if (doc.ref) {
@@ -1274,6 +1423,7 @@ async function effect(kind) {
       else if (op(i) && (n.some(v => !v) )) c[i] = S.fg;
     }
   };
+  nextLabel = { outline: 'Outline', inline: 'Inner outline', snap: 'Snap to palette' }[kind];
   if (r.scope === 'cel') { const c = l.cels[cur.frame]; if (!c) return toast('Nothing here'); const before = c.slice(); run(c); celUndo(l, cur.frame, before); dirty(); }
   else structural(() => { for (const c of l.cels) if (c) run(c); });
 }
@@ -1281,7 +1431,7 @@ async function replaceColor() {
   if (!canEdit()) return;
   const r = await ask('Replace color on this layer', [{ key: 'from', label: 'Find (hex)', value: hex(S.bg) }, { key: 'to', label: 'Replace with (hex)', value: hex(S.fg) }, { key: 'scope', label: 'Apply to', type: 'select', value: 'layer', options: [['cel', 'This frame'], ['layer', 'All frames'], ['all', 'All layers & frames']] }]);
   if (!r) return; const a = fromHex(r.from), b = fromHex(r.to); if (a == null || b == null) return toast('Invalid hex');
-  structural(() => { for (const l of r.scope === 'all' ? doc.layers : [L()]) l.cels.forEach((c, f) => { if (!c || (r.scope === 'cel' && f !== cur.frame)) return; for (let i = 0; i < c.length; i++) if ((c[i] & 0xFFFFFF) === (a & 0xFFFFFF) && c[i] >>> 24) c[i] = ((b & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0; }); });
+  nextLabel = 'Replace color'; structural(() => { for (const l of r.scope === 'all' ? doc.layers : [L()]) l.cels.forEach((c, f) => { if (!c || (r.scope === 'cel' && f !== cur.frame)) return; for (let i = 0; i < c.length; i++) if ((c[i] & 0xFFFFFF) === (a & 0xFFFFFF) && c[i] >>> 24) c[i] = ((b & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0; }); });
 }
 function mapCels(fn, nw = doc.w, nh = doc.h) { for (const l of doc.layers) l.cels = l.cels.map(c => c ? fn(c) : null); doc.w = nw; doc.h = nh; }
 async function resizeCanvas() {
@@ -1289,21 +1439,21 @@ async function resizeCanvas() {
   const r = await ask('Resize canvas', [{ key: 'w', label: 'Width', type: 'number', value: doc.w }, { key: 'h', label: 'Height', type: 'number', value: doc.h }, { key: 'a', label: 'Anchor', type: 'select', value: 'mc', options: anchors }]);
   if (!r) return; const nw = clamp(Math.round(r.w), 1, 2048), nh = clamp(Math.round(r.h), 1, 2048);
   const ax = { l: 0, c: .5, r: 1 }[r.a[1]], ay = { t: 0, m: .5, b: 1 }[r.a[0]], dx = Math.round((nw - doc.w) * ax), dy = Math.round((nh - doc.h) * ay);
-  structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < H; y++) { const Y = y + dy; if (Y < 0 || Y >= nh) continue; for (let x = 0; x < W; x++) { const X = x + dx; if (X >= 0 && X < nw) o[Y * nw + X] = c[y * W + x]; } } return o; }, nw, nh); sel = null; });
+  nextLabel = 'Resize canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < H; y++) { const Y = y + dy; if (Y < 0 || Y >= nh) continue; for (let x = 0; x < W; x++) { const X = x + dx; if (X >= 0 && X < nw) o[Y * nw + X] = c[y * W + x]; } } return o; }, nw, nh); sel = null; });
   fit();
 }
 async function scaleSprite() {
   const r = await ask('Scale sprite (nearest neighbor)', [{ key: 's', label: 'Scale', type: 'select', value: '2', options: [['0.25', '25%'], ['0.5', '50%'], ['2', '200%'], ['3', '300%'], ['4', '400%']] }]);
   if (!r) return; const s = +r.s, nw = Math.max(1, Math.round(doc.w * s)), nh = Math.max(1, Math.round(doc.h * s));
   if (nw > 2048 || nh > 2048) return toast('Too large (max 2048)');
-  structural(() => { const W = doc.w; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[Math.floor(y / s) * W + Math.floor(x / s)]; return o; }, nw, nh); sel = null; });
+  nextLabel = 'Scale sprite'; structural(() => { const W = doc.w; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[Math.floor(y / s) * W + Math.floor(x / s)]; return o; }, nw, nh); sel = null; });
   fit();
 }
-function flipCanvas(horiz) { structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = horiz ? c[y * W + W - 1 - x] : c[(H - 1 - y) * W + x]; return o; }); }); }
-function rotateCanvas() { structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[x * H + (H - 1 - y)] = c[y * W + x]; return o; }, H, W); sel = null; }); fit(); }
+function flipCanvas(horiz) { nextLabel = 'Flip canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = horiz ? c[y * W + W - 1 - x] : c[(H - 1 - y) * W + x]; return o; }); }); }
+function rotateCanvas() { nextLabel = 'Rotate canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[x * H + (H - 1 - y)] = c[y * W + x]; return o; }, H, W); sel = null; }); fit(); }
 function cropToSel() {
   if (!sel) return; const { x0, y0, x1, y1 } = sel, nw = x1 - x0 + 1, nh = y1 - y0 + 1;
-  structural(() => { const W = doc.w; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[(y0 + y) * W + x0 + x]; return o; }, nw, nh); sel = null; });
+  nextLabel = 'Crop'; structural(() => { const W = doc.w; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[(y0 + y) * W + x0 + x]; return o; }, nw, nh); sel = null; });
   fit(); buildOpts();
 }
 async function loadRef(file) {
@@ -1314,14 +1464,15 @@ async function loadRef(file) {
 
 /* ---------------- file sheet ---------------- */
 function fileSheet(b) {
-  b.append(h('div', { class: 'row' }, btn('New', newProjectDialog, 'pri', 'plus'), btn('Import…', () => pickFile('', importFile)), btn('Rename', renameDoc)));
+  b.append(h('div', { class: 'row' }, btn('New', newProjectDialog, 'pri', 'plus'), btn('Import…', () => pickFile('', importFile)), btn('Rename', renameDoc), btn('History', openHistory, '', 'undo')));
   b.append(h('h4', {}, 'Export'));
   b.append(h('div', { class: 'list' },
     exportItem('PNG image', 'Current frame or all frames, scaled up', exportPNG),
     exportItem('Godot SpriteFrames', 'Sheet PNG + .tres (tags → animations) + JSON, zipped', exportGodot),
     exportItem('Godot TileSet', 'Tile atlas PNG + .tres using your tile size', exportTileset),
     exportItem('Animated GIF', 'Loops, scaled for sharing', exportGIF),
-    exportItem('Aseprite file', '.aseprite with layers, frames, tags & palette', exportAse)));
+    exportItem('Aseprite file', '.aseprite with layers, frames, tags & palette', exportAse),
+    exportItem('Picksel project', '.picksel backup — everything, reopen on any device', exportProject)));
   b.append(h('h4', {}, 'Projects (saved on this device)'));
   const grid = h('div', { class: 'projects' }, 'Loading…'); b.append(grid);
   DB.allMeta().then(list => {
@@ -1365,8 +1516,8 @@ const DB = {
   open() {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((res, rej) => {
-      const r = indexedDB.open('picksel', 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore('projects', { keyPath: 'id' }); r.result.createObjectStore('meta', { keyPath: 'id' }); };
+      const r = indexedDB.open('picksel', 2);
+      r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'meta']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); if (!db.objectStoreNames.contains('history')) db.createObjectStore('history'); };
       r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error);
     });
   },
@@ -1379,7 +1530,9 @@ const DB = {
     const meta = { id: d.id, name: d.name, w: d.w, h: d.h, frames: d.frames.length, updated: Date.now(), thumb: thumb || '' };
     return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').put(d); t.objectStore('meta').put(meta); });
   },
-  del(id) { return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); }); },
+  del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); }); },
+  putHist(id, hist) { return this.run(['history'], 'readwrite', t => { t.objectStore('history').put(hist, id); }); },
+  getHist(id) { return this.run(['history'], 'readonly', t => t.objectStore('history').get(id)); },
   allMeta() { return this.run(['meta'], 'readonly', t => t.objectStore('meta').getAll()); },
 };
 let saveT = 0, saving = false;
@@ -1397,7 +1550,7 @@ function thumbURL() {
 }
 async function saveNow(announce) {
   clearTimeout(saveT); if (!doc || saving) return; saving = true;
-  try { await DB.put(serialize(), thumbURL()); S.lastProject = doc.id; saveS(); if (announce) toast('Saved'); }
+  try { await DB.put(serialize(), thumbURL()); await saveHistory(); S.lastProject = doc.id; saveS(); if (announce) toast('Saved'); }
   catch (e) { console.error(e); if (announce) toast('Save failed'); }
   finally { saving = false; }
 }
@@ -1408,16 +1561,17 @@ function hydrate(d) {
   for (const l of d.layers) { l.id = l.id || nid(); l.cels = l.cels || []; while (l.cels.length < d.frames.length) l.cels.push(null); l.opacity = l.opacity ?? 255; l.visible = l.visible !== false; }
   return d;
 }
-function setupDoc() {
+function setupDoc(keepHistory) {
   cur = { layer: clamp(doc.layers.length - 1, 0, 99), frame: 0 }; sel = null; float = null; stroke = null;
-  undoS.length = 0; redoS.length = 0; onionCache.clear(); compDirty = true; docVer++;
+  if (!keepHistory) newHistory();
+  onionCache.clear(); compDirty = true; docVer++;
   if (doc.frames.length > 1 && !S.showTimeline) S.showTimeline = true;
   S.lastProject = doc.id; saveS(); fit(); refreshAll(); saveNow();
 }
 async function openProject(id) {
   await saveNow(); stopPlay();
   const d = await DB.get(id); if (!d) return toast('Could not open');
-  doc = hydrate(d); setupDoc(); closeSheet();
+  doc = hydrate(d); await loadHistory(doc.id); setupDoc(true); closeSheet();
 }
 function refreshAll() {
   if (cur.layer >= doc.layers.length) cur.layer = doc.layers.length - 1;
@@ -1445,11 +1599,12 @@ async function importFile(file) {
     setupDoc(); closeSheet(); toast(`Opened ${a.layers.length} layer${a.layers.length > 1 ? 's' : ''}, ${a.frames.length} frame${a.frames.length > 1 ? 's' : ''}`); return;
   }
   if (['gpl', 'hex', 'pal', 'txt'].includes(ext)) return importPaletteFile(file);
+  if (ext === 'picksel' || ext === 'zip') return importPicksel(file);
   const img = await loadImage(file);
   if (img.width > 2048 || img.height > 2048) return toast('Image too large (max 2048px)');
   menu(`${file.name} · ${img.width}×${img.height}`, [
     { label: 'Open as new project', fn: async () => { await saveNow(); doc = newDoc(img.width, img.height, name); doc.layers[0].cels[0] = imageArr(img); setupDoc(); closeSheet(); } },
-    { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length); const c = new Uint32Array(doc.w * doc.h); const a = imageArr(img); for (let y = 0; y < Math.min(img.height, doc.h); y++) for (let x = 0; x < Math.min(img.width, doc.w); x++) c[y * doc.w + x] = a[y * img.width + x]; l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }) },
+    { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length); const c = new Uint32Array(doc.w * doc.h); const a = imageArr(img); for (let y = 0; y < Math.min(img.height, doc.h); y++) for (let x = 0; x < Math.min(img.width, doc.w); x++) c[y * doc.w + x] = a[y * img.width + x]; l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
     { label: 'Spritesheet → animation frames', fn: async () => {
       const guess = img.width > img.height && img.width % img.height === 0 ? img.height : 32;
       const r = await ask('Slice spritesheet', [{ key: 'w', label: 'Frame width', type: 'number', value: guess }, { key: 'h', label: 'Frame height', type: 'number', value: img.height < guess * 2 ? img.height : guess }, { key: 'ms', label: 'Frame duration (ms)', type: 'number', value: 100 }]);
@@ -1461,6 +1616,24 @@ async function importFile(file) {
     } },
     { label: 'Use as reference image', fn: () => loadRef(file) },
   ]);
+}
+
+async function importPicksel(file) {
+  const files = await Formats.unzip(await file.arrayBuffer()), pj = files['project.json'];
+  if (!pj) throw new Error('Not a Picksel project');
+  const p = JSON.parse(new TextDecoder().decode(pj)), layers = [];
+  for (const l of p.layers) {
+    const cels = [];
+    for (const name of l.cels) {
+      if (!name || !files[name]) { cels.push(null); continue; }
+      const bmp = await createImageBitmap(new Blob([files[name]], { type: 'image/png' }));
+      const c = document.createElement('canvas'); c.width = p.w; c.height = p.h; c.getContext('2d').drawImage(bmp, 0, 0); cels.push(canvasToArr(c));
+    }
+    layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, cels });
+  }
+  await saveNow();
+  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), w: p.w, h: p.h, created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), tags: p.tags || [], tile: p.tile, ref: p.ref || null, frames: p.frames, layers });
+  setupDoc(); closeSheet(); toast('Project opened');
 }
 
 /* ---------------- export ---------------- */
@@ -1538,6 +1711,20 @@ async function exportGIF() {
   const frames = doc.frames.map((f, i) => composite(i));
   deliver(Formats.gif(frames, doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + '.gif');
 }
+async function exportProject() {
+  commitFloat(); const files = [], layers = [];
+  for (const [li, l] of doc.layers.entries()) {
+    const cels = [];
+    for (let f = 0; f < doc.frames.length; f++) {
+      const c = l.cels[f]; if (!c || isEmpty(c)) { cels.push(null); continue; }
+      const name = `cels/${li}_${f}.png`; files.push({ name, data: await blobBytes(await canvasBlob(arrToCanvas(c, doc.w, doc.h))) }); cels.push(name);
+    }
+    layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels });
+  }
+  const proj = { format: 'picksel', version: 1, app: VERSION, name: doc.name, w: doc.w, h: doc.h, palette: doc.palette.map(c => hex(c) + hex2(A(c))), tags: doc.tags, tile: doc.tile, frames: doc.frames, layers, ref: doc.ref };
+  files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });
+  deliver(Formats.zip(files), safeName(doc.name) + '.picksel');
+}
 async function exportAse() {
   commitFloat();
   if (typeof CompressionStream === 'undefined') return toast('Needs iOS 16.4+ / a newer browser');
@@ -1547,13 +1734,13 @@ async function exportAse() {
 /* ---------------- init ---------------- */
 async function init() {
   buildStatic();
-  try { if (S.lastProject) { const d = await DB.get(S.lastProject); if (d) doc = hydrate(d); } } catch (e) { console.warn(e); }
-  if (!doc) doc = newDoc(32, 32, 'My first sprite');
+  try { if (S.lastProject) { const d = await DB.get(S.lastProject); if (d) { doc = hydrate(d); await loadHistory(doc.id); } } } catch (e) { console.warn(e); }
+  if (!doc) { doc = newDoc(32, 32, 'My first sprite'); newHistory(); }
   setTool(S.tool);
-  setupDoc(); applyCursorMode(); previewTick();
+  setupDoc(true); applyCursorMode(); previewTick();
   requestAnimationFrame(() => { fit(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB };
+  window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB, get H() { return H; }, jumpTo, activeLine, exportProject };
 }
 init();
 })();

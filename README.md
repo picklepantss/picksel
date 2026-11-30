@@ -16,8 +16,15 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Effects:** outline, inner outline, replace color. Canvas resize (anchored), scale, flip, rotate.
 - **Reference image** overlay (behind or in front, adjustable opacity, never exported).
 
+## History that never loses anything
+- Undo, then draw something new: the old future is kept as a **branch**, never deleted.
+- **3-finger slide** on the canvas scrubs through history; lift to land.
+- **Long-press undo** (or `H`) opens the History panel: timeline, branches, named states, "duplicate as new project".
+- History is saved with the project and survives closing the app.
+
 ## Files
 - **Import:** `.aseprite` / `.ase` (layers, frames, tags, palette), PNG/JPG (new project, new layer, spritesheet → frames, reference).
+- **Project file:** `.picksel` (zip of JSON + PNG layers) for full backups and moving between devices.
 - **Export:** PNG (scaled, single or all frames), animated GIF, `.aseprite`, **Godot 4 SpriteFrames** (sheet PNG + `.tres` with tags as animations + Aseprite JSON), **Godot 4 TileSet** (atlas + `.tres`).
 
 ## Desktop shortcuts
