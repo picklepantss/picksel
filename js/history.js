@@ -1,0 +1,194 @@
+'use strict';
+/* Picksel — Branching history tree, 3-finger scrub, history sheet. Files share one global scope; load order is set in index.html. */
+/* ---------------- history tree ----------------
+   Every edit is a node. Undo walks to the parent, redo to the most recently visited child.
+   Undoing and then editing starts a new branch: the old future is kept, never discarded. */
+const HMAX = 320;
+let H = null, nextLabel = null, histSaveT = 0;
+function newHistory() {
+  H = { nodes: new Map(), root: 0, cur: 0, seq: 1 };
+  H.nodes.set(0, { id: 0, parent: -1, children: [], entry: null, label: 'Opened', t: Date.now(), redo: -1, name: '' });
+}
+function eqArr(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+function isEmpty(a) { for (let i = 0; i < a.length; i++) if (a[i] >>> 24) return false; return true; }
+const hn = id => H.nodes.get(id);
+function pushUndo(e, label) {
+  if (e && !e.aid) e.aid = doc.id;
+  const p = hn(H.cur), id = H.seq++;
+  H.nodes.set(id, { id, parent: H.cur, children: [], entry: e, label: label || nextLabel || 'Edit', t: Date.now(), redo: -1, name: '' });
+  nextLabel = null;
+  p.children.push(id); p.redo = id; H.cur = id;
+  pruneHistory(); updTop(); scheduleHistSave();
+  if (sheetName === 'history') renderSheet();
+}
+function celUndo(l, f, before, label) {
+  let after = l.cels[f];
+  if (after && isEmpty(after) && !before) { l.cels[f] = null; after = null; }
+  if (!before && !after) { nextLabel = null; return; }
+  if (before && after && eqArr(before, after)) { nextLabel = null; return; }
+  pushUndo({ type: 'cel', lid: l.id, f, before, after: after ? after.slice() : null }, label);
+}
+function snap() {
+  return { w: doc.w, h: doc.h, layers: doc.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: doc.frames.map(f => ({ ...f })),
+    tags: doc.tags.map(t => ({ ...t })), palette: doc.palette.slice(), tile: { ...doc.tile }, cur: { ...cur } };
+}
+function restoreSnap(s) {
+  const sizeChanged = s.w !== doc.w || s.h !== doc.h;
+  doc.w = s.w; doc.h = s.h; doc.layers = s.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })); doc.frames = s.frames.map(f => ({ ...f }));
+  doc.tags = s.tags.map(t => ({ ...t })); doc.palette = s.palette.slice(); doc.tile = { ...s.tile };
+  cur = { layer: clamp(s.cur.layer, 0, doc.layers.length - 1), frame: clamp(s.cur.frame, 0, doc.frames.length - 1) };
+  sel = null; if (sizeChanged) fit();
+}
+function structural(fn, label) {
+  commitFloat(); const lbl = label || nextLabel; nextLabel = null;
+  const b = snap();
+  if (fn() === false) return;
+  pushUndo({ type: 'doc', before: b, after: snap() }, lbl); dirty(); refreshAll();
+}
+function applyEntry(e, dir) {
+  if (!e) return;
+  if (e.aid && e.aid !== doc.id && !switchAsset(e.aid, true)) return;
+  if (e.type === 'cel') {
+    const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;
+    const v = dir < 0 ? e.before : e.after; doc.layers[li].cels[e.f] = v ? v.slice() : null;
+    if (e.f < doc.frames.length) cur.frame = e.f;
+  } else restoreSnap(dir < 0 ? e.before : e.after);
+  compDirty = true; docVer++;
+}
+function stepBack() {
+  const n = hn(H.cur); if (n.parent < 0 || !H.nodes.has(n.parent)) return false;
+  applyEntry(n.entry, -1); hn(n.parent).redo = n.id; H.cur = n.parent; return true;
+}
+function redoChild(n) { return n.redo >= 0 && H.nodes.has(n.redo) && n.children.includes(n.redo) ? n.redo : n.children.at(-1); }
+function stepFwd() {
+  const c = redoChild(hn(H.cur)); if (c == null) return false;
+  applyEntry(hn(c).entry, 1); H.cur = c; return true;
+}
+function afterHistoryMove() {
+  sel = null; dirty(); refreshAll(); updTop(); scheduleHistSave();
+}
+function canUndo() { return !!H && hn(H.cur).parent >= 0; }
+function canRedo() { return !!H && redoChild(hn(H.cur)) != null; }
+function undo() {
+  if (stroke) return;
+  if (float) { const f = float; float = null; const l = doc.layers.find(l => l.id === f.lid); if (l) l.cels[f.frame] = f.before ? f.before.slice() : null; sel = null; dirty(); buildOpts(); updTop(); return; }
+  if (!stepBack()) return toast('Nothing to undo');
+  afterHistoryMove(); flashHUD();
+}
+function redo() {
+  if (stroke) return; commitFloat();
+  if (!stepFwd()) return toast('Nothing to redo');
+  afterHistoryMove(); flashHUD();
+}
+function activeLine() { // root → … → cur → … → tip (following redo pointers)
+  const line = []; for (let k = H.cur; k >= 0 && H.nodes.has(k); k = hn(k).parent) line.push(k);
+  line.reverse();
+  for (let k = H.cur, c; (c = redoChild(hn(k))) != null; k = c) line.push(c);
+  return line;
+}
+function jumpTo(id) {
+  if (stroke || !H.nodes.has(id)) return; commitFloat();
+  const anc = new Set(); for (let k = id; k >= 0 && H.nodes.has(k); k = hn(k).parent) anc.add(k);
+  while (!anc.has(H.cur)) if (!stepBack()) break;
+  const path = []; for (let k = id; k !== H.cur && k >= 0; k = hn(k).parent) path.push(k);
+  for (let i = path.length - 1; i >= 0; i--) { const n = hn(path[i]); hn(n.parent).redo = n.id; stepFwd(); }
+  afterHistoryMove();
+}
+function branchTip(id) { let k = id; for (let c; (c = redoChild(hn(k))) != null; k = c); return k; }
+function removeSubtree(id) { const n = hn(id); if (!n) return; for (const c of n.children) removeSubtree(c); H.nodes.delete(id); }
+function pruneHistory() {
+  if (H.nodes.size <= HMAX) return;
+  const keep = new Set(activeLine());
+  for (const n of H.nodes.values()) if (n.name) for (let k = n.id; k >= 0 && H.nodes.has(k); k = hn(k).parent) keep.add(k);
+  while (H.nodes.size > HMAX) {
+    let oldest = null;
+    for (const n of H.nodes.values()) if (!n.children.length && !keep.has(n.id) && (!oldest || n.t < oldest.t)) oldest = n;
+    if (!oldest) break;
+    const p = hn(oldest.parent); if (p) p.children = p.children.filter(c => c !== oldest.id);
+    H.nodes.delete(oldest.id);
+  }
+  while (H.nodes.size > HMAX && H.root !== H.cur) {
+    const r = hn(H.root), line = activeLine(), next = line[1]; if (next == null) break;
+    for (const c of r.children) if (c !== next) removeSubtree(c);
+    H.nodes.delete(H.root); const n = hn(next); n.parent = -1; n.entry = null; H.root = next;
+  }
+}
+function scheduleHistSave() { clearTimeout(histSaveT); histSaveT = setTimeout(saveHistory, 2500); }
+async function saveHistory() {
+  clearTimeout(histSaveT); if (!H || !doc) return;
+  try { await DB.putHist(project.id, { root: H.root, cur: H.cur, seq: H.seq, nodes: [...H.nodes.values()] }); } catch (e) { console.warn('history save', e); }
+}
+async function loadHistory(id) {
+  try {
+    const d = await DB.getHist(id);
+    if (d && d.nodes && d.nodes.length) {
+      H = { nodes: new Map(d.nodes.map(n => [n.id, n])), root: d.root, cur: d.cur, seq: d.seq };
+      if (H.nodes.has(H.cur) && H.nodes.has(H.root)) return;
+    }
+  } catch (e) { console.warn('history load', e); }
+  newHistory();
+}
+
+/* history HUD + 3-finger scrub */
+let hudT = 0;
+function flashHUD(scrub) {
+  const el = $('hud'); if (!el || !H) return;
+  const line = activeLine(), i = line.indexOf(H.cur), n = hn(H.cur);
+  const branches = [...line].filter(k => hn(k).children.length > 1).length;
+  el.innerHTML = `<b>${i} / ${line.length - 1}</b> ${n.name ? '★ ' + n.name : n.label}${branches ? ` <i>⑂ ${branches}</i>` : ''}${scrub ? '<small>slide to travel · lift to land</small>' : ''}`;
+  el.classList.add('show'); clearTimeout(hudT); hudT = setTimeout(() => el.classList.remove('show'), scrub ? 99999 : 1100);
+}
+function scrubStart() { commitFloat(); gest.scrub = { x0: avgX(), line: activeLine(), i0: activeLine().indexOf(H.cur), i: activeLine().indexOf(H.cur) }; flashHUD(true); }
+function avgX() { const t = touches(); return t.reduce((a, p) => a + p.x, 0) / (t.length || 1); }
+function scrubMove() {
+  const s = gest.scrub; if (!s) return;
+  const step = clamp(Math.round((avgX() - s.x0) / 22), -s.i0, s.line.length - 1 - s.i0), target = s.i0 + step;
+  if (target === s.i) return;
+  while (s.i > target) { if (!stepBack()) break; s.i--; }
+  while (s.i < target) { const nx = s.line[s.i + 1]; hn(H.cur).redo = nx; if (!stepFwd()) break; s.i++; }
+  gest.moved = true; compDirty = true; req(); flashHUD(true);
+}
+function scrubEnd() { gest.scrub = null; afterHistoryMove(); flashHUD(); }
+
+/* history sheet */
+const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + 'm ago' : s < 86400 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago'; };
+function historySheet(b) {
+  const line = activeLine(), named = [...H.nodes.values()].filter(n => n.name).sort((a, c) => c.t - a.t);
+  b.append(h('p', { style: 'color:var(--dim);margin:0 0 8px;font-size:13px' }, 'Nothing is ever lost. Undo, then draw, and the old future becomes a branch. Drag three fingers sideways on the canvas to scrub. Long-press a step to name it.'));
+  if (named.length) {
+    b.append(h('h4', {}, 'Named states'));
+    const l = h('div', { class: 'list' });
+    for (const n of named) { const it = h('div', { class: 'item' + (n.id === H.cur ? ' cur' : '') }, h('div', { class: 't' }, '★ ' + n.name, h('small', {}, `${n.label} · ${ago(n.t)}`))); longPress(it, () => nodeMenu(n), () => { jumpTo(n.id); renderSheet(); }); l.append(it); }
+    b.append(l);
+  }
+  b.append(h('h4', {}, `Timeline · ${line.length - 1} steps`));
+  const l = h('div', { class: 'list' });
+  for (let i = line.length - 1; i >= 0; i--) {
+    const n = hn(line[i]), future = i > line.indexOf(H.cur), others = n.children.filter(c => c !== line[i + 1]);
+    const it = h('div', { class: 'item' + (n.id === H.cur ? ' cur' : ''), style: future ? 'opacity:.5' : '' },
+      h('div', { class: 't' }, (n.name ? '★ ' + n.name + ' — ' : '') + n.label, h('small', {}, `${i === 0 ? 'start' : 'step ' + i} · ${ago(n.t)}${n.id === H.cur ? ' · you are here' : ''}`)),
+      others.length ? h('button', { class: 'chip', onclick: e => { e.stopPropagation(); branchMenu(n, others); } }, `⑂ ${others.length} branch${others.length > 1 ? 'es' : ''}`) : null);
+    longPress(it, () => nodeMenu(n), () => { jumpTo(n.id); renderSheet(); });
+    l.append(it);
+  }
+  b.append(l);
+}
+function branchMenu(n, others) {
+  menu(`Branches after "${n.label}"`, others.map(c => { const tip = branchTip(c); let len = 0; for (let k = tip; k !== n.id; k = hn(k).parent) len++;
+    return { label: `${hn(c).name ? '★ ' + hn(c).name + ' · ' : ''}${hn(c).label} → ${hn(tip).label} · ${len} step${len > 1 ? 's' : ''} · ${ago(hn(tip).t)}`, fn: () => { jumpTo(tip); renderSheet(); toast('Switched branch'); } }; }));
+}
+function nodeMenu(n) {
+  menu(n.name ? '★ ' + n.name : n.label, [
+    { label: 'Go to this state', fn: () => { jumpTo(n.id); renderSheet(); } },
+    { label: n.name ? 'Rename…' : 'Name this state…', fn: async () => { const r = await ask('Name this state', [{ key: 'n', label: 'Name (e.g. "before recolor")', value: n.name || '' }]); if (r) { n.name = r.n.trim(); scheduleHistSave(); renderSheet(); } } },
+    n.name ? { label: 'Remove name', fn: () => { n.name = ''; scheduleHistSave(); renderSheet(); } } : null,
+    { label: 'Duplicate as new project', fn: () => forkProject(n.id) },
+  ]);
+}
+async function forkProject(id) {
+  const back = H.cur; jumpTo(id);
+  const d = serialize(); d.id = nid(); d.name = project.name + (hn(id).name ? ' — ' + hn(id).name : ' (variation)');
+  const th = thumbURL(); jumpTo(back);
+  await DB.put(d, th); toast('Saved as "' + d.name + '"'); 
+}
+

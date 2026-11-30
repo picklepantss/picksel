@@ -1,0 +1,387 @@
+'use strict';
+/* Picksel — UI helpers, top bar, tools, palette bar, timeline, preview, layers & color sheets. Files share one global scope; load order is set in index.html. */
+/* ---------------- UI helpers ---------------- */
+let toastT = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }
+function longPress(el, onLong, onTap) {
+  let t = 0, sx = 0, sy = 0, fired = false, active = false;
+  el.addEventListener('pointerdown', e => { active = true; fired = false; sx = e.clientX; sy = e.clientY; clearTimeout(t); t = setTimeout(() => { if (active) { fired = true; onLong(e); } }, 480); });
+  el.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) { active = false; clearTimeout(t); } });
+  el.addEventListener('pointerup', e => { clearTimeout(t); if (active && !fired && onTap) onTap(e); active = false; });
+  el.addEventListener('pointercancel', () => { clearTimeout(t); active = false; });
+  el.addEventListener('contextmenu', e => { e.preventDefault(); });
+}
+function dialog(build) {
+  return new Promise(res => {
+    const d = $('dlg'), box = $('dlgBox'); box.innerHTML = ''; box.className = 'box';
+    const close = v => { d.classList.remove('show'); d.onclick = null; res(v); };
+    build(box, close); d.classList.add('show');
+    d.onclick = e => { if (e.target === d) close(null); };
+  });
+}
+function ask(title, fields, okLabel = 'OK', msg) {
+  return dialog((box, close) => {
+    box.append(h('h3', {}, title)); if (msg) box.append(h('p', {}, msg));
+    const inputs = {};
+    for (const f of fields) {
+      let inp;
+      if (f.type === 'select') { inp = h('select', {}, f.options.map(o => h('option', { value: o[0] }, o[1]))); inp.value = f.value; }
+      else inp = h('input', { type: f.type || 'text', value: f.value ?? '', inputmode: f.type === 'number' ? 'numeric' : null, min: f.min, max: f.max });
+      inputs[f.key] = inp; box.append(h('label', { class: 'f' }, h('span', {}, f.label), inp));
+    }
+    const ok = () => { const o = {}; for (const f of fields) { let v = inputs[f.key].value; if (f.type === 'number') v = +v; o[f.key] = v; } close(o); };
+    box.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+    box.append(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn pri', onclick: ok }, okLabel)));
+  });
+}
+function confirmBox(title, msg, okLabel = 'OK', danger) {
+  return dialog((box, close) => {
+    box.append(h('h3', {}, title), h('p', {}, msg), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(false) }, 'Cancel'), h('button', { class: 'btn ' + (danger ? 'dan' : 'pri'), onclick: () => close(true) }, okLabel)));
+  });
+}
+function menu(title, items) {
+  return dialog((box, close) => {
+    box.classList.add('menu'); box.append(h('h3', {}, title));
+    for (const it of items) if (it) box.append(h('button', { class: 'btn' + (it.danger ? ' dan' : ''), onclick: () => { close(null); it.fn(); } }, it.label));
+    box.append(h('button', { class: 'btn', style: 'justify-content:center;margin-top:14px', onclick: () => close(null) }, 'Cancel'));
+  });
+}
+let sheetBuild = null, sheetName = '';
+const wide = () => matchMedia('(min-width:820px)').matches;
+function openSheet(name, title, build) {
+  if (sheetName === name && $('sheet').classList.contains('show')) return closeSheet();
+  sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; renderSheet();
+  $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show');
+}
+function renderSheet() { colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; }
+function closeSheet() { colorSync = null; sheetBuild = null; sheetName = ''; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); }
+$('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
+const toggleRow = (label, sub, get, set) => {
+  const t = h('div', { class: 'sw-t' + (get() ? ' on' : '') });
+  return h('div', { class: 'toggle', onclick: () => { set(!get()); t.classList.toggle('on', !!get()); } }, h('span', {}, label, sub ? h('small', {}, sub) : null), t);
+};
+const btn = (label, fn, cls = '', icon) => h('button', { class: 'btn ' + cls, onclick: fn, html: (icon ? I(icon) : '') + `<span>${label}</span>` });
+
+/* ---------------- top bar & tools ---------------- */
+function buildStatic() {
+  $('bFile').innerHTML = I('menu'); $('bUndo').innerHTML = I('undo'); $('bRedo').innerHTML = I('redo');
+  $('bAnim').innerHTML = I('film'); $('bLayers').innerHTML = I('layers'); $('bMore').innerHTML = I('more');
+  $('bOnion').innerHTML = I('onion'); $('bAddFrame').innerHTML = I('plus');
+  longPress($('bUndo'), () => openHistory(), undo); longPress($('bRedo'), () => openHistory(), redo);
+  $('bFile').onclick = () => openSheet('file', 'Picksel', fileSheet);
+  $('bLayers').onclick = () => openSheet('layers', 'Layers', layersSheet);
+  $('bMore').onclick = () => openSheet('more', 'Canvas & settings', moreSheet);
+  $('bAnim').onclick = () => { S.showTimeline = !S.showTimeline; saveS(); buildTimeline(); };
+  $('bPlay').onclick = togglePlay;
+  longPress($('bOnion'), () => menu('Onion skin frames', [1, 2, 3].map(n => ({ label: `${n} frame${n > 1 ? 's' : ''} each side`, fn: () => { S.onionN = n; S.onion = true; saveS(); buildTimeline(); req(); } }))),
+    () => { S.onion = !S.onion; saveS(); buildTimeline(); req(); });
+  $('bAddFrame').onclick = () => addFrame(false);
+  $('docName').onclick = openProjectSheet;
+  $('fgc').onclick = () => openSheet('color', 'Color', colorSheet);
+  $('bgc').onclick = swapColors;
+  const tb = $('tools'); tb.innerHTML = '';
+  for (const [id, name, key] of TOOLS) {
+    const b = h('button', { class: 'ib', id: 'tool-' + id, title: `${name} (${key.toUpperCase()})`, html: I(id) });
+    b.onclick = () => setTool(id); tb.append(b);
+  }
+  const pv = $('preview'); pv.onclick = () => { previewPlaying = !previewPlaying; toast(previewPlaying ? 'Preview playing' : 'Preview paused'); };
+}
+function openHistory() { openSheet('history', 'History', historySheet); }
+function updTop() {
+  $('bUndo').classList.toggle('dis', !canUndo() && !float); $('bRedo').classList.toggle('dis', !canRedo());
+  $('docName').innerHTML = ''; $('docName').append(doc.name, h('small', {}, project.assets.length > 1 ? `${project.assets.indexOf(doc) + 1}/${project.assets.length} ▾` : `${doc.w}×${doc.h} ▾`));
+  $('bAnim').classList.toggle('on', !!S.showTimeline);
+}
+function setTool(id, keepFloat) {
+  if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
+  S.tool = id; saveS();
+  for (const [t] of TOOLS) $('tool-' + t).classList.toggle('on', t === id);
+  buildOpts(); req();
+}
+function setSize(n) { S.size = clamp(n, 1, 32); saveS(); buildOpts(); req(); }
+function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip' + (on ? ' on' : ''), title, html: (icon ? I(icon) : '') + (label ? `<span>${label}</span>` : '') }); c.onclick = fn; return c; }
+function buildOpts() {
+  const o = $('opts'); o.innerHTML = ''; const t = S.tool;
+  const sep = () => h('div', { class: 'sep' });
+  if (BRUSH_TOOLS.includes(t) || t === 'line' || ((t === 'rect' || t === 'ellipse') && !S.filled)) {
+    o.append(h('div', { class: 'stepper' }, h('button', { onclick: () => setSize(S.size - 1) }, '−'), h('b', {}, S.size + 'px'), h('button', { onclick: () => setSize(S.size + 1) }, '+')));
+    if (S.size > 2) o.append(chip(S.round ? '● Round' : '■ Square', false, () => { S.round = !S.round; saveS(); buildOpts(); }));
+  }
+  if (t === 'pencil') o.append(chip('Pixel-perfect', S.pp, () => { S.pp = !S.pp; saveS(); buildOpts(); }));
+  if (t === 'dither') for (const p of [25, 50, 75]) o.append(chip(p + '%', S.dither === p, () => { S.dither = p; saveS(); buildOpts(); }));
+  if (t === 'shade') { o.append(chip('Darker', S.shadeDir === 1, () => { S.shadeDir = 1; saveS(); buildOpts(); }), chip('Lighter', S.shadeDir === -1, () => { S.shadeDir = -1; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Steps along palette order')); }
+  if (t === 'rect' || t === 'ellipse') o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
+  if (t === 'fill') o.append(chip('Contiguous', S.contiguous, () => { S.contiguous = !S.contiguous; saveS(); buildOpts(); }), chip('Dither fill', !!S.ditherFill, () => { S.ditherFill = !S.ditherFill; saveS(); buildOpts(); }));
+  if ([...BRUSH_TOOLS, ...SHAPE_TOOLS].includes(t)) {
+    o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
+      chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
+  }
+  if (t === 'picker') o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tap to pick · tip: long-press with any brush'));
+  if (t === 'select') {
+    o.append(chip('Rect', S.selMode === 'rect', () => { S.selMode = 'rect'; saveS(); buildOpts(); }), chip('Wand', S.selMode === 'wand', () => { S.selMode = 'wand'; saveS(); buildOpts(); }),
+      chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(),
+      chip('All', false, selectAll), chip('None', false, deselect), chip('Invert', false, invertSel));
+  }
+  if (t === 'select' || t === 'move') {
+    o.append(sep(), chip('Copy', false, () => copySel(false)), chip('Cut', false, () => copySel(true)), chip('Paste', false, paste));
+    if (sel || float) o.append(chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')));
+    if (sel && !float && t === 'select') o.append(chip('Crop', false, cropToSel));
+    if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
+    if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, S.wrap ? 'Drag to offset layer (wraps — check seams!)' : 'Drag to move layer'));
+  }
+}
+
+/* ---------------- colors & palette bar ---------------- */
+let colorSync = null;
+function setFG(c) { S.fg = c >>> 0; saveS(); updColors(); if (colorSync) colorSync(); }
+function swapColors() { const t = S.fg; S.fg = S.bg; S.bg = t; saveS(); updColors(); if (colorSync) colorSync(); }
+function updColors() {
+  $('fgc').style.background = css(S.fg); $('bgc').style.background = css(S.bg);
+  const k = palIndex(S.fg);
+  [...$('swatches').children].forEach((el, i) => el.classList.toggle('cur', i === k && doc.palette[i] === S.fg));
+}
+function swatchMenu(i) {
+  menu('Swatch ' + hex(doc.palette[i]), [
+    { label: 'Set as secondary color', fn: () => { S.bg = doc.palette[i]; saveS(); updColors(); } },
+    { label: 'Replace with current color', fn: () => { doc.palette[i] = S.fg; dirty(); buildPalette(); renderSheet(); } },
+    { label: 'Insert current color after', fn: () => { doc.palette.splice(i + 1, 0, S.fg); dirty(); buildPalette(); renderSheet(); } },
+    { label: 'Move left', fn: () => { if (i > 0) { const p = doc.palette; [p[i - 1], p[i]] = [p[i], p[i - 1]]; dirty(); buildPalette(); renderSheet(); } } },
+    { label: 'Delete swatch', danger: true, fn: () => { doc.palette.splice(i, 1); dirty(); buildPalette(); renderSheet(); } },
+  ]);
+}
+function buildPalette() {
+  const w = $('swatches'); w.innerHTML = '';
+  doc.palette.forEach((c, i) => {
+    const s = h('button', { class: 'sw', style: `background:${css(c)}` });
+    longPress(s, () => swatchMenu(i), () => setFG(c));
+    w.append(s);
+  });
+  const add = h('button', { class: 'sw', style: 'background:var(--panel2);display:grid;place-items:center', html: I('plus') });
+  add.onclick = () => { if (palIndex(S.fg) >= 0 && doc.palette.includes(S.fg)) return toast('Already in palette'); doc.palette.push(S.fg); dirty(); buildPalette(); toast('Added to palette'); };
+  w.append(add); updColors();
+}
+
+/* ---------------- timeline ---------------- */
+let playing = false, playT = 0;
+function setFrame(f) {
+  if (!doc.frames.length) return;
+  f = clamp(f, 0, doc.frames.length - 1); if (f === cur.frame) return;
+  commitFloat(); cur.frame = f; compDirty = true; req(); markFrames();
+  if (sheetName === 'layers') renderSheet();
+}
+function markFrames() {
+  [...$('frames').children].forEach((el, i) => el.classList.toggle('cur', i === cur.frame));
+  const c = $('frames').children[cur.frame]; if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function buildTimeline() {
+  const tl = $('timeline'); tl.classList.toggle('show', !!S.showTimeline); updTop();
+  $('bOnion').classList.toggle('on', !!S.onion); $('bPlay').innerHTML = I(playing ? 'pause' : 'play');
+  if (!S.showTimeline) return;
+  const fr = $('frames'); fr.innerHTML = '';
+  doc.frames.forEach((F, i) => {
+    const tag = doc.tags.find(t => i >= t.from && i <= t.to);
+    const c = h('canvas', { width: doc.w, height: doc.h });
+    const el = h('div', { class: 'fr' + (i === cur.frame ? ' cur' : ''), title: tag ? tag.name : '' }, c, h('span', {}, String(i + 1)), tag ? h('i', {}) : null);
+    longPress(el, () => frameMenu(i), () => { if (i === cur.frame) frameMenu(i); else setFrame(i); });
+    fr.append(el);
+  });
+  drawThumbs(); markFrames();
+}
+let thumbT = 0;
+function scheduleThumbs() { clearTimeout(thumbT); thumbT = setTimeout(drawThumbs, 350); }
+function drawThumbs() {
+  if (!S.showTimeline) return;
+  const els = $('frames').children; if (els.length !== doc.frames.length) return buildTimeline();
+  doc.frames.forEach((F, i) => { const c = els[i].querySelector('canvas'); if (c.width !== doc.w || c.height !== doc.h) { c.width = doc.w; c.height = doc.h; } arrToCanvas(i === cur.frame ? (ensureComp(), compArr) : composite(i), doc.w, doc.h, c); });
+}
+function shiftTagsInsert(k) { for (const t of doc.tags) { if (t.from >= k) t.from++; if (t.to >= k) t.to++; } }
+function shiftTagsDelete(k) { for (const t of doc.tags) { if (t.from > k) t.from--; if (t.to >= k) t.to--; } doc.tags = doc.tags.filter(t => t.to >= t.from); }
+function addFrame(copy, at = cur.frame) {
+  nextLabel = copy ? 'Duplicate frame' : 'Add frame'; structural(() => {
+    const k = at + 1; doc.frames.splice(k, 0, { dur: doc.frames[at].dur });
+    for (const l of doc.layers) l.cels.splice(k, 0, copy && l.cels[at] ? l.cels[at].slice() : null);
+    shiftTagsInsert(k); cur.frame = k;
+  });
+  if (!S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); }
+}
+function deleteFrame(i) {
+  if (doc.frames.length < 2) return toast('Need at least one frame');
+  nextLabel = 'Delete frame'; structural(() => { doc.frames.splice(i, 1); for (const l of doc.layers) l.cels.splice(i, 1); shiftTagsDelete(i); cur.frame = clamp(cur.frame >= i ? cur.frame - 1 : cur.frame, 0, doc.frames.length - 1); });
+}
+function moveFrame(i, d) {
+  const j = i + d; if (j < 0 || j >= doc.frames.length) return;
+  nextLabel = 'Move frame'; structural(() => { const sw = a => { [a[i], a[j]] = [a[j], a[i]]; }; sw(doc.frames); for (const l of doc.layers) sw(l.cels); cur.frame = j; });
+}
+async function frameMenu(i) {
+  setFrame(i);
+  menu(`Frame ${i + 1} · ${doc.frames[i].dur}ms`, [
+    { label: 'Duplicate frame', fn: () => addFrame(true, i) },
+    { label: 'Insert empty frame after', fn: () => addFrame(false, i) },
+    { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }, 'Frame timing'); } },
+    { label: 'Move left', fn: () => moveFrame(i, -1) },
+    { label: 'Move right', fn: () => moveFrame(i, 1) },
+    { label: 'New tag (animation)…', fn: newTag },
+    doc.tags.length ? { label: 'Manage tags…', fn: manageTags } : null,
+    { label: 'Delete frame', danger: true, fn: () => deleteFrame(i) },
+  ]);
+}
+async function newTag() {
+  const r = await ask('New tag', [{ key: 'name', label: 'Name (becomes Godot animation)', value: ['idle', 'walk', 'run', 'jump'][doc.tags.length] || 'anim' + (doc.tags.length + 1) },
+    { key: 'from', label: 'From frame', type: 'number', value: cur.frame + 1 }, { key: 'to', label: 'To frame', type: 'number', value: doc.frames.length }]);
+  if (!r || !r.name) return;
+  const from = clamp(Math.min(r.from, r.to) - 1, 0, doc.frames.length - 1), to = clamp(Math.max(r.from, r.to) - 1, 0, doc.frames.length - 1);
+  nextLabel = 'Add tag'; structural(() => { doc.tags.push({ name: r.name.trim(), from, to }); });
+}
+function manageTags() {
+  menu('Tags', doc.tags.map((t, i) => ({ label: `🗑 ${t.name} (${t.from + 1}–${t.to + 1})`, danger: true, fn: () => structural(() => { doc.tags.splice(i, 1); }, 'Delete tag') })));
+}
+function togglePlay() { playing ? stopPlay() : startPlay(); }
+function startPlay() {
+  if (doc.frames.length < 2) return toast('Add frames to animate');
+  commitFloat(); playing = true; buildTimelineBtn();
+  const tag = doc.tags.find(t => cur.frame >= t.from && cur.frame <= t.to);
+  const from = tag ? tag.from : 0, to = tag ? tag.to : doc.frames.length - 1;
+  const step = () => {
+    if (!playing) return;
+    cur.frame = cur.frame >= to || cur.frame < from ? from : cur.frame + 1;
+    compDirty = true; req(); markFrames();
+    playT = setTimeout(step, doc.frames[cur.frame].dur);
+  };
+  playT = setTimeout(step, doc.frames[cur.frame].dur);
+}
+function stopPlay() { playing = false; clearTimeout(playT); buildTimelineBtn(); req(); }
+function buildTimelineBtn() { $('bPlay').innerHTML = I(playing ? 'pause' : 'play'); $('bPlay').classList.toggle('on', playing); }
+
+/* preview window */
+let previewPlaying = true, previewIdx = 0, previewT = 0;
+function drawPreview(arr) {
+  const pv = $('preview'); if (!S.preview) { pv.style.display = 'none'; return; }
+  pv.style.display = 'block';
+  const s = Math.max(1, Math.floor(120 / Math.max(doc.w, doc.h))), cw = doc.w * s, ch = doc.h * s;
+  const scaleDown = Math.min(1, 150 / Math.max(doc.w, doc.h));
+  pv.style.width = Math.round((s > 1 ? cw : doc.w * scaleDown)) + 'px'; pv.style.height = Math.round((s > 1 ? ch : doc.h * scaleDown)) + 'px';
+  arrToCanvas(arr, doc.w, doc.h, pv);
+}
+function previewTick() {
+  clearTimeout(previewT);
+  if (!S.preview || !doc) { $('preview').style.display = 'none'; previewT = setTimeout(previewTick, 500); return; }
+  if (doc.frames.length > 1) {
+    if (previewPlaying) previewIdx = (previewIdx + 1) % doc.frames.length; else previewIdx = cur.frame;
+    if (previewIdx >= doc.frames.length) previewIdx = 0;
+    drawPreview(previewIdx === cur.frame ? (ensureComp(), compArr) : composite(previewIdx));
+    previewT = setTimeout(previewTick, previewPlaying ? doc.frames[previewIdx].dur : 200);
+  } else { req(); previewT = setTimeout(previewTick, 400); }
+}
+
+/* ---------------- sheets: layers ---------------- */
+function layersSheet(b) {
+  const list = h('div', { class: 'list' });
+  for (let i = doc.layers.length - 1; i >= 0; i--) {
+    const l = doc.layers[i];
+    const th = arrToCanvas(l.cels[cur.frame], doc.w, doc.h); th.className = 'thumb';
+    const row = h('div', { class: 'item' + (i === cur.layer ? ' cur' : '') },
+      h('button', { class: 'ib', onclick: e => { e.stopPropagation(); l.visible = !l.visible; dirty(); renderSheet(); }, html: I(l.visible ? 'eye' : 'eyeoff') }),
+      th, h('div', { class: 't' }, l.name, h('small', {}, `${Math.round(l.opacity / 2.55)}%${i === cur.layer ? ' · tap to rename' : ''}`)),
+      h('button', { class: 'ib', onclick: e => { e.stopPropagation(); l.locked = !l.locked; renderSheet(); }, html: I(l.locked ? 'lock' : 'unlock') }));
+    row.onclick = async () => {
+      if (cur.layer === i) { const r = await ask('Rename layer', [{ key: 'n', label: 'Name', value: l.name }]); if (r && r.n.trim()) { l.name = r.n.trim(); dirty(); renderSheet(); } }
+      else { commitFloat(); cur.layer = i; renderSheet(); }
+    };
+    list.append(row);
+  }
+  b.append(list);
+  const op = h('input', { type: 'range', min: 0, max: 255, value: L().opacity });
+  op.oninput = () => { L().opacity = +op.value; dirty(); };
+  op.onchange = () => renderSheet();
+  b.append(h('h4', {}, `Opacity — ${L().name}`), op);
+  b.append(h('div', { class: 'row', style: 'margin-top:10px' },
+    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up'), btn('', () => moveLayer(-1), '', 'down'),
+    btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash')));
+}
+function addLayer() { nextLabel = 'Add layer'; structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
+function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const l = { ...mkLayer(s.name + ' copy', 0), opacity: s.opacity, visible: s.visible, cels: s.cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
+function deleteLayer() { if (doc.layers.length < 2) return toast('Need at least one layer'); nextLabel = 'Delete layer'; structural(() => { doc.layers.splice(cur.layer, 1); cur.layer = Math.max(0, cur.layer - 1); }); }
+function moveLayer(d) { const j = cur.layer + d; if (j < 0 || j >= doc.layers.length) return; nextLabel = 'Reorder layers'; structural(() => { const a = doc.layers; [a[cur.layer], a[j]] = [a[j], a[cur.layer]]; cur.layer = j; }); }
+function mergeDown() {
+  if (cur.layer === 0) return toast('No layer below');
+  nextLabel = 'Merge down'; structural(() => {
+    const top = L(), bot = doc.layers[cur.layer - 1];
+    for (let f = 0; f < doc.frames.length; f++) {
+      const c = top.cels[f]; if (!c || !top.visible) continue;
+      const d = bot.cels[f] || (bot.cels[f] = new Uint32Array(doc.w * doc.h));
+      if (bot.opacity !== 255) { for (let i = 0; i < d.length; i++) { const a = Math.round(A(d[i]) * bot.opacity / 255); d[i] = ((d[i] & 0xFFFFFF) | (a << 24)) >>> 0; } }
+      for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(d, i, c[i], top.opacity);
+    }
+    bot.opacity = 255; doc.layers.splice(cur.layer, 1); cur.layer--;
+  });
+}
+
+/* ---------------- sheets: color ---------------- */
+function rgb2hsv(r, g, b) { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let hh = 0;
+  if (d) { if (mx === r) hh = ((g - b) / d) % 6; else if (mx === g) hh = (b - r) / d + 2; else hh = (r - g) / d + 4; hh *= 60; if (hh < 0) hh += 360; }
+  return [hh, mx ? d / mx : 0, mx]; }
+function hsv2rgb(hh, s, v) { const c = v * s, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), m = v - c; let r = 0, g = 0, b = 0;
+  if (hh < 60) [r, g, b] = [c, x, 0]; else if (hh < 120) [r, g, b] = [x, c, 0]; else if (hh < 180) [r, g, b] = [0, c, x]; else if (hh < 240) [r, g, b] = [0, x, c]; else if (hh < 300) [r, g, b] = [x, 0, c]; else [r, g, b] = [c, 0, x];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)]; }
+function colorSheet(b) {
+  let [hh, ss, vv] = rgb2hsv(R(S.fg), G(S.fg), B(S.fg)), aa = A(S.fg);
+  const sv = h('canvas', { id: 'sv', width: 256, height: 170 }), hue = h('canvas', { class: 'bar', width: 360, height: 28 }), al = h('canvas', { class: 'bar', width: 256, height: 28 });
+  const prev = h('div', { style: 'height:40px;border-radius:10px;flex:1;border:1px solid var(--line)' });
+  const hexIn = h('input', { type: 'text', style: 'width:120px', spellcheck: 'false', autocapitalize: 'off' });
+  const paint = () => {
+    let x = sv.getContext('2d'); x.fillStyle = `hsl(${hh},100%,50%)`; x.fillRect(0, 0, 256, 170);
+    let g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 170);
+    g = x.createLinearGradient(0, 0, 0, 170); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 256, 170);
+    x.strokeStyle = vv > .5 ? '#000' : '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(ss * 256, (1 - vv) * 170, 7, 0, 7); x.stroke();
+    x = hue.getContext('2d'); g = x.createLinearGradient(0, 0, 360, 0); for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, `hsl(${i * 60},100%,50%)`); x.fillStyle = g; x.fillRect(0, 0, 360, 28);
+    x.fillStyle = '#fff'; x.fillRect(hh - 2, 0, 4, 28); x.strokeStyle = '#000'; x.strokeRect(hh - 2.5, .5, 5, 27);
+    x = al.getContext('2d'); for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) & 1 ? '#555' : '#888'; x.fillRect(i * 8, j * 7, 8, 7); }
+    const [r, gg, bb] = hsv2rgb(hh, ss, vv); g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, `rgba(${r},${gg},${bb},0)`); g.addColorStop(1, `rgb(${r},${gg},${bb})`); x.fillStyle = g; x.fillRect(0, 0, 256, 28);
+    x.fillStyle = '#fff'; x.fillRect(aa - 2, 0, 4, 28); x.strokeStyle = '#000'; x.strokeRect(aa - 2.5, .5, 5, 27);
+    prev.style.background = css(S.fg);
+    if (document.activeElement !== hexIn) hexIn.value = hex(S.fg) + (aa < 255 ? hex2(aa) : '');
+  };
+  const apply = () => { const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); };
+  const drag = (el, fn) => {
+    el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); fn(e); });
+    el.addEventListener('pointermove', e => { if (el.hasPointerCapture(e.pointerId)) fn(e); });
+  };
+  const rel = (el, e) => { const r = el.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
+  drag(sv, e => { const [x, y] = rel(sv, e); ss = x; vv = 1 - y; apply(); });
+  drag(hue, e => { hh = rel(hue, e)[0] * 359.9; apply(); });
+  drag(al, e => { aa = Math.round(rel(al, e)[0] * 255); apply(); });
+  hexIn.oninput = () => { const c = fromHex(hexIn.value); if (c != null) { S.fg = c; [hh, ss, vv] = rgb2hsv(R(c), G(c), B(c)); aa = A(c); saveS(); updColors(); paint(); } };
+  colorSync = () => { [hh, ss, vv] = rgb2hsv(R(S.fg), G(S.fg), B(S.fg)); aa = A(S.fg); paint(); };
+  b.append(h('div', { id: 'svwrap' }, sv), hue, al, h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:nowrap' }, prev, hexIn));
+  b.append(h('div', { class: 'row', style: 'margin-top:8px' }, btn('Add to palette', () => { doc.palette.push(S.fg); dirty(); buildPalette(); renderSheet(); }, 'pri', 'plus'), btn('Swap ⇄ secondary', () => { swapColors(); })));
+  if (S.recent.length) {
+    b.append(h('h4', {}, 'Recent'));
+    const rg = h('div', { class: 'palgrid' }); for (const c of S.recent) { const s = h('button', { class: 'sw', style: `background:${css(c)}` }); s.onclick = () => setFG(c); rg.append(s); } b.append(rg);
+  }
+  b.append(h('h4', {}, `Palette · ${doc.palette.length} colors · long-press to edit`));
+  const pg = h('div', { class: 'palgrid' });
+  doc.palette.forEach((c, i) => { const s = h('button', { class: 'sw' + (c === S.fg ? ' cur' : ''), style: `background:${css(c)}` }); longPress(s, () => swatchMenu(i), () => setFG(c)); pg.append(s); });
+  b.append(pg);
+  b.append(h('div', { class: 'row', style: 'margin-top:10px' },
+    btn('Presets', () => menu('Load palette', Object.keys(PALETTES).map(k => ({ label: k, fn: () => { doc.palette = hexList(PALETTES[k]); dirty(); buildPalette(); renderSheet(); } })))),
+    btn('From sprite', extractPalette), btn('Import', () => pickFile('.gpl,.hex,.pal,.txt', importPaletteFile)),
+    btn('Export .gpl', () => deliver(new Blob([Formats.gpl(doc.name, doc.palette)], { type: 'text/plain' }), safeName(doc.name) + '.gpl')),
+    btn('Sort by hue', () => { doc.palette.sort((a, b) => { const x = rgb2hsv(R(a), G(a), B(a)), y = rgb2hsv(R(b), G(b), B(b)); return (x[1] < .1) - (y[1] < .1) || x[0] - y[0] || x[2] - y[2]; }); dirty(); buildPalette(); renderSheet(); }),
+    btn('Clear', async () => { if (await confirmBox('Clear palette?', 'Removes all swatches (your art is untouched).', 'Clear', true)) { doc.palette = []; dirty(); buildPalette(); renderSheet(); } }, 'dan')));
+  paint();
+}
+function extractPalette() {
+  const set = new Set(doc.palette.map(c => c & 0xFFFFFF)), add = [];
+  for (let f = 0; f < doc.frames.length; f++) { const a = composite(f, { float: false }); for (const c of a) if (c >>> 24 === 255 && !set.has(c & 0xFFFFFF)) { set.add(c & 0xFFFFFF); add.push(c); if (add.length > 256) break; } }
+  if (!add.length) return toast('No new colors found');
+  doc.palette.push(...add); dirty(); buildPalette(); renderSheet(); toast(`Added ${add.length} colors`);
+}
+async function importPaletteFile(file) {
+  const cols = Formats.parsePalette(await file.text());
+  if (!cols.length) return toast('No colors found in file');
+  const r = await menu(`${cols.length} colors found`, [
+    { label: 'Replace palette', fn: () => { doc.palette = cols; dirty(); buildPalette(); renderSheet(); } },
+    { label: 'Append to palette', fn: () => { doc.palette.push(...cols); dirty(); buildPalette(); renderSheet(); } },
+  ]);
+}
+

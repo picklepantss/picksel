@@ -1,0 +1,320 @@
+'use strict';
+/* Picksel — Drawing primitives, strokes, color picking, selection & floating pixels. Files share one global scope; load order is set in index.html. */
+/* ---------------- drawing primitives ---------------- */
+let pattern = null;
+const PATTERNS = { 25: (x, y) => !(x & 1) && !(y & 1), 50: (x, y) => !((x + y) & 1), 75: (x, y) => !((x & 1) && (y & 1)) };
+function putPx(c, x, y, fn) {
+  const W = doc.w, H = doc.h;
+  if (S.wrap) { x = ((x % W) + W) % W; y = ((y % H) + H) % H; } else if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const i = y * W + x;
+  if (sel && !sel.mask[i]) return;
+  if (pattern && !pattern(x, y)) return;
+  const v = fn(i, c[i]); if (v !== undefined) c[i] = v;
+}
+function plot(c, x, y, fn) {
+  putPx(c, x, y, fn);
+  if (S.mirrorX) putPx(c, doc.w - 1 - x, y, fn);
+  if (S.mirrorY) putPx(c, x, doc.h - 1 - y, fn);
+  if (S.mirrorX && S.mirrorY) putPx(c, doc.w - 1 - x, doc.h - 1 - y, fn);
+}
+let brushCache = { key: '', o: [] };
+function brushOffsets(size) {
+  const key = size + ':' + S.round; if (brushCache.key === key) return brushCache.o;
+  const o = [], c = (size - 1) / 2, f = Math.floor(c);
+  for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
+    if (S.round && size > 2 && (dx - c) ** 2 + (dy - c) ** 2 > (size / 2) ** 2 + 0.01) continue;
+    o.push([dx - f, dy - f]);
+  }
+  brushCache = { key, o }; return o;
+}
+function stamp(c, x, y, fn, size = S.size) { for (const [dx, dy] of brushOffsets(size)) plot(c, x + dx, y + dy, fn); }
+function linePts(x0, y0, x1, y1) {
+  const pts = [], dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (;;) { pts.push([x0, y0]); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; } }
+  return pts;
+}
+function ellipsePts(x0, y0, x1, y1) {
+  const pts = [];
+  let a = Math.abs(x1 - x0), b = Math.abs(y1 - y0), b1 = b & 1;
+  let dx = 4 * (1 - a) * b * b, dy = 4 * (b1 + 1) * a * a, err = dx + dy + b1 * a * a, e2;
+  if (x0 > x1) { x0 = x1; x1 += a; } if (y0 > y1) y0 = y1;
+  y0 += (b + 1) >> 1; y1 = y0 - b1; a *= 8 * a; b1 = 8 * b * b;
+  do {
+    pts.push([x1, y0], [x0, y0], [x0, y1], [x1, y1]);
+    e2 = 2 * err; if (e2 <= dy) { y0++; y1--; err += dy += a; } if (e2 >= dx || 2 * err > dy) { x0++; x1--; err += dx += b1; }
+  } while (x0 <= x1);
+  while (y0 - y1 <= b) { pts.push([x0 - 1, y0], [x1 + 1, y0++], [x0 - 1, y1], [x1 + 1, y1--]); }
+  return pts;
+}
+function sameColor(a, b) { return a === b || (!(a >>> 24) && !(b >>> 24)); }
+function flood(c, x, y, col) {
+  const W = doc.w, H = doc.h; if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const i0 = y * W + x, target = c[i0];
+  if (sel && !sel.mask[i0]) return;
+  const fill = i => { if (!pattern || pattern(i % W, (i / W) | 0)) c[i] = col; };
+  if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (sameColor(c[i], target) && (!sel || sel.mask[i])) fill(i); return; }
+  if (sameColor(target, col) && !pattern) return;
+  const seen = new Uint8Array(W * H), st = [i0];
+  while (st.length) {
+    const i = st.pop(); if (seen[i]) continue; seen[i] = 1;
+    if (!sameColor(c[i], target) || (sel && !sel.mask[i])) continue;
+    fill(i);
+    const px = i % W, py = (i / W) | 0;
+    if (px > 0) st.push(i - 1); else if (S.wrap) st.push(i + W - 1);
+    if (px < W - 1) st.push(i + 1); else if (S.wrap) st.push(i - W + 1);
+    if (py > 0) st.push(i - W); else if (S.wrap) st.push(i + W * (H - 1));
+    if (py < H - 1) st.push(i + W); else if (S.wrap) st.push(i - W * (H - 1));
+  }
+}
+function palIndex(c) { for (let i = 0; i < doc.palette.length; i++) if ((doc.palette[i] & 0xFFFFFF) === (c & 0xFFFFFF)) return i; return -1; }
+
+/* ---------------- strokes ---------------- */
+function canEdit() {
+  const l = L();
+  if (!l.visible) { toast('Layer is hidden'); return false; }
+  if (l.locked) { toast('Layer is locked 🔒'); return false; }
+  return true;
+}
+function toolFn(t) {
+  if (t === 'eraser') return () => 0;
+  if (t === 'shade') return (i, old) => {
+    if (stroke.mask[i]) return; stroke.mask[i] = 1;
+    if (!(old >>> 24)) return; const k = palIndex(old); if (k < 0) return;
+    const n = k + S.shadeDir; if (n < 0 || n >= doc.palette.length) return;
+    return ((doc.palette[n] & 0xFFFFFF) | (old & 0xFF000000)) >>> 0;
+  };
+  const col = S.fg; return () => col;
+}
+function strokeBegin(x, y, e) {
+  if (playing) stopPlay();
+  const t = S.tool, px = Math.floor(x), py = Math.floor(y);
+  if (t === 'picker') { stroke = { tool: t, t0: now() }; pickDoc(px, py); return; }
+  if (t === 'select') {
+    commitFloat();
+    stroke = { tool: t, sx: px, sy: py, ex: px, ey: py, t0: now(), moved: false };
+    if (S.selMode === 'wand') { wandSelect(px, py, S.selAdd); stroke.done = true; }
+    return;
+  }
+  if (t === 'move') {
+    if (!canEdit()) { stroke = { tool: 'none' }; return; }
+    if (sel || float) { liftSelection(); stroke = { tool: t, mode: 'float', sx: x, sy: y, fx: float.x, fy: float.y, t0: now() }; }
+    else { const l = L(), wasNull = !l.cels[cur.frame], c = cel(); stroke = { tool: t, mode: 'cel', l, f: cur.frame, c, before: wasNull ? null : c.slice(), base: c.slice(), sx: x, sy: y, dx: 0, dy: 0, t0: now() }; }
+    return;
+  }
+  if (!canEdit()) { stroke = { tool: 'none' }; return; }
+  commitFloat();
+  const l = L(), wasNull = !l.cels[cur.frame], c = cel();
+  stroke = { tool: t, l, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
+  pattern = t === 'dither' || (t === 'fill' && S.ditherFill) ? PATTERNS[S.dither] : null;
+  if (t === 'fill') flood(c, px, py, S.fg);
+  else if (BRUSH_TOOLS.includes(t)) brushTo(px, py, true);
+  else shapeTo(px, py, e && e.shiftKey);
+  pattern = null;
+  dirty(true);
+}
+function ppAdd(x, y) {
+  const s = stroke, P = s.ppts, last = P[P.length - 1];
+  if (last && last[0] === x && last[1] === y) return;
+  P.push([x, y]); stamp(s.c, x, y, s.fn, 1);
+  if (P.length >= 3) {
+    const a = P[P.length - 3], b = P[P.length - 2], c = P[P.length - 1];
+    if ((a[0] === b[0] || a[1] === b[1]) && (c[0] === b[0] || c[1] === b[1]) && a[0] !== c[0] && a[1] !== c[1]) {
+      plot(s.c, b[0], b[1], i => s.before[i]); P.splice(P.length - 2, 1);
+    }
+  }
+}
+function brushTo(x, y, first) {
+  const s = stroke, pts = first ? [[x, y]] : linePts(s.lx, s.ly, x, y).slice(1);
+  const pp = s.tool === 'pencil' && S.pp && S.size === 1;
+  for (const [px, py] of pts) { if (pp) ppAdd(px, py); else stamp(s.c, px, py, s.fn); }
+  s.lx = x; s.ly = y;
+}
+function shapeTo(x, y, shift) {
+  const s = stroke; s.c.set(s.before); s.ex = x; s.ey = y;
+  let x0 = s.sx, y0 = s.sy, x1 = x, y1 = y;
+  const dx = x1 - x0, dy = y1 - y0;
+  if (shift) {
+    if (s.tool === 'line') {
+      if (Math.abs(dx) > 2 * Math.abs(dy)) y1 = y0; else if (Math.abs(dy) > 2 * Math.abs(dx)) x1 = x0;
+      else { const m = Math.max(Math.abs(dx), Math.abs(dy)); x1 = x0 + Math.sign(dx) * m; y1 = y0 + Math.sign(dy) * m; }
+    } else { const m = Math.max(Math.abs(dx), Math.abs(dy)); x1 = x0 + (Math.sign(dx) || 1) * m; y1 = y0 + (Math.sign(dy) || 1) * m; }
+  }
+  const fn = s.fn;
+  if (s.tool === 'line') { for (const [px, py] of linePts(x0, y0, x1, y1)) stamp(s.c, px, py, fn); return; }
+  const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
+  if (s.tool === 'rect') {
+    if (S.filled) { for (let yy = ay; yy <= by; yy++) for (let xx = ax; xx <= bx; xx++) plot(s.c, xx, yy, fn); }
+    else for (const [p, q] of [...linePts(ax, ay, bx, ay), ...linePts(ax, by, bx, by), ...linePts(ax, ay, ax, by), ...linePts(bx, ay, bx, by)]) stamp(s.c, p, q, fn);
+    return;
+  }
+  const pts = ellipsePts(ax, ay, bx, by);
+  if (S.filled) {
+    const rows = new Map(); for (const [p, q] of pts) { const r = rows.get(q); if (!r) rows.set(q, [p, p]); else { r[0] = Math.min(r[0], p); r[1] = Math.max(r[1], p); } }
+    for (const [q, [a, b]] of rows) for (let p = a; p <= b; p++) plot(s.c, p, q, fn);
+  } else for (const [p, q] of pts) stamp(s.c, p, q, fn);
+}
+function strokeMove(x, y, e) {
+  const s = stroke; if (!s) return;
+  const px = Math.floor(x), py = Math.floor(y);
+  switch (s.tool) {
+    case 'picker': pickDoc(px, py); return;
+    case 'select': if (s.done) return; if (px !== s.ex || py !== s.ey) { s.ex = px; s.ey = py; s.moved = s.moved || px !== s.sx || py !== s.sy; req(); } return;
+    case 'move': {
+      const dx = Math.round(x - s.sx), dy = Math.round(y - s.sy);
+      if (s.mode === 'float') { if (float.x !== s.fx + dx || float.y !== s.fy + dy) { float.x = s.fx + dx; float.y = s.fy + dy; dirty(true); } }
+      else if (dx !== s.dx || dy !== s.dy) { s.dx = dx; s.dy = dy; shiftCel(s.c, s.base, dx, dy, S.wrap); dirty(true); }
+      return;
+    }
+    case 'none': case 'fill': return;
+  }
+  if (BRUSH_TOOLS.includes(s.tool)) { if (px === s.lx && py === s.ly) return; s.moved = true; pattern = s.tool === 'dither' ? PATTERNS[S.dither] : null; brushTo(px, py); pattern = null; }
+  else { if (px === s.ex && py === s.ey && !(e && e.shiftKey)) return; s.moved = true; shapeTo(px, py, e && e.shiftKey); }
+  dirty(true);
+}
+function shiftCel(c, base, dx, dy, wrap) {
+  const W = doc.w, H = doc.h;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let sx = x - dx, sy = y - dy;
+    if (wrap) { sx = ((sx % W) + W) % W; sy = ((sy % H) + H) % H; } else if (sx < 0 || sy < 0 || sx >= W || sy >= H) { c[y * W + x] = 0; continue; }
+    c[y * W + x] = base[sy * W + sx];
+  }
+}
+const TOOL_LABEL = { pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse' };
+function strokeEnd() {
+  const s = stroke; stroke = null; if (!s) return;
+  switch (s.tool) {
+    case 'select':
+      if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
+      buildOpts(); req(); return;
+    case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
+    case 'picker': case 'none': return;
+  }
+  celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]);
+  if (s.tool !== 'eraser' && s.tool !== 'shade') addRecent(S.fg);
+  dirty();
+}
+function strokeCancel() {
+  const s = stroke; stroke = null; if (!s) return;
+  if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
+  else if (s.c && s.before) { s.c.set(s.before); if (s.wasNull) s.l.cels[s.f] = null; }
+  dirty(true);
+}
+function addRecent(c) { if (S.recent[0] === c) return; S.recent = [c, ...S.recent.filter(x => x !== c)].slice(0, 16); saveS(); }
+
+/* ---------------- color picking ---------------- */
+function pickDoc(px, py) {
+  if (px < 0 || py < 0 || px >= doc.w || py >= doc.h) return;
+  ensureComp(); const c = compArr[py * doc.w + px];
+  if (c >>> 24) setFG(c);
+}
+function pickAt(cx, cy) { const d = screenToDoc(cx, cy); pickDoc(Math.floor(d.x), Math.floor(d.y)); }
+
+/* ---------------- selection ---------------- */
+function boundsOf(mask, W, H) {
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+function setSel(mask) { const b = mask && boundsOf(mask, doc.w, doc.h); sel = b ? { mask, ...b } : null; buildOpts(); req(); }
+function rectSelect(ax, ay, bx, by, add) {
+  const W = doc.w, H = doc.h, mask = add && sel ? sel.mask.slice() : new Uint8Array(W * H);
+  const x0 = clamp(Math.min(ax, bx), 0, W - 1), x1 = clamp(Math.max(ax, bx), 0, W - 1), y0 = clamp(Math.min(ay, by), 0, H - 1), y1 = clamp(Math.max(ay, by), 0, H - 1);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) mask[y * W + x] = 1;
+  setSel(mask);
+}
+function wandSelect(x, y, add) {
+  const W = doc.w, H = doc.h; if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const c = L().cels[cur.frame] || new Uint32Array(W * H), target = c[y * W + x];
+  const mask = add && sel ? sel.mask.slice() : new Uint8Array(W * H);
+  if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (sameColor(c[i], target)) mask[i] = 1; }
+  else {
+    const seen = new Uint8Array(W * H), st = [y * W + x];
+    while (st.length) {
+      const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (!sameColor(c[i], target)) continue; mask[i] = 1;
+      const px = i % W, py = (i / W) | 0;
+      if (px > 0) st.push(i - 1); if (px < W - 1) st.push(i + 1); if (py > 0) st.push(i - W); if (py < H - 1) st.push(i + W);
+    }
+  }
+  setSel(mask);
+}
+function selectAll() { commitFloat(); setSel(new Uint8Array(doc.w * doc.h).fill(1)); }
+function deselect() { commitFloat(); sel = null; buildOpts(); req(); }
+function invertSel() { commitFloat(); const m = sel ? sel.mask.map(v => v ? 0 : 1) : new Uint8Array(doc.w * doc.h).fill(1); setSel(m); }
+function liftSelection() {
+  if (float) return;
+  if (!sel) selectAll();
+  const l = L(), wasNull = !l.cels[cur.frame], c = cel(), W = doc.w;
+  const { x0, y0, x1, y1 } = sel, fw = x1 - x0 + 1, fh = y1 - y0 + 1;
+  const data = new Uint32Array(fw * fh), mask = new Uint8Array(fw * fh), before = wasNull ? null : c.slice();
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+    const i = (y0 + y) * W + x0 + x; if (!sel.mask[i]) continue;
+    const k = y * fw + x; data[k] = c[i]; mask[k] = 1; c[i] = 0;
+  }
+  float = { lid: l.id, frame: cur.frame, x: x0, y: y0, w: fw, h: fh, data, mask, before };
+  dirty(true);
+}
+function commitFloat() {
+  if (!float || stroke) return;
+  const f = float; float = null;
+  const li = doc.layers.findIndex(l => l.id === f.lid); if (li < 0) { sel = null; return; }
+  const l = doc.layers[li], W = doc.w, H = doc.h;
+  const c = l.cels[f.frame] || (l.cels[f.frame] = new Uint32Array(W * H));
+  const mask = new Uint8Array(W * H);
+  for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+    const k = y * f.w + x; if (!f.mask[k]) continue;
+    const X = f.x + x, Y = f.y + y; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+    const i = Y * W + X; mask[i] = 1; if (f.data[k] >>> 24) c[i] = f.data[k];
+  }
+  celUndo(l, f.frame, f.before, f.label || 'Move selection');
+  const b = boundsOf(mask, W, H); sel = b ? { mask, ...b } : null;
+  dirty(); buildOpts();
+}
+function discardFloatPixels() {
+  if (!float) return; const f = float; float = null;
+  const l = doc.layers.find(l => l.id === f.lid); if (l) celUndo(l, f.frame, f.before, 'Delete selection');
+  sel = null; dirty(); buildOpts();
+}
+function copySel(cut) {
+  if (float) { clip = { w: float.w, h: float.h, data: float.data.slice(), mask: float.mask.slice() }; if (cut) discardFloatPixels(); toast(cut ? 'Cut' : 'Copied'); return; }
+  const c = L().cels[cur.frame]; const W = doc.w;
+  const s = sel || { mask: new Uint8Array(doc.w * doc.h).fill(1), x0: 0, y0: 0, x1: doc.w - 1, y1: doc.h - 1 };
+  const fw = s.x1 - s.x0 + 1, fh = s.y1 - s.y0 + 1, data = new Uint32Array(fw * fh), mask = new Uint8Array(fw * fh);
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) { const i = (s.y0 + y) * W + s.x0 + x; if (!s.mask[i]) continue; mask[y * fw + x] = 1; data[y * fw + x] = c ? c[i] : 0; }
+  clip = { w: fw, h: fh, data, mask };
+  if (cut) deleteSel(); toast(cut ? 'Cut' : 'Copied');
+}
+function deleteSel() {
+  if (float) return discardFloatPixels();
+  if (!canEdit()) return;
+  const l = L(), c = l.cels[cur.frame]; if (!c) return;
+  const before = c.slice();
+  for (let i = 0; i < c.length; i++) if (!sel || sel.mask[i]) c[i] = 0;
+  celUndo(l, cur.frame, before, 'Delete'); dirty();
+}
+function paste() {
+  if (!clip) return toast('Clipboard is empty');
+  if (!canEdit()) return;
+  commitFloat();
+  const l = L(), wasNull = !l.cels[cur.frame], c = cel();
+  let x, y;
+  if (sel) { x = sel.x0; y = sel.y0; }
+  else { const r = stageRect(), d = screenToDoc(r.left + r.width / 2, r.top + r.height / 2); x = clamp(Math.round(d.x - clip.w / 2), 0, Math.max(0, doc.w - clip.w)); y = clamp(Math.round(d.y - clip.h / 2), 0, Math.max(0, doc.h - clip.h)); }
+  float = { lid: l.id, frame: cur.frame, x, y, w: clip.w, h: clip.h, data: clip.data.slice(), mask: clip.mask.slice(), before: wasNull ? null : c.slice(), label: 'Paste' };
+  sel = null; setTool('move', true); dirty(true); toast('Pasted — drag to place');
+}
+function transformFloat(kind) {
+  if (!canEdit()) return;
+  if (!float) liftSelection();
+  const f = float, { w, h } = f;
+  let nw = w, nh = h; const nd = new Uint32Array(w * h), nm = new Uint8Array(w * h);
+  if (kind === 'rot') { nw = h; nh = w; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let X = x, Y = y;
+    if (kind === 'fh') X = w - 1 - x; else if (kind === 'fv') Y = h - 1 - y; else { X = h - 1 - y; Y = x; }
+    nd[Y * nw + X] = f.data[y * w + x]; nm[Y * nw + X] = f.mask[y * w + x];
+  }
+  if (kind === 'rot') { f.x += Math.floor((w - h) / 2); f.y += Math.floor((h - w) / 2); }
+  f.w = nw; f.h = nh; f.data = nd; f.mask = nm; dirty(true); buildOpts();
+}
+

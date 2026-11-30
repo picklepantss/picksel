@@ -1,0 +1,273 @@
+'use strict';
+/* Picksel — Storage (IndexedDB), import & export. Files share one global scope; load order is set in index.html. */
+/* ---------------- storage ---------------- */
+const DB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('picksel', 2);
+      r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'meta']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); if (!db.objectStoreNames.contains('history')) db.createObjectStore('history'); };
+      r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error);
+    });
+  },
+  async run(stores, mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const t = db.transaction(stores, mode); let out; const r = fn(t); if (r && 'onsuccess' in r) r.onsuccess = () => out = r.result; t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+  },
+  get(id) { return this.run(['projects'], 'readonly', t => t.objectStore('projects').get(id)); },
+  put(d, thumb) {
+    const a = d.assets ? (d.assets.find(x => x.id === d.active) || d.assets[0]) : d;
+    const meta = { id: d.id, name: d.name, w: a.w, h: a.h, frames: a.frames.length, assets: d.assets ? d.assets.length : 1, updated: Date.now(), thumb: thumb || '' };
+    return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').put(d); t.objectStore('meta').put(meta); });
+  },
+  del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); }); },
+  putHist(id, hist) { return this.run(['history'], 'readwrite', t => { t.objectStore('history').put(hist, id); }); },
+  getHist(id) { return this.run(['history'], 'readonly', t => t.objectStore('history').get(id)); },
+  allMeta() { return this.run(['meta'], 'readonly', t => t.objectStore('meta').getAll()); },
+};
+let saveT = 0, saving = false;
+function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(() => saveNow(), 1500); }
+function serializeAsset(a) {
+  return { id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
+    frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels: l.cels.map(c => c && c.slice()) })) };
+}
+function serialize() {
+  return { id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), active: doc.id, assets: project.assets.map(serializeAsset) };
+}
+function thumbURL(a = doc) {
+  const s = Math.max(1, Math.floor(96 / Math.max(a.w, a.h))), c = document.createElement('canvas');
+  const sc = Math.min(1, 160 / Math.max(a.w, a.h));
+  c.width = Math.max(1, Math.round(a.w * s * sc)); c.height = Math.max(1, Math.round(a.h * s * sc));
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(arrToCanvas(composite(0, { float: false }, a), a.w, a.h), 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
+async function saveNow(announce) {
+  clearTimeout(saveT); if (!doc || !project || saving) return; saving = true;
+  try { await DB.put(serialize(), thumbURL()); await saveHistory(); S.lastProject = project.id; saveS(); if (announce) toast('Saved'); }
+  catch (e) { console.error(e); if (announce) toast('Save failed'); }
+  finally { saving = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+window.addEventListener('pagehide', () => saveNow());
+function hydrateAsset(a) {
+  a.kind = a.kind || 'sprite'; a.tags = a.tags || []; a.tile = a.tile || { w: 16, h: 16 }; a.ref = a.ref || null; a.frames = a.frames && a.frames.length ? a.frames : [{ dur: 100 }];
+  a.id = a.id || nid(); a.name = a.name || 'Sprite';
+  for (const l of a.layers) { l.id = l.id || nid(); l.cels = l.cels || []; while (l.cels.length < a.frames.length) l.cels.push(null); l.opacity = l.opacity ?? 255; l.visible = l.visible !== false; }
+  return bindPalette(a);
+}
+// Accepts a stored v2 project, a v1 single-sprite record, or a sprite-like object (imports). Sets `project`, returns the active asset.
+function hydrate(d) {
+  if (!d.assets) { const pal = d.palette; const a = { ...d }; delete a.palette; a.id = nid(); d = { id: d.id || nid(), name: d.name, created: d.created, palette: pal, assets: [a], active: a.id }; }
+  project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: d.palette && d.palette.length ? d.palette : DEFAULT_PAL(), assets: d.assets.map(hydrateAsset), active: d.active };
+  return project.assets.find(a => a.id === project.active) || project.assets[0];
+}
+const assetViews = new Map();
+function setupDoc(keepHistory) {
+  cur = { layer: clamp(doc.layers.length - 1, 0, 99), frame: 0 }; sel = null; float = null; stroke = null;
+  if (!keepHistory) newHistory();
+  assetViews.clear(); project.active = doc.id;
+  onionCache.clear(); compDirty = true; docVer++;
+  if (doc.frames.length > 1 && !S.showTimeline) S.showTimeline = true;
+  S.lastProject = project.id; saveS(); fit(); refreshAll(); saveNow();
+}
+async function openProject(id) {
+  await saveNow(); stopPlay();
+  const d = await DB.get(id); if (!d) return toast('Could not open');
+  doc = hydrate(d); await loadHistory(project.id); setupDoc(true); closeSheet();
+}
+// Switch the active asset inside the project. fromHistory = called while walking history (no save/refresh).
+function switchAsset(id, fromHistory) {
+  if (doc && doc.id === id) return true;
+  const a = project.assets.find(x => x.id === id); if (!a) return false;
+  if (!fromHistory) commitFloat();
+  if (playing) stopPlay();
+  if (doc) assetViews.set(doc.id, { view: { ...view }, cur: { ...cur } });
+  doc = a; project.active = id; sel = null; float = null;
+  onionCache.clear(); compDirty = true; docVer++;
+  const v = assetViews.get(id);
+  if (v) { Object.assign(view, v.view); cur = { layer: clamp(v.cur.layer, 0, doc.layers.length - 1), frame: clamp(v.cur.frame, 0, doc.frames.length - 1) }; }
+  else { cur = { layer: doc.layers.length - 1, frame: 0 }; fit(); }
+  if (!fromHistory) { refreshAll(); scheduleSave(); toast(doc.name); }
+  return true;
+}
+function addAsset(a) { project.assets.push(a); switchAsset(a.id); scheduleSave(); }
+function mergePalette(cols) {
+  const have = new Set(project.palette); let n = 0;
+  for (const c of cols) if (!have.has(c)) { project.palette.push(c); have.add(c); n++; }
+  return n;
+}
+function refreshAll() {
+  if (cur.layer >= doc.layers.length) cur.layer = doc.layers.length - 1;
+  if (cur.frame >= doc.frames.length) cur.frame = doc.frames.length - 1;
+  compDirty = true; updTop(); buildOpts(); buildPalette(); buildTimeline(); renderSheet(); req();
+}
+
+/* ---------------- import ---------------- */
+function pickFile(accept, cb) {
+  const inp = $('fileIn'); inp.value = ''; inp.accept = accept || '';
+  inp.onchange = () => { const f = inp.files[0]; if (f) Promise.resolve(cb(f)).catch(e => { console.error(e); toast('Import failed: ' + (e.message || e)); }); };
+  inp.click();
+}
+function loadImage(file) { return new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { res(i); setTimeout(() => URL.revokeObjectURL(u), 1000); }; i.onerror = () => rej(new Error('Not an image')); i.src = u; }); }
+function imageArr(img, w = img.width, hh = img.height, sx = 0, sy = 0) {
+  const c = document.createElement('canvas'); c.width = w; c.height = hh; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(img, sx, sy, w, hh, 0, 0, w, hh); return canvasToArr(c);
+}
+async function importFile(file, intoProject) {
+  const name = file.name.replace(/\.[^.]+$/, ''), ext = (file.name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
+  if (ext === 'aseprite' || ext === 'ase') {
+    const a = await Formats.readAseprite(await file.arrayBuffer());
+    const sprite = { id: nid(), name, kind: 'sprite', w: a.w, h: a.h, tags: a.tags, tile: a.grid || { w: 16, h: 16 }, ref: null, frames: a.frames,
+      layers: a.layers.map(l => ({ id: nid(), name: l.name, visible: l.visible, locked: false, opacity: l.opacity, cels: l.cels })) };
+    const msg = `${a.layers.length} layer${a.layers.length > 1 ? 's' : ''}, ${a.frames.length} frame${a.frames.length > 1 ? 's' : ''}`;
+    const asNew = async () => { await saveNow(); doc = hydrate({ ...sprite, palette: a.palette.length ? a.palette : DEFAULT_PAL(), created: Date.now() }); setupDoc(); closeSheet(); toast('Opened ' + msg); };
+    const addIn = () => { const n = mergePalette(a.palette); addAsset(hydrateAsset(sprite)); closeSheet(); toast(`Added ${name}${n ? ` · ${n} new colors` : ''}`); };
+    if (intoProject) return addIn();
+    return menu(`${file.name} · ${msg}`, [{ label: 'Open as new project', fn: asNew }, { label: `Add to "${project.name}"`, fn: addIn }]);
+  }
+  if (['gpl', 'hex', 'pal', 'txt'].includes(ext)) return importPaletteFile(file);
+  if (ext === 'picksel' || ext === 'zip') return importPicksel(file);
+  const img = await loadImage(file);
+  if (img.width > 2048 || img.height > 2048) return toast('Image too large (max 2048px)');
+  const addSprite = () => { const a = mkAsset(img.width, img.height, name); a.layers[0].cels[0] = imageArr(img); addAsset(a); closeSheet(); };
+  if (intoProject) return addSprite();
+  menu(`${file.name} · ${img.width}×${img.height}`, [
+    { label: 'Open as new project', fn: async () => { await saveNow(); doc = newDoc(img.width, img.height, name); doc.layers[0].cels[0] = imageArr(img); setupDoc(); closeSheet(); } },
+    { label: `Add as new sprite in "${project.name}"`, fn: addSprite },
+    { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length); const c = new Uint32Array(doc.w * doc.h); const a = imageArr(img); for (let y = 0; y < Math.min(img.height, doc.h); y++) for (let x = 0; x < Math.min(img.width, doc.w); x++) c[y * doc.w + x] = a[y * img.width + x]; l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
+    { label: 'Spritesheet → animated sprite', fn: async () => {
+      const guess = img.width > img.height && img.width % img.height === 0 ? img.height : 32;
+      const r = await ask('Slice spritesheet', [{ key: 'w', label: 'Frame width', type: 'number', value: guess }, { key: 'h', label: 'Frame height', type: 'number', value: img.height < guess * 2 ? img.height : guess }, { key: 'ms', label: 'Frame duration (ms)', type: 'number', value: 100 }]);
+      if (!r || r.w < 1 || r.h < 1) return;
+      const cols = Math.floor(img.width / r.w), rows = Math.floor(img.height / r.h); if (!cols || !rows) return toast('Frame size larger than image');
+      const a = mkAsset(r.w, r.h, name); a.frames = []; a.layers[0].cels = [];
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const arr = imageArr(img, r.w, r.h, x * r.w, y * r.h); if (isEmpty(arr) && a.frames.length) continue; a.frames.push({ dur: r.ms || 100 }); a.layers[0].cels.push(arr); }
+      addAsset(a); closeSheet(); if (!S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } toast(`${a.frames.length} frames imported`);
+    } },
+    { label: 'Use as reference image', fn: () => loadRef(file) },
+  ]);
+}
+
+async function importPicksel(file) {
+  const files = await Formats.unzip(await file.arrayBuffer()), pj = files['project.json'];
+  if (!pj) throw new Error('Not a Picksel project');
+  const p = JSON.parse(new TextDecoder().decode(pj));
+  const loadAsset = async (A) => {
+    const layers = [];
+    for (const l of A.layers) {
+      const cels = [];
+      for (const name of l.cels) {
+        if (!name || !files[name]) { cels.push(null); continue; }
+        const bmp = await createImageBitmap(new Blob([files[name]], { type: 'image/png' }));
+        const c = document.createElement('canvas'); c.width = A.w; c.height = A.h; c.getContext('2d').drawImage(bmp, 0, 0); cels.push(canvasToArr(c));
+      }
+      layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, cels });
+    }
+    return { id: nid(), name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers };
+  };
+  const assets = [];
+  for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
+  await saveNow();
+  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
+  setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
+}
+
+/* ---------------- export ---------------- */
+function deliver(blob, filename) {
+  const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+  const kb = blob.size < 1024 * 1024 ? (blob.size / 1024).toFixed(1) + ' KB' : (blob.size / 1048576).toFixed(2) + ' MB';
+  return dialog((box, close) => {
+    const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+    box.append(h('h3', {}, 'Export ready'), h('p', {}, `${filename} · ${kb}`));
+    if (blob.type.startsWith('image/')) { const u = URL.createObjectURL(blob); box.append(h('img', { src: u, style: 'max-width:100%;max-height:200px;image-rendering:pixelated;display:block;margin:0 auto 6px;background:#0e0f12;border-radius:8px' })); }
+    const acts = h('div', { class: 'acts', style: 'flex-direction:column' });
+    if (canShare) acts.append(h('button', { class: 'btn pri full', onclick: async () => { try { await navigator.share({ files: [file] }); close(); } catch (e) { if (e.name !== 'AbortError') toast('Share failed'); } } }, 'Share / Save to Files'));
+    acts.append(h('button', { class: 'btn full' + (canShare ? '' : ' pri'), onclick: () => { const u = URL.createObjectURL(blob), a = h('a', { href: u, download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); close(); } }, 'Download'),
+      h('button', { class: 'btn full', onclick: () => close() }, 'Close'));
+    box.append(acts);
+  });
+}
+const canvasBlob = c => new Promise(res => c.toBlob(res, 'image/png'));
+const blobBytes = async b => new Uint8Array(await b.arrayBuffer());
+function scaledCanvas(arr, s) {
+  const src = arrToCanvas(arr, doc.w, doc.h); if (s === 1) return src;
+  const c = document.createElement('canvas'); c.width = doc.w * s; c.height = doc.h * s; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(src, 0, 0, c.width, c.height); return c;
+}
+const scaleOpts = [['1', '1× (original)'], ['2', '2×'], ['4', '4×'], ['8', '8×'], ['16', '16×']];
+async function exportPNG() {
+  commitFloat();
+  const r = await ask('Export PNG', [{ key: 's', label: 'Scale', type: 'select', value: doc.w <= 64 ? '8' : '1', options: scaleOpts },
+    { key: 'which', label: 'Frames', type: 'select', value: 'cur', options: [['cur', 'Current frame'], ...(doc.frames.length > 1 ? [['all', 'All frames (zip of PNGs)']] : [])] }], 'Export');
+  if (!r) return; const s = +r.s, base = safeName(doc.name);
+  if (r.which === 'all') {
+    const files = []; for (let f = 0; f < doc.frames.length; f++) files.push({ name: `${base}_${String(f).padStart(3, '0')}.png`, data: await blobBytes(await canvasBlob(scaledCanvas(composite(f), s))) });
+    return deliver(Formats.zip(files), base + '_frames.zip');
+  }
+  deliver(await canvasBlob(scaledCanvas(composite(cur.frame), s)), `${base}${s > 1 ? '@' + s + 'x' : ''}.png`);
+}
+function buildSheet(layout, pad) {
+  const n = doc.frames.length, cols = layout === 'row' ? n : layout === 'col' ? 1 : Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+  const sw = cols * doc.w + (cols - 1) * pad, sh = rows * doc.h + (rows - 1) * pad, c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const x = c.getContext('2d'), rects = [];
+  for (let f = 0; f < n; f++) { const cx = (f % cols) * (doc.w + pad), cy = Math.floor(f / cols) * (doc.h + pad); x.drawImage(arrToCanvas(composite(f), doc.w, doc.h), cx, cy); rects.push({ x: cx, y: cy, w: doc.w, h: doc.h }); }
+  return { c, rects, sw, sh };
+}
+async function exportGodot() {
+  commitFloat();
+  const r = await ask('Godot SpriteFrames', [{ key: 'layout', label: 'Sheet layout', type: 'select', value: 'grid', options: [['grid', 'Grid'], ['row', 'Single row'], ['col', 'Single column']] }, { key: 'pad', label: 'Padding (px)', type: 'number', value: 0 }, { key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }], 'Export',
+    doc.tags.length ? `Tags → animations: ${doc.tags.map(t => t.name).join(', ')}` : 'Tip: add tags in the timeline (frame menu) to get named animations like idle / walk.');
+  if (!r) return;
+  const dir = godotDir(r.dir);
+  const base = safeName(doc.name), { c, rects, sw, sh } = buildSheet(r.layout, Math.max(0, r.pad | 0)), durs = doc.frames.map(f => f.dur);
+  const png = await blobBytes(await canvasBlob(c));
+  const tres = Formats.godotSpriteFrames(dir + base + '.png', rects, durs, doc.tags), json = Formats.asepriteJSON(base + '.png', rects, durs, doc.tags, doc.w, doc.h, sw, sh);
+  const te = new TextEncoder();
+  deliver(Formats.zip([{ name: base + '.png', data: png }, { name: base + '.tres', data: te.encode(tres) }, { name: base + '.json', data: te.encode(json) }]), base + '_godot.zip');
+}
+function godotDir(v) { let d = (v || 'res://').trim(); if (!d.startsWith('res://')) d = 'res://' + d.replace(/^\/+/, ''); if (!d.endsWith('/')) d += '/'; S.godotDir = d; saveS(); return d.slice(6); }
+async function exportTileset() {
+  commitFloat();
+  const rr = await ask('Godot TileSet', [{ key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }], 'Export', `Tile size ${doc.tile.w}×${doc.tile.h} (change in Canvas & settings → Tile mode)`);
+  if (!rr) return; const dir = godotDir(rr.dir);
+  const tw = doc.tile.w, th = doc.tile.h, cols = Math.floor(doc.w / tw), rows = Math.floor(doc.h / th);
+  if (!cols || !rows) return toast('Canvas smaller than tile size');
+  const arr = composite(cur.frame), coords = [];
+  for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) {
+    let any = false; for (let y = 0; y < th && !any; y++) for (let x = 0; x < tw; x++) if (arr[(ty * th + y) * doc.w + tx * tw + x] >>> 24) { any = true; break; }
+    if (any) coords.push([tx, ty]);
+  }
+  const base = safeName(doc.name), png = await blobBytes(await canvasBlob(arrToCanvas(arr, doc.w, doc.h)));
+  deliver(Formats.zip([{ name: base + '.png', data: png }, { name: base + '_tileset.tres', data: new TextEncoder().encode(Formats.godotTileSet(dir + base + '.png', tw, th, coords)) }]), base + '_tileset.zip');
+}
+async function exportGIF() {
+  commitFloat();
+  const r = await ask('Animated GIF', [{ key: 's', label: 'Scale', type: 'select', value: String([16, 8, 4, 2, 1].find(v => v * Math.max(doc.w, doc.h) <= 512) || 1), options: scaleOpts }], 'Export');
+  if (!r) return; toast('Encoding GIF…');
+  await new Promise(r => setTimeout(r, 30));
+  const frames = doc.frames.map((f, i) => composite(i));
+  deliver(Formats.gif(frames, doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + '.gif');
+}
+async function exportProject() {
+  commitFloat(); const files = [], assets = [];
+  for (const [ai, A] of project.assets.entries()) {
+    const layers = [];
+    for (const [li, l] of A.layers.entries()) {
+      const cels = [];
+      for (let f = 0; f < A.frames.length; f++) {
+        const c = l.cels[f]; if (!c || isEmpty(c)) { cels.push(null); continue; }
+        const name = `assets/${ai}/${li}_${f}.png`; files.push({ name, data: await blobBytes(await canvasBlob(arrToCanvas(c, A.w, A.h))) }); cels.push(name);
+      }
+      layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels });
+    }
+    assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers });
+  }
+  const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), active: project.assets.indexOf(doc), assets };
+  files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });
+  deliver(Formats.zip(files), safeName(project.name) + '.picksel');
+}
+async function exportAse() {
+  commitFloat();
+  if (typeof CompressionStream === 'undefined') return toast('Needs iOS 16.4+ / a newer browser');
+  deliver(await Formats.writeAseprite(doc), safeName(doc.name) + '.aseprite');
+}
+

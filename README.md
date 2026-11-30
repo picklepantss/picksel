@@ -16,6 +16,11 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Effects:** outline, inner outline, replace color. Canvas resize (anchored), scale, flip, rotate.
 - **Reference image** overlay (behind or in front, adjustable opacity, never exported).
 
+## Projects hold many assets
+- Tap the title to open the **Project** panel: sprites and tilesets side by side, all sharing **one palette**.
+- Add a sprite, a tileset (set tile size × columns × rows), or import a file straight into the project.
+- Undo works across assets: it switches you back to wherever the change happened.
+
 ## History that never loses anything
 - Undo, then draw something new: the old future is kept as a **branch**, never deleted.
 - **3-finger slide** on the canvas scrubs through history; lift to land.
@@ -29,3 +34,6 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 
 ## Desktop shortcuts
 `B E D S G L U O I M V` tools · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
+
+## Code layout
+`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.
