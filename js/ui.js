@@ -118,6 +118,7 @@ function buildOpts() {
     o.append(h('div', { class: 'sep' }));
   }
   if (live) liveOpts(o);
+  if (SHAPE_TOOLS.includes(t)) o.append(chip('Snap', S.snap !== false, () => { S.snap = S.snap === false; saveS(); buildOpts(); }, null, 'Lock onto ends and clean pixel angles'));
   if (t === 'line') o.append(chip('Chain', S.chain, () => { S.chain = !S.chain; saveS(); buildOpts(); }, null, 'Each new line starts where the last one ended'));
   if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
     o.append(h('div', { class: 'stepper' }, h('button', { onclick: () => setSize(S.size - 1) }, '−'), h('b', {}, S.size + 'px'), h('button', { onclick: () => setSize(S.size + 1) }, '+')));

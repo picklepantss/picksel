@@ -122,6 +122,7 @@ function strokeBegin(x, y, e) {
   pattern = t === 'dither' || (t === 'fill' && S.ditherFill) ? PATTERNS[S.dither] : null;
   applyPressure(stroke, e);
   if (t === 'line' && S.chain && lastLineEnd && lastLineEnd.l === l && !pt) { stroke.sx = lastLineEnd.p[0]; stroke.sy = lastLineEnd.p[1]; }
+  else if (SHAPE_TOOLS.includes(t) && S.snap !== false) { snapBaseFor(pt ? null : l, stroke.before); const sp = snapPoint(x, y); if (sp) { stroke.sx = sp[0]; stroke.sy = sp[1]; snapHint = { x: sp[0], y: sp[1], label: 'end' }; } }
   if (t === 'fill') flood(c, px, py, S.fg);
   else if (t === 'spray') { sprayAt(stroke, x, y); const s0 = stroke; s0.sp = [x, y]; s0.sprayT = setInterval(() => { if (stroke !== s0) return clearInterval(s0.sprayT); sprayAt(s0, s0.sp[0], s0.sp[1]); if (s0.via) propagateTiles(s0); dirty(true); }, 60); }
   else if (t === 'gradient') { stroke.region = regionAt(c, px, py); applyGradient(stroke, x, y); }
@@ -182,6 +183,11 @@ function strokeMove(x, y, e) {
   switch (s.tool) {
     case 'picker': pickDoc(px, py); return;
     case 'liveh': liveDrag(s.hit, x, y, s.start); s.moved = true; return;
+    case 'livepend': {
+      if (s.armed) { stroke = { tool: 'liveh', hit: s.hit, start: { x: s.x, y: s.y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: s.t0, moved: true }; snapBaseFor(live.l, live.before); liveDrag(stroke.hit, x, y, stroke.start); return; }
+      if (Math.hypot(x - s.x, y - s.y) * view.zoom < 6) return;
+      const p = live[s.hit.id].slice(); commitLive(); stroke = null; strokeBegin(p[0] + .5, p[1] + .5, e); strokeMove(x, y, e); return;
+    }
     case 'select': if (s.done) return;
       if (s.lasso) { const lp = s.lasso.at(-1); if (Math.hypot(x - lp[0], y - lp[1]) > 0.4) { s.lasso.push([x, y]); s.moved = true; req(); } return; }
       if (px !== s.ex || py !== s.ey) { s.ex = px; s.ey = py; s.moved = s.moved || px !== s.sx || py !== s.sy; req(); } return;
@@ -198,7 +204,11 @@ function strokeMove(x, y, e) {
   if (s.tool === 'gradient') { applyGradient(s, x, y); s.moved = true; if (s.via) propagateTiles(s); dirty(true); return; }
   if (BRUSH_TOOLS.includes(s.tool)) { [x, y] = stabilize(s, x, y); const qx = Math.floor(x), qy = Math.floor(y); applyPressure(s, e); noteStrokePoint(x, y);
     if (qx === s.lx && qy === s.ly) { req(); return; } s.moved = true; pattern = s.tool === 'dither' ? PATTERNS[S.dither] : null; brushTo(qx, qy); pattern = null; }
-  else { if (px === s.ex && py === s.ey && !(e && e.shiftKey)) return; s.moved = true; shapeTo(px, py, e && e.shiftKey); }
+  else {
+    let tx = px, ty = py;
+    if (!(e && e.shiftKey)) { if (s.tool === 'line') [tx, ty] = snapLineEnd(s.sx, s.sy, x, y); else { const sp = snapPoint(x, y); if (sp) { [tx, ty] = sp; snapHint = { x: tx, y: ty, label: 'corner' }; } else snapHint = null; } }
+    if (tx === s.ex && ty === s.ey && !(e && e.shiftKey)) return; s.moved = true; shapeTo(tx, ty, e && e.shiftKey);
+  }
   if (s.via) propagateTiles(s);
   dirty(true);
 }
@@ -212,10 +222,12 @@ function shiftCel(c, base, dx, dy, wrap) {
 }
 const TOOL_LABEL = { spray: 'Spray', gradient: 'Gradient', pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse' };
 function strokeEnd() {
-  clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
+  clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
+  if (s.path && s.path.length > 1 && BRUSH_TOOLS.includes(s.tool)) addSnapPts([s.path[0], s.path.at(-1)].map(p => [Math.floor(p[0]), Math.floor(p[1])]));
   if (s.sprayT) clearInterval(s.sprayT);
   switch (s.tool) {
     case 'liveh': buildOpts(); req(); return;
+    case 'livepend': if (!s.armed) commitLive(); return;
     case 'select':
       if (s.lasso) { if (s.moved && s.lasso.length > 2) applyMaskSel(polyMask(s.lasso), S.selAdd); else if (!S.selAdd) sel = null; buildOpts(); req(); return; }
       if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
@@ -234,7 +246,8 @@ function strokeEnd() {
   dirty();
 }
 function strokeCancel() {
-  clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
+  clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
+  if (s.tool === 'livepend') return;
   if (s.sprayT) clearInterval(s.sprayT);
   if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }); liveDraw(); return; }
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }

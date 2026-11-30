@@ -110,6 +110,7 @@ function render() {
   if (float) drawMaskOutline(float.mask, float.w, float.h, float.x, float.y);
   else if (sel) drawMaskOutline(sel.mask, doc.w, doc.h, 0, 0, sel);
   drawExtras(ctx);
+  drawSnapHint(ctx);
   drawCollision(ctx);
   drawLint(ctx);
   // brush preview / cursor

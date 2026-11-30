@@ -94,14 +94,19 @@ function liveHit(x, y) {
 function liveBegin(x, y) {
   if (!live) return false;
   const hit = liveHit(x, y);
-  if (hit) { stroke = { tool: 'liveh', hit, start: { x, y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: now(), moved: false }; return true; }
+  if (hit && live.kind === 'line' && (hit.id === 'a' || hit.id === 'b')) {
+    const st = stroke = { tool: 'livepend', hit, x, y, t0: now() };
+    setTimeout(() => { if (stroke === st) { st.armed = true; req(); toast('Moving this end — drag it'); } }, 260);
+    return true;
+  }
+  if (hit) { snapBaseFor(live.l, live.before); stroke = { tool: 'liveh', hit, start: { x, y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: now(), moved: false }; return true; }
   commitLive(); return 'committed';
 }
 function liveDrag(hit, x, y, st) {
   const k = live;
   if (k.kind === 'line') {
     if (hit.id === 'a' || hit.id === 'b') {
-      const p = [Math.floor(x), Math.floor(y)]; k[hit.id] = p;
+      const other = hit.id === 'a' ? k.b : k.a, p = k.bend ? (snapPoint(x, y, other) || [Math.floor(x), Math.floor(y)]) : snapLineEnd(other[0], other[1], x, y); k[hit.id] = p;
       if (k.bend) { const ci = hit.id === 'a' ? 0 : 1, o = st[hit.id]; k.bend[ci] = [st.bend[ci][0] + p[0] - o[0], st.bend[ci][1] + p[1] - o[1]]; }
     } else if (hit.id === 'mid') {
       const A = cenP(k.a), Bp = cenP(k.b), Q = [2 * x - (A[0] + Bp[0]) / 2, 2 * y - (A[1] + Bp[1]) / 2];
@@ -120,6 +125,7 @@ function liveDrag(hit, x, y, st) {
 function commitLive() {
   if (!live) return; const k = live; live = null;
   lastLineEnd = k.kind === 'line' ? { p: k.b.slice(), l: k.l } : null;
+  addSnapPts(k.kind === 'line' ? [k.a, k.b] : [k.a, k.b, [k.a[0], k.b[1]], [k.b[0], k.a[1]]]);
   celUndo(k.l, k.f, k.wasNull ? null : k.before, k.kind === 'line' ? (k.bend ? 'Curve' : 'Line') : TOOL_LABEL[k.kind]);
   addRecent(k.col); dirty(); buildOpts();
 }
@@ -289,7 +295,8 @@ function drawExtras(ctx) {
     const hs = liveHandles(), q = p => P(p);
     if (live.bend) { const A = q(cenP(live.a)), Bq = q(cenP(live.b)), c1 = q(live.bend[0]), c2 = q(live.bend[1]); ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; ctx.beginPath(); ctx.moveTo(...A); ctx.lineTo(...c1); ctx.moveTo(...Bq); ctx.lineTo(...c2); ctx.stroke(); ctx.restore(); }
     else if (live.kind !== 'line') { const t = hs; ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; const a = q(t[0].p), d = q(t[3].p); ctx.strokeRect(a[0], a[1], d[0] - a[0], d[1] - a[1]); ctx.restore(); }
-    for (const hh of hs) { const p = q(hh.p); ctx.beginPath(); ctx.arc(p[0], p[1], hh.kind === 'ctl' ? 6 : hh.kind === 'mid' ? 8 : 9, 0, 7); ctx.fillStyle = hh.kind ? '#9bd35a' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; }
+    const armed = stroke && (stroke.tool === 'liveh' || (stroke.tool === 'livepend' && stroke.armed)) ? stroke.hit.id : null;
+    for (const hh of hs) { const p = q(hh.p); ctx.beginPath(); ctx.arc(p[0], p[1], hh.id === armed ? 13 : hh.kind === 'ctl' ? 6 : hh.kind === 'mid' ? 8 : 9, 0, 7); ctx.fillStyle = hh.kind ? '#9bd35a' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; }
   }
   if (polySel && polySel.length) {
     const q = polySel.map(P); ctx.save(); ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(...q[0]); for (const p of q.slice(1)) ctx.lineTo(...p); ctx.stroke(); ctx.restore();
