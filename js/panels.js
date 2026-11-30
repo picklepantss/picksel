@@ -13,6 +13,7 @@ function moreSheet(b) {
     toggleRow('Tiled preview', 'Repeats the canvas 3×3 around itself', () => S.tiled, v => { S.tiled = v; saveS(); req(); }));
   b.append(h('h4', {}, 'View'),
     toggleRow('Pixel grid', 'When zoomed in', () => S.grid, v => { S.grid = v; saveS(); req(); }),
+    toggleRow('Value check', 'Grayscale view to judge light and dark', () => S.valueView, v => { S.valueView = v; saveS(); moodVer++; refreshColorUI(); }),
     toggleRow('Preview window', 'Live mini preview; tap it to play/pause the loop', () => S.preview, v => { S.preview = v; saveS(); previewTick(); req(); }));
   b.append(h('h4', {}, 'Touch & Pencil'),
     toggleRow('Precision cursor', 'iPhone mode: drag anywhere to aim, hold DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),

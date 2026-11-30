@@ -9,6 +9,6 @@ async function init() {
   setupDoc(true); applyCursorMode(); previewTick();
   requestAnimationFrame(() => { fit(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB, get H() { return H; }, get project() { return project; }, switchAsset, addAsset, mkAsset, jumpTo, activeLine, exportProject };
+  window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB, get H() { return H; }, get project() { return project; }, switchAsset, addAsset, mkAsset, recolorEverywhere, genRamp, shadeStep, setMood, MOOD_PRESETS, displayFn, jumpTo, activeLine, exportProject };
 }
 init();

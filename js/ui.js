@@ -79,6 +79,7 @@ function buildStatic() {
   $('docName').onclick = openProjectSheet;
   $('fgc').onclick = () => openSheet('color', 'Color', colorSheet);
   $('bgc').onclick = swapColors;
+  $('moodPill').onclick = moodMenu;
   const tb = $('tools'); tb.innerHTML = '';
   for (const [id, name, key] of TOOLS) {
     const b = h('button', { class: 'ib', id: 'tool-' + id, title: `${name} (${key.toUpperCase()})`, html: I(id) });
@@ -136,29 +137,40 @@ let colorSync = null;
 function setFG(c) { S.fg = c >>> 0; saveS(); updColors(); if (colorSync) colorSync(); }
 function swapColors() { const t = S.fg; S.fg = S.bg; S.bg = t; saveS(); updColors(); if (colorSync) colorSync(); }
 function updColors() {
-  $('fgc').style.background = css(S.fg); $('bgc').style.background = css(S.bg);
+  $('fgc').style.background = css(shown(S.fg)); $('bgc').style.background = css(shown(S.bg));
   const k = palIndex(S.fg);
-  [...$('swatches').children].forEach((el, i) => el.classList.toggle('cur', i === k && doc.palette[i] === S.fg));
+  $('swatches').querySelectorAll('.sw[data-i]').forEach(el => el.classList.toggle('cur', +el.dataset.i === k && project.palette[k] === S.fg));
 }
+function palOp(label, fn) { projUndo(label, fn); }
 function swatchMenu(i) {
-  menu('Swatch ' + hex(doc.palette[i]), [
-    { label: 'Set as secondary color', fn: () => { S.bg = doc.palette[i]; saveS(); updColors(); } },
-    { label: 'Replace with current color', fn: () => { doc.palette[i] = S.fg; dirty(); buildPalette(); renderSheet(); } },
-    { label: 'Insert current color after', fn: () => { doc.palette.splice(i + 1, 0, S.fg); dirty(); buildPalette(); renderSheet(); } },
-    { label: 'Move left', fn: () => { if (i > 0) { const p = doc.palette; [p[i - 1], p[i]] = [p[i], p[i - 1]]; dirty(); buildPalette(); renderSheet(); } } },
-    { label: 'Delete swatch', danger: true, fn: () => { doc.palette.splice(i, 1); dirty(); buildPalette(); renderSheet(); } },
+  const c = project.palette[i], m = activeMood();
+  menu('Swatch ' + hex(c) + (m ? ` · ${m.name}: ${hex(moodColor(c, m))}` : ''), [
+    { label: 'Edit color everywhere…', fn: () => startSwatchEdit(i) },
+    S.fg !== c ? { label: 'Recolor everywhere with current color', fn: () => recolorEverywhere(c, S.fg) } : null,
+    { label: 'Set as secondary color', fn: () => { S.bg = c; saveS(); updColors(); } },
+    { label: 'Insert current color after', fn: () => palOp('Add color', () => { project.palette.splice(i + 1, 0, S.fg); }) },
+    i > 0 ? (isRampStart(i)
+      ? { label: 'Join the previous ramp', fn: () => palOp('Join ramp', () => { project.rampStarts = project.rampStarts.filter(k => k !== rgbKey(c)); }) }
+      : { label: 'Start a new ramp here', fn: () => palOp('Split ramp', () => { project.rampStarts.push(rgbKey(c)); }) }) : null,
+    m ? { label: `Set ${m.name} color to current color`, fn: () => palOp('Mood color', () => { activeMood().over[rgbKey(c)] = rgbKey(S.fg); }) } : null,
+    m && m.over[rgbKey(c)] != null ? { label: `Clear ${m.name} override`, fn: () => palOp('Mood color', () => { delete activeMood().over[rgbKey(c)]; }) } : null,
+    { label: 'Delete swatch (art keeps its pixels)', danger: true, fn: () => palOp('Delete color', () => {
+      const wasStart = isRampStart(i) && i > 0, next = project.palette[i + 1];
+      project.palette.splice(i, 1);
+      if (wasStart && next != null && !project.rampStarts.includes(rgbKey(next))) project.rampStarts.push(rgbKey(next));
+    }) },
   ]);
 }
 function buildPalette() {
   const w = $('swatches'); w.innerHTML = '';
-  doc.palette.forEach((c, i) => {
-    const s = h('button', { class: 'sw', style: `background:${css(c)}` });
+  project.palette.forEach((c, i) => {
+    const s = h('button', { class: 'sw', 'data-i': i, style: `background:${css(shown(c))}${i > 0 && isRampStart(i) ? ';margin-left:7px' : ''}` });
     longPress(s, () => swatchMenu(i), () => setFG(c));
     w.append(s);
   });
-  const add = h('button', { class: 'sw', style: 'background:var(--panel2);display:grid;place-items:center', html: I('plus') });
-  add.onclick = () => { if (palIndex(S.fg) >= 0 && doc.palette.includes(S.fg)) return toast('Already in palette'); doc.palette.push(S.fg); dirty(); buildPalette(); toast('Added to palette'); };
-  w.append(add); updColors();
+  const add = h('button', { class: 'sw', style: 'background:var(--panel2);display:grid;place-items:center;margin-left:7px', html: I('plus') });
+  add.onclick = () => { if (project.palette.includes(S.fg)) return toast('Already in palette'); palOp('Add color', () => { project.palette.push(S.fg); }); toast('Added to palette'); };
+  w.append(add); updColors(); updMoodPill();
 }
 
 /* ---------------- timeline ---------------- */
@@ -192,7 +204,7 @@ function scheduleThumbs() { clearTimeout(thumbT); thumbT = setTimeout(drawThumbs
 function drawThumbs() {
   if (!S.showTimeline) return;
   const els = $('frames').children; if (els.length !== doc.frames.length) return buildTimeline();
-  doc.frames.forEach((F, i) => { const c = els[i].querySelector('canvas'); if (c.width !== doc.w || c.height !== doc.h) { c.width = doc.w; c.height = doc.h; } arrToCanvas(i === cur.frame ? (ensureComp(), compArr) : composite(i), doc.w, doc.h, c); });
+  doc.frames.forEach((F, i) => { const c = els[i].querySelector('canvas'); if (c.width !== doc.w || c.height !== doc.h) { c.width = doc.w; c.height = doc.h; } arrToCanvas(mapArr(i === cur.frame ? (ensureComp(), compArr) : composite(i), displayFn()), doc.w, doc.h, c); });
 }
 function shiftTagsInsert(k) { for (const t of doc.tags) { if (t.from >= k) t.from++; if (t.to >= k) t.to++; } }
 function shiftTagsDelete(k) { for (const t of doc.tags) { if (t.from > k) t.from--; if (t.to >= k) t.to--; } doc.tags = doc.tags.filter(t => t.to >= t.from); }
@@ -260,7 +272,7 @@ function drawPreview(arr) {
   const s = Math.max(1, Math.floor(120 / Math.max(doc.w, doc.h))), cw = doc.w * s, ch = doc.h * s;
   const scaleDown = Math.min(1, 150 / Math.max(doc.w, doc.h));
   pv.style.width = Math.round((s > 1 ? cw : doc.w * scaleDown)) + 'px'; pv.style.height = Math.round((s > 1 ? ch : doc.h * scaleDown)) + 'px';
-  arrToCanvas(arr, doc.w, doc.h, pv);
+  arrToCanvas(mapArr(arr, displayFn()), doc.w, doc.h, pv);
 }
 function previewTick() {
   clearTimeout(previewT);
@@ -341,7 +353,7 @@ function colorSheet(b) {
     prev.style.background = css(S.fg);
     if (document.activeElement !== hexIn) hexIn.value = hex(S.fg) + (aa < 255 ? hex2(aa) : '');
   };
-  const apply = () => { const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); };
+  const apply = () => { const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); if (swEdit) req(); };
   const drag = (el, fn) => {
     el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); fn(e); });
     el.addEventListener('pointermove', e => { if (el.hasPointerCapture(e.pointerId)) fn(e); });
@@ -350,38 +362,53 @@ function colorSheet(b) {
   drag(sv, e => { const [x, y] = rel(sv, e); ss = x; vv = 1 - y; apply(); });
   drag(hue, e => { hh = rel(hue, e)[0] * 359.9; apply(); });
   drag(al, e => { aa = Math.round(rel(al, e)[0] * 255); apply(); });
-  hexIn.oninput = () => { const c = fromHex(hexIn.value); if (c != null) { S.fg = c; [hh, ss, vv] = rgb2hsv(R(c), G(c), B(c)); aa = A(c); saveS(); updColors(); paint(); } };
+  hexIn.oninput = () => { const c = fromHex(hexIn.value); if (c != null) { S.fg = c; [hh, ss, vv] = rgb2hsv(R(c), G(c), B(c)); aa = A(c); saveS(); updColors(); paint(); if (swEdit) req(); } };
+  if (swEdit) {
+    b.append(h('div', { style: 'background:var(--panel2);border:2px solid var(--acc);border-radius:12px;padding:10px;margin-bottom:10px' },
+      h('div', { style: 'font-weight:600;margin-bottom:2px' }, 'Editing a palette color'),
+      h('div', { style: 'color:var(--dim);font-size:13px;margin-bottom:8px' }, 'Every pixel of this color, in every asset, previews live. Apply to make it real (undoable).'),
+      h('div', { class: 'row' }, btn('Apply everywhere', () => finishSwatchEdit(true), 'pri'), btn('Cancel', () => finishSwatchEdit(false)))));
+  }
   colorSync = () => { [hh, ss, vv] = rgb2hsv(R(S.fg), G(S.fg), B(S.fg)); aa = A(S.fg); paint(); };
   b.append(h('div', { id: 'svwrap' }, sv), hue, al, h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:nowrap' }, prev, hexIn));
-  b.append(h('div', { class: 'row', style: 'margin-top:8px' }, btn('Add to palette', () => { doc.palette.push(S.fg); dirty(); buildPalette(); renderSheet(); }, 'pri', 'plus'), btn('Swap ⇄ secondary', () => { swapColors(); })));
-  if (S.recent.length) {
+  if (!swEdit) b.append(h('div', { class: 'row', style: 'margin-top:8px' }, btn('Add to palette', () => { if (project.palette.includes(S.fg)) return toast('Already in palette'); palOp('Add color', () => { project.palette.push(S.fg); }); }, 'pri', 'plus'), btn('New ramp…', rampBuilder), btn('Swap ⇄', swapColors)));
+  if (S.recent.length && !swEdit) {
     b.append(h('h4', {}, 'Recent'));
-    const rg = h('div', { class: 'palgrid' }); for (const c of S.recent) { const s = h('button', { class: 'sw', style: `background:${css(c)}` }); s.onclick = () => setFG(c); rg.append(s); } b.append(rg);
+    const rg = h('div', { class: 'palgrid' }); for (const c of S.recent) { const s = h('button', { class: 'sw', style: `background:${css(shown(c))}` }); s.onclick = () => setFG(c); rg.append(s); } b.append(rg);
   }
-  b.append(h('h4', {}, `Palette · ${doc.palette.length} colors · long-press to edit`));
-  const pg = h('div', { class: 'palgrid' });
-  doc.palette.forEach((c, i) => { const s = h('button', { class: 'sw' + (c === S.fg ? ' cur' : ''), style: `background:${css(c)}` }); longPress(s, () => swatchMenu(i), () => setFG(c)); pg.append(s); });
-  b.append(pg);
-  b.append(h('div', { class: 'row', style: 'margin-top:10px' },
-    btn('Presets', () => menu('Load palette', Object.keys(PALETTES).map(k => ({ label: k, fn: () => { doc.palette = hexList(PALETTES[k]); dirty(); buildPalette(); renderSheet(); } })))),
+  const groups = rampGroups();
+  b.append(h('h4', {}, `Palette · ${project.palette.length} colors in ${groups.length} ramp${groups.length > 1 ? 's' : ''} · long-press a swatch`));
+  for (const g of groups) {
+    const row = h('div', { class: 'palgrid', style: 'margin-bottom:6px' });
+    for (const i of g) { const c = project.palette[i]; const s = h('button', { class: 'sw' + (c === S.fg ? ' cur' : ''), style: `background:${css(shown(c))}` }); longPress(s, () => swatchMenu(i), () => setFG(c)); row.append(s); }
+    b.append(row);
+  }
+  b.append(h('div', { class: 'row', style: 'margin-top:6px' },
+    btn('Presets', () => menu('Load palette (art is untouched)', Object.keys(PALETTES).map(k => ({ label: k, fn: () => palOp('Load palette', () => { project.palette = hexList(PALETTES[k]); project.rampStarts = PRESET_RAMPS[k] ? hexList(PRESET_RAMPS[k]).map(rgbKey) : []; }) })))),
     btn('From sprite', extractPalette), btn('Import', () => pickFile('.gpl,.hex,.pal,.txt', importPaletteFile)),
-    btn('Export .gpl', () => deliver(new Blob([Formats.gpl(doc.name, doc.palette)], { type: 'text/plain' }), safeName(doc.name) + '.gpl')),
-    btn('Sort by hue', () => { doc.palette.sort((a, b) => { const x = rgb2hsv(R(a), G(a), B(a)), y = rgb2hsv(R(b), G(b), B(b)); return (x[1] < .1) - (y[1] < .1) || x[0] - y[0] || x[2] - y[2]; }); dirty(); buildPalette(); renderSheet(); }),
-    btn('Clear', async () => { if (await confirmBox('Clear palette?', 'Removes all swatches (your art is untouched).', 'Clear', true)) { doc.palette = []; dirty(); buildPalette(); renderSheet(); } }, 'dan')));
+    btn('Export .gpl', () => deliver(new Blob([Formats.gpl(project.name, project.palette)], { type: 'text/plain' }), safeName(project.name) + '.gpl')),
+    btn('Clear', async () => { if (await confirmBox('Clear palette?', 'Removes all swatches (your art is untouched).', 'Clear', true)) palOp('Clear palette', () => { project.palette = []; project.rampStarts = []; }); }, 'dan')));
+  b.append(h('h4', {}, 'Moods — re-light the whole project'));
+  const mr = h('div', { class: 'row' });
+  mr.append(chip('Base', !project.activeMood, () => setMood(null)));
+  for (const m of project.moods) { const c = chip(m.name, m.id === project.activeMood, () => {}); longPress(c, () => moodEditor(m), () => setMood(m.id)); mr.append(c); }
+  mr.append(chip('+ Mood', false, addMood));
+  b.append(mr, h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, 'Draw normally while a mood is on. Long-press a mood to edit it. Exports can use any mood.'));
+  b.append(toggleRow('Value check', 'Grayscale view to judge light and dark', () => S.valueView, v => { S.valueView = v; saveS(); moodVer++; refreshColorUI(); }));
   paint();
 }
 function extractPalette() {
-  const set = new Set(doc.palette.map(c => c & 0xFFFFFF)), add = [];
-  for (let f = 0; f < doc.frames.length; f++) { const a = composite(f, { float: false }); for (const c of a) if (c >>> 24 === 255 && !set.has(c & 0xFFFFFF)) { set.add(c & 0xFFFFFF); add.push(c); if (add.length > 256) break; } }
+  const set = new Set(project.palette.map(rgbKey)), add = [];
+  for (let f = 0; f < doc.frames.length; f++) { const a = composite(f, { float: false }); for (const c of a) if (c >>> 24 === 255 && !set.has(rgbKey(c))) { set.add(rgbKey(c)); add.push(c); if (add.length > 256) break; } }
   if (!add.length) return toast('No new colors found');
-  doc.palette.push(...add); dirty(); buildPalette(); renderSheet(); toast(`Added ${add.length} colors`);
+  palOp('Colors from sprite', () => { project.palette.push(...add); }); toast(`Added ${add.length} colors`);
 }
 async function importPaletteFile(file) {
   const cols = Formats.parsePalette(await file.text());
   if (!cols.length) return toast('No colors found in file');
-  const r = await menu(`${cols.length} colors found`, [
-    { label: 'Replace palette', fn: () => { doc.palette = cols; dirty(); buildPalette(); renderSheet(); } },
-    { label: 'Append to palette', fn: () => { doc.palette.push(...cols); dirty(); buildPalette(); renderSheet(); } },
+  menu(`${cols.length} colors found`, [
+    { label: 'Replace palette', fn: () => palOp('Import palette', () => { project.palette = cols; project.rampStarts = []; }) },
+    { label: 'Append as a new ramp', fn: () => palOp('Import palette', () => { const have = new Set(project.palette.map(rgbKey)); const add = cols.filter(c => !have.has(rgbKey(c))); if (!add.length) return false; project.palette.push(...add); project.rampStarts.push(rgbKey(add[0])); }) },
   ]);
 }
 

@@ -33,7 +33,7 @@ function serializeAsset(a) {
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, cels: l.cels.map(c => c && c.slice()) })) };
 }
 function serialize() {
-  return { id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), active: doc.id, assets: project.assets.map(serializeAsset) };
+  return { id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset) };
 }
 function thumbURL(a = doc) {
   const s = Math.max(1, Math.floor(96 / Math.max(a.w, a.h))), c = document.createElement('canvas');
@@ -59,7 +59,9 @@ function hydrateAsset(a) {
 // Accepts a stored v2 project, a v1 single-sprite record, or a sprite-like object (imports). Sets `project`, returns the active asset.
 function hydrate(d) {
   if (!d.assets) { const pal = d.palette; const a = { ...d }; delete a.palette; a.id = nid(); d = { id: d.id || nid(), name: d.name, created: d.created, palette: pal, assets: [a], active: a.id }; }
-  project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: d.palette && d.palette.length ? d.palette : DEFAULT_PAL(), assets: d.assets.map(hydrateAsset), active: d.active };
+  const pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL();
+  project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: pal, rampStarts: d.rampStarts || defaultRampsFor(pal), moods: d.moods || [], activeMood: d.activeMood || null, assets: d.assets.map(hydrateAsset), active: d.active };
+  moodVer++;
   return project.assets.find(a => a.id === project.active) || project.assets[0];
 }
 const assetViews = new Map();
@@ -168,7 +170,7 @@ async function importPicksel(file) {
   const assets = [];
   for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
   await saveNow();
-  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
+  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
   setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
 }
 
@@ -197,32 +199,35 @@ const scaleOpts = [['1', '1× (original)'], ['2', '2×'], ['4', '4×'], ['8', '8
 async function exportPNG() {
   commitFloat();
   const r = await ask('Export PNG', [{ key: 's', label: 'Scale', type: 'select', value: doc.w <= 64 ? '8' : '1', options: scaleOpts },
-    { key: 'which', label: 'Frames', type: 'select', value: 'cur', options: [['cur', 'Current frame'], ...(doc.frames.length > 1 ? [['all', 'All frames (zip of PNGs)']] : [])] }], 'Export');
-  if (!r) return; const s = +r.s, base = safeName(doc.name);
+    { key: 'which', label: 'Frames', type: 'select', value: 'cur', options: [['cur', 'Current frame'], ...(doc.frames.length > 1 ? [['all', 'All frames (zip of PNGs)']] : [])] }, ...moodField()], 'Export');
+  if (!r) return; const s = +r.s, fn = moodFnById(r.mood), base = safeName(doc.name) + moodSuffix(r.mood);
   if (r.which === 'all') {
-    const files = []; for (let f = 0; f < doc.frames.length; f++) files.push({ name: `${base}_${String(f).padStart(3, '0')}.png`, data: await blobBytes(await canvasBlob(scaledCanvas(composite(f), s))) });
+    const files = []; for (let f = 0; f < doc.frames.length; f++) files.push({ name: `${base}_${String(f).padStart(3, '0')}.png`, data: await blobBytes(await canvasBlob(scaledCanvas(mapArr(composite(f), fn), s))) });
     return deliver(Formats.zip(files), base + '_frames.zip');
   }
-  deliver(await canvasBlob(scaledCanvas(composite(cur.frame), s)), `${base}${s > 1 ? '@' + s + 'x' : ''}.png`);
+  deliver(await canvasBlob(scaledCanvas(mapArr(composite(cur.frame), fn), s)), `${base}${s > 1 ? '@' + s + 'x' : ''}.png`);
 }
-function buildSheet(layout, pad) {
+function moodField() { return project.moods.length ? [{ key: 'mood', label: 'Colors', type: 'select', value: project.activeMood || '', options: [['', 'Base colors'], ...project.moods.map(m => [m.id, m.name])] }] : []; }
+function moodSuffix(id) { const m = project.moods.find(x => x.id === id); return m ? '_' + safeName(m.name).toLowerCase() : ''; }
+function buildSheet(layout, pad, fn) {
   const n = doc.frames.length, cols = layout === 'row' ? n : layout === 'col' ? 1 : Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
   const sw = cols * doc.w + (cols - 1) * pad, sh = rows * doc.h + (rows - 1) * pad, c = document.createElement('canvas'); c.width = sw; c.height = sh;
   const x = c.getContext('2d'), rects = [];
-  for (let f = 0; f < n; f++) { const cx = (f % cols) * (doc.w + pad), cy = Math.floor(f / cols) * (doc.h + pad); x.drawImage(arrToCanvas(composite(f), doc.w, doc.h), cx, cy); rects.push({ x: cx, y: cy, w: doc.w, h: doc.h }); }
+  for (let f = 0; f < n; f++) { const cx = (f % cols) * (doc.w + pad), cy = Math.floor(f / cols) * (doc.h + pad); x.drawImage(arrToCanvas(mapArr(composite(f), fn), doc.w, doc.h), cx, cy); rects.push({ x: cx, y: cy, w: doc.w, h: doc.h }); }
   return { c, rects, sw, sh };
 }
 async function exportGodot() {
   commitFloat();
-  const r = await ask('Godot SpriteFrames', [{ key: 'layout', label: 'Sheet layout', type: 'select', value: 'grid', options: [['grid', 'Grid'], ['row', 'Single row'], ['col', 'Single column']] }, { key: 'pad', label: 'Padding (px)', type: 'number', value: 0 }, { key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }], 'Export',
+  const r = await ask('Godot SpriteFrames', [{ key: 'layout', label: 'Sheet layout', type: 'select', value: 'grid', options: [['grid', 'Grid'], ['row', 'Single row'], ['col', 'Single column']] }, { key: 'pad', label: 'Padding (px)', type: 'number', value: 0 }, { key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }, ...(project.moods.length ? [{ key: 'moods', label: 'Moods', type: 'select', value: 'all', options: [['all', 'Base + a sheet per mood (palette swaps)'], ['base', 'Base colors only']] }] : [])], 'Export',
     doc.tags.length ? `Tags → animations: ${doc.tags.map(t => t.name).join(', ')}` : 'Tip: add tags in the timeline (frame menu) to get named animations like idle / walk.');
   if (!r) return;
   const dir = godotDir(r.dir);
   const base = safeName(doc.name), { c, rects, sw, sh } = buildSheet(r.layout, Math.max(0, r.pad | 0)), durs = doc.frames.map(f => f.dur);
   const png = await blobBytes(await canvasBlob(c));
   const tres = Formats.godotSpriteFrames(dir + base + '.png', rects, durs, doc.tags), json = Formats.asepriteJSON(base + '.png', rects, durs, doc.tags, doc.w, doc.h, sw, sh);
-  const te = new TextEncoder();
-  deliver(Formats.zip([{ name: base + '.png', data: png }, { name: base + '.tres', data: te.encode(tres) }, { name: base + '.json', data: te.encode(json) }]), base + '_godot.zip');
+  const te = new TextEncoder(), files = [{ name: base + '.png', data: png }, { name: base + '.tres', data: te.encode(tres) }, { name: base + '.json', data: te.encode(json) }];
+  if (r.moods === 'all') for (const m of project.moods) files.push({ name: base + moodSuffix(m.id) + '.png', data: await blobBytes(await canvasBlob(buildSheet(r.layout, Math.max(0, r.pad | 0), moodFnById(m.id)).c)) });
+  deliver(Formats.zip(files), base + '_godot.zip');
 }
 function godotDir(v) { let d = (v || 'res://').trim(); if (!d.startsWith('res://')) d = 'res://' + d.replace(/^\/+/, ''); if (!d.endsWith('/')) d += '/'; S.godotDir = d; saveS(); return d.slice(6); }
 async function exportTileset() {
@@ -241,11 +246,11 @@ async function exportTileset() {
 }
 async function exportGIF() {
   commitFloat();
-  const r = await ask('Animated GIF', [{ key: 's', label: 'Scale', type: 'select', value: String([16, 8, 4, 2, 1].find(v => v * Math.max(doc.w, doc.h) <= 512) || 1), options: scaleOpts }], 'Export');
+  const r = await ask('Animated GIF', [{ key: 's', label: 'Scale', type: 'select', value: String([16, 8, 4, 2, 1].find(v => v * Math.max(doc.w, doc.h) <= 512) || 1), options: scaleOpts }, ...moodField()], 'Export');
   if (!r) return; toast('Encoding GIF…');
   await new Promise(r => setTimeout(r, 30));
-  const frames = doc.frames.map((f, i) => composite(i));
-  deliver(Formats.gif(frames, doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + '.gif');
+  const mf = moodFnById(r.mood), frames = doc.frames.map((f, i) => mapArr(composite(i), mf));
+  deliver(Formats.gif(frames, doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + moodSuffix(r.mood) + '.gif');
 }
 async function exportProject() {
   commitFloat(); const files = [], assets = [];
@@ -261,7 +266,7 @@ async function exportProject() {
     }
     assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers });
   }
-  const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), active: project.assets.indexOf(doc), assets };
+  const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), rampStarts: project.rampStarts.map(k => hex(k)), moods: project.moods, activeMood: project.activeMood, active: project.assets.indexOf(doc), assets };
   files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });
   deliver(Formats.zip(files), safeName(project.name) + '.picksel');
 }

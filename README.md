@@ -16,6 +16,13 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Effects:** outline, inner outline, replace color. Canvas resize (anchored), scale, flip, rotate.
 - **Reference image** overlay (behind or in front, adjustable opacity, never exported).
 
+## Color that thinks in systems
+- **Living palette:** long-press a swatch → *Edit color everywhere*. Every pixel of that color in every asset previews live; *Apply* makes it real (undoable).
+- **Ramps:** the palette is grouped into shading ramps. *New ramp…* builds a hue-shifted ramp from your color (cool shadows, warm highlights). The **Shade** tool steps along the pixel's own ramp and stops at its ends.
+- **Moods:** Night, Dusk, Overcast, Bright noon, Sepia, Hit flash, or custom. Re-lights the whole project at display time — draw normally inside a mood. Pin exact colors per mood. Export PNG/GIF in any mood; Godot export adds one sheet per mood (palette swaps).
+- **Value check:** one-tap grayscale view. Tap the pill at the bottom-left of the canvas to switch moods/values.
+- Palette edits are undoable and part of the branching history.
+
 ## Projects hold many assets
 - Tap the title to open the **Project** panel: sprites and tilesets side by side, all sharing **one palette**.
 - Add a sprite, a tileset (set tile size × columns × rows), or import a file straight into the project.
@@ -36,4 +43,4 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 `B E D S G L U O I M V` tools · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
 
 ## Code layout
-`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.
+`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.

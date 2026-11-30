@@ -1,6 +1,6 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -108,7 +108,8 @@ function bindPalette(a) {
 const mkAsset = (w, hgt, name, kind = 'sprite') => bindPalette({ id: nid(), name: name || 'Sprite', kind, w, h: hgt, layers: [mkLayer('Layer 1', 1)], frames: [{ dur: 100 }], tags: [], tile: { w: 16, h: 16 }, ref: null });
 function newDoc(w, hgt, name, palette) { // new project with one asset; returns the asset
   const a = mkAsset(w, hgt, name || 'Untitled');
-  project = { id: nid(), name: name || 'Untitled', palette: palette || DEFAULT_PAL(), assets: [a], active: a.id, created: Date.now() };
+  const pal = palette || DEFAULT_PAL();
+  project = { id: nid(), name: name || 'Untitled', palette: pal, rampStarts: defaultRampsFor(pal), moods: [], activeMood: null, assets: [a], active: a.id, created: Date.now() };
   return a;
 }
 

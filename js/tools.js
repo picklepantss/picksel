@@ -80,9 +80,7 @@ function toolFn(t) {
   if (t === 'eraser') return () => 0;
   if (t === 'shade') return (i, old) => {
     if (stroke.mask[i]) return; stroke.mask[i] = 1;
-    if (!(old >>> 24)) return; const k = palIndex(old); if (k < 0) return;
-    const n = k + S.shadeDir; if (n < 0 || n >= doc.palette.length) return;
-    return ((doc.palette[n] & 0xFFFFFF) | (old & 0xFF000000)) >>> 0;
+    if (!(old >>> 24)) return; return shadeStep(old, S.shadeDir);
   };
   const col = S.fg; return () => col;
 }

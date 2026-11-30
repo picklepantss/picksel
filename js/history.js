@@ -13,7 +13,7 @@ function eqArr(a, b) { if (a.length !== b.length) return false; for (let i = 0; 
 function isEmpty(a) { for (let i = 0; i < a.length; i++) if (a[i] >>> 24) return false; return true; }
 const hn = id => H.nodes.get(id);
 function pushUndo(e, label) {
-  if (e && !e.aid) e.aid = doc.id;
+  if (e && e.aid === undefined) e.aid = doc.id;
   const p = hn(H.cur), id = H.seq++;
   H.nodes.set(id, { id, parent: H.cur, children: [], entry: e, label: label || nextLabel || 'Edit', t: Date.now(), redo: -1, name: '' });
   nextLabel = null;
@@ -30,12 +30,12 @@ function celUndo(l, f, before, label) {
 }
 function snap() {
   return { w: doc.w, h: doc.h, layers: doc.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: doc.frames.map(f => ({ ...f })),
-    tags: doc.tags.map(t => ({ ...t })), palette: doc.palette.slice(), tile: { ...doc.tile }, cur: { ...cur } };
+    tags: doc.tags.map(t => ({ ...t })), tile: { ...doc.tile }, cur: { ...cur } };
 }
 function restoreSnap(s) {
   const sizeChanged = s.w !== doc.w || s.h !== doc.h;
   doc.w = s.w; doc.h = s.h; doc.layers = s.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })); doc.frames = s.frames.map(f => ({ ...f }));
-  doc.tags = s.tags.map(t => ({ ...t })); doc.palette = s.palette.slice(); doc.tile = { ...s.tile };
+  doc.tags = s.tags.map(t => ({ ...t })); doc.tile = { ...s.tile };
   cur = { layer: clamp(s.cur.layer, 0, doc.layers.length - 1), frame: clamp(s.cur.frame, 0, doc.frames.length - 1) };
   sel = null; if (sizeChanged) fit();
 }
@@ -47,6 +47,7 @@ function structural(fn, label) {
 }
 function applyEntry(e, dir) {
   if (!e) return;
+  if (e.type === 'proj') { applyProjEntry(e, dir); compDirty = true; docVer++; return; }
   if (e.aid && e.aid !== doc.id && !switchAsset(e.aid, true)) return;
   if (e.type === 'cel') {
     const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;
@@ -65,7 +66,7 @@ function stepFwd() {
   applyEntry(hn(c).entry, 1); H.cur = c; return true;
 }
 function afterHistoryMove() {
-  sel = null; dirty(); refreshAll(); updTop(); scheduleHistSave();
+  sel = null; dirty(); refreshAll(); updMoodPill(); updTop(); scheduleHistSave();
 }
 function canUndo() { return !!H && hn(H.cur).parent >= 0; }
 function canRedo() { return !!H && redoChild(hn(H.cur)) != null; }

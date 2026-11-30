@@ -3,7 +3,7 @@
 /* ---------------- view & render ---------------- */
 const stage = $('stage'), cv = $('cv'), ctx = cv.getContext('2d');
 const view = { zoom: 8, ox: 0, oy: 0 };
-const compC = document.createElement('canvas');
+const compC = document.createElement('canvas'), dispC = document.createElement('canvas');
 let compArr = null, compDirty = true, needRender = false;
 let hover = null, cursorPos = { x: 0, y: 0 }, drawHeld = false;
 let checkerPat = null;
@@ -48,12 +48,13 @@ function render() {
   ctx.fillStyle = '#121418'; ctx.fillRect(0, 0, W, H);
   if (!doc) return;
   ensureComp();
+  const mapFn = displayFn(), shownC = mapFn ? arrToCanvas(mapArr(compArr, mapFn), doc.w, doc.h, dispC) : compC;
   const z = view.zoom, ox = view.ox, oy = view.oy, dw = doc.w * z, dh = doc.h * z;
   if (S.tiled) {
     ctx.globalAlpha = 0.6;
     for (let ty = -1; ty <= 1; ty++) for (let tx = -1; tx <= 1; tx++) if (tx || ty) {
       ctx.save(); ctx.translate(ox + tx * dw, oy + ty * dh); ctx.fillStyle = checkerPat; ctx.fillRect(0, 0, dw, dh); ctx.restore();
-      ctx.drawImage(compC, ox + tx * dw, oy + ty * dh, dw, dh);
+      ctx.drawImage(shownC, ox + tx * dw, oy + ty * dh, dw, dh);
     }
     ctx.globalAlpha = 1;
   }
@@ -74,7 +75,7 @@ function render() {
     }
     ctx.globalAlpha = 1;
   }
-  ctx.drawImage(compC, ox, oy, dw, dh);
+  ctx.drawImage(shownC, ox, oy, dw, dh);
   if (doc.ref && doc.ref.front) drawRef();
   // grids
   const x0 = Math.max(0, Math.floor(-ox / z)), x1 = Math.min(doc.w, Math.ceil((W - ox) / z));
