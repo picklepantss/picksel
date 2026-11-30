@@ -17,7 +17,8 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 - **Reference image** overlay (behind or in front, adjustable opacity, never exported).
 
 ## Catch-up tools (v1.6)
-- **Curve pen:** drag a line, bend it by its handles, *Apply*. Single-pixel curves are pixel-perfect. *Chain* continues from the last end.
+- **Editable lines & shapes:** after you lift, a line keeps handles — drag the ends, drag the middle to bend it into a curve (pixel-perfect at 1px). Rectangles/ellipses get corner + center handles. Tap away to accept and start the next one. *Chain* continues lines from the last end. Hold-to-snap pencil shapes become editable too.
+- **Navigator:** a live mini-map appears when zoomed in. Tap/drag it to move, hold it for a bird's-eye view (slide, lift to land), double-tap it to see everything and again to jump back.
 - **Stabilizer** (Smooth: Low/Med/High) for steady strokes, and **Pencil pressure** → brush size.
 - **Selection:** Rect, **Lasso**, **Polygon** (tap corners), Wand. **Transform…** scales and rotates with RotSprite for crisp pixels.
 - **Gradient:** Dither, Palette ramp, or Smooth — fills the selection or the area you start in.
@@ -66,4 +67,4 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 `B E D S G L U O I M V` tools · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
 
 ## Code layout
-`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `worlds.js` rooms, tiles, collision, Godot rooms · `extra.js` curve pen, stabilizer, lasso/polygon, transform, gradient, spray, blend modes · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.
+`js/core.js` model & compositing · `render.js` canvas · `tools.js` drawing & selection · `history.js` branching history · `color.js` living palette, ramps, moods · `assist.js` loupe, ring, smart shapes, lint, brushes · `worlds.js` rooms, tiles, collision, Godot rooms · `extra.js` live shapes, `nav.js` navigator · stabilizer, lasso/polygon, transform, gradient, spray, blend modes · `input.js` touch/Pencil/keyboard · `ui.js` bars & sheets · `panels.js` settings, files, project · `io.js` storage, import, export · `formats.js` file formats · `main.js` startup.

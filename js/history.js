@@ -79,7 +79,7 @@ function canUndo() { return !!H && hn(H.cur).parent >= 0; }
 function canRedo() { return !!H && redoChild(hn(H.cur)) != null; }
 function undo() {
   if (stroke) return;
-  if (curve) return cancelCurve();
+  if (live) return cancelLive();
   if (polySel) { polySel = null; buildOpts(); req(); return; }
   if (float) { const f = float; float = null; const l = doc.layers.find(l => l.id === f.lid); if (l) l.cels[f.frame] = f.before ? f.before.slice() : null; sel = null; dirty(); buildOpts(); updTop(); return; }
   if (!stepBack()) return toast('Nothing to undo');

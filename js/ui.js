@@ -98,14 +98,14 @@ function updTop() {
 }
 function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
-  if (id !== 'curve' && curve) commitCurve();
+  if (live && id !== S.tool) commitLive();
   if (id !== 'select' && polySel) polySel = null;
   S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1;
   const g = TOOL_GROUPS.find(g => g.includes(id)); if (g) { S.groupSel = S.groupSel || {}; S.groupSel[g[0]] = id; }
   saveS(); buildToolbar();
   buildOpts(); req();
 }
-function setSize(n) { S.size = clamp(n, 1, 32); saveS(); buildOpts(); req(); }
+function setSize(n) { S.size = clamp(n, 1, 32); saveS(); if (live) liveDraw(); buildOpts(); req(); }
 function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip' + (on ? ' on' : ''), title, html: (icon ? I(icon) : '') + (label ? `<span>${label}</span>` : '') }); c.onclick = fn; return c; }
 function buildOpts() {
   const o = $('opts'); o.innerHTML = ''; const t = S.tool;
@@ -117,8 +117,9 @@ function buildOpts() {
     if (cb && t === 'pencil') o.append(chip('Brush colors', S.brushColor, () => { S.brushColor = !S.brushColor; saveS(); buildOpts(); }));
     o.append(h('div', { class: 'sep' }));
   }
-  if (t === 'curve') { if (curve) o.append(chip('✓ Apply', true, commitCurve), chip('Cancel', false, cancelCurve), sep()); else o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Drag a line, then bend it by the handles')); o.append(chip('Chain', S.curveChain, () => { S.curveChain = !S.curveChain; saveS(); buildOpts(); }, null, 'Next curve starts where the last ended')); }
-  if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'curve', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
+  if (live) liveOpts(o);
+  if (t === 'line') o.append(chip('Chain', S.chain, () => { S.chain = !S.chain; saveS(); buildOpts(); }, null, 'Each new line starts where the last one ended'));
+  if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
     o.append(h('div', { class: 'stepper' }, h('button', { onclick: () => setSize(S.size - 1) }, '−'), h('b', {}, S.size + 'px'), h('button', { onclick: () => setSize(S.size + 1) }, '+')));
     if (S.size > 2) o.append(chip(S.round ? '● Round' : '■ Square', false, () => { S.round = !S.round; saveS(); buildOpts(); }));
   }
@@ -134,7 +135,7 @@ function buildOpts() {
   if (t === 'shade') { o.append(chip('Darker', S.shadeDir === 1, () => { S.shadeDir = 1; saveS(); buildOpts(); }), chip('Lighter', S.shadeDir === -1, () => { S.shadeDir = -1; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Steps along palette order')); }
   if (t === 'rect' || t === 'ellipse') o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
   if (t === 'fill') o.append(chip('Contiguous', S.contiguous, () => { S.contiguous = !S.contiguous; saveS(); buildOpts(); }), chip('Dither fill', !!S.ditherFill, () => { S.ditherFill = !S.ditherFill; saveS(); buildOpts(); }));
-  if ([...BRUSH_TOOLS, ...SHAPE_TOOLS, 'curve', 'spray'].includes(t)) {
+  if ([...BRUSH_TOOLS, ...SHAPE_TOOLS, 'spray'].includes(t)) {
     o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
       chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
   }
@@ -294,7 +295,7 @@ function buildTimelineBtn() { $('bPlay').innerHTML = I(playing ? 'pause' : 'play
 let previewPlaying = true, previewIdx = 0, previewT = 0;
 function drawPreview(arr) {
   const pv = $('preview'); if (!S.preview) { pv.style.display = 'none'; return; }
-  pv.style.display = 'block';
+  pv.style.display = 'block'; pv.style.top = navVisible() && !navBig ? (navBox()[1] + 18) + 'px' : '8px';
   const s = Math.max(1, Math.floor(120 / Math.max(doc.w, doc.h))), cw = doc.w * s, ch = doc.h * s;
   const scaleDown = Math.min(1, 150 / Math.max(doc.w, doc.h));
   pv.style.width = Math.round((s > 1 ? cw : doc.w * scaleDown)) + 'px'; pv.style.height = Math.round((s > 1 ? ch : doc.h * scaleDown)) + 'px';

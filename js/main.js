@@ -5,6 +5,7 @@ async function init() {
   buildStatic();
   try { if (S.lastProject) { const d = await DB.get(S.lastProject); if (d) { doc = hydrate(d); await loadHistory(project.id); } } } catch (e) { console.warn(e); }
   if (!doc) { doc = newDoc(32, 32, 'My first sprite'); newHistory(); }
+  if (!TOOLS.some(t => t[0] === S.tool)) S.tool = S.tool === 'curve' ? 'line' : 'pencil';
   setTool(S.tool);
   setupDoc(true); applyCursorMode(); previewTick();
   requestAnimationFrame(() => { fit(); });
@@ -12,7 +13,7 @@ async function init() {
   if (S.seenVersion !== VERSION) { if (S.seenVersion) setTimeout(() => toast('Updated to v' + VERSION + ' ✓'), 900); S.seenVersion = VERSION; saveS(); }
   setTimeout(() => checkForUpdate(false), 2500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(false); });
-  window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB, get H() { return H; }, get project() { return project; }, switchAsset, addAsset, mkAsset, recolorEverywhere, genRamp, shadeStep, setMood, MOOD_PRESETS, displayFn, openRing, transformPixels, polyMask, applyGradient, rampFrom, curvePts, ppFilter, blendColor, adjustPixel, commitCurve, tilesArr, tsOf, newRoomDialog, exportRoom, cycleCollision, computeLint, lintFix, makeBrush, pickLayerAt, trySnap, jumpTo, activeLine, exportProject };
+  window.__picksel = { get doc() { return doc; }, S, view, composite, setTool, undo, redo, Formats, get cur() { return cur; }, strokeBegin, strokeMove, strokeEnd, saveNow, DB, get H() { return H; }, get project() { return project; }, switchAsset, addAsset, mkAsset, recolorEverywhere, genRamp, shadeStep, setMood, MOOD_PRESETS, displayFn, openRing, toggleZoomMemory, navVisible, get navMem() { return navMem; }, transformPixels, polyMask, applyGradient, rampFrom, curvePts, ppFilter, blendColor, adjustPixel, commitLive, cancelLive, liveDrag, liveHandles, get live() { return live; }, tilesArr, tsOf, newRoomDialog, exportRoom, cycleCollision, computeLint, lintFix, makeBrush, pickLayerAt, trySnap, jumpTo, activeLine, exportProject };
 }
 /* Updates: version.json on the server says what's live. If it's newer than this build, offer a one-tap update. */
 const verNum = v => String(v).split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);

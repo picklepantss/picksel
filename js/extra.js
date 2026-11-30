@@ -3,7 +3,7 @@
    free transform (RotSprite), gradient, spray, lock transparency, blend modes, color adjust. */
 
 /* ---------- grouped toolbar: related tools share one button; tap the active one to switch ---------- */
-const TOOL_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line', 'curve'], ['rect', 'ellipse'], ['picker'], ['select'], ['move'], ['tiles']];
+const TOOL_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line'], ['rect', 'ellipse'], ['picker'], ['select'], ['move'], ['tiles']];
 const toolName = t => (TOOLS.find(x => x[0] === t) || [t, t])[1];
 function buildToolbar() {
   const tb = $('tools'); tb.innerHTML = ''; S.groupSel = S.groupSel || {};
@@ -40,15 +40,18 @@ function applyPressure(s, e) {
   s.dyn = clamp(Math.round(S.size * Math.min(1, e.pressure * 1.25)), 1, S.size);
 }
 
-/* ---------- curve pen ---------- */
-let curve = null, lastCurveEnd = null;
+/* ---------- live shapes: lines, rectangles and ellipses stay editable after you lift ----------
+   Drag an end to move it, drag the middle of a line to bend it into a curve, drag corners or the center of a
+   rectangle/ellipse. Tap anywhere else to accept (and start the next shape). Undo or Cancel removes it. */
+let live = null, lastLineEnd = null;
 const cen = (x, y) => [Math.floor(x) + .5, Math.floor(y) + .5];
+const cenP = p => [p[0] + .5, p[1] + .5];
+const bez = (a, b, c, d, t) => { const u = 1 - t; return [u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0], u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1]]; };
 function curvePts(P) {
   const [a, b, c2, d] = P, len = Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(c2[0] - b[0], c2[1] - b[1]) + Math.hypot(d[0] - c2[0], d[1] - c2[1]);
   const n = Math.max(8, Math.ceil(len * 3)), out = []; let last = null;
   for (let i = 0; i <= n; i++) {
-    const t = i / n, u = 1 - t, k0 = u * u * u, k1 = 3 * u * u * t, k2 = 3 * u * t * t, k3 = t * t * t;
-    const px = Math.floor(k0 * a[0] + k1 * b[0] + k2 * c2[0] + k3 * d[0]), py = Math.floor(k0 * a[1] + k1 * b[1] + k2 * c2[1] + k3 * d[1]);
+    const [fx, fy] = bez(a, b, c2, d, i / n), px = Math.floor(fx), py = Math.floor(fy);
     if (last && last[0] === px && last[1] === py) continue;
     if (last) for (const q of linePts(last[0], last[1], px, py).slice(1)) out.push(q); else out.push([px, py]);
     last = [px, py];
@@ -60,37 +63,72 @@ function ppFilter(pts) {
   for (const p of pts) { r.push(p); while (r.length >= 3) { const a = r.at(-3), b = r.at(-2), c = r.at(-1); if ((a[0] === b[0] || a[1] === b[1]) && (c[0] === b[0] || c[1] === b[1]) && a[0] !== c[0] && a[1] !== c[1]) r.splice(r.length - 2, 1); else break; } }
   return r;
 }
-function drawCurve() {
-  const k = curve; k.c.set(k.before); const col = S.fg, fn = () => col;
-  let pts = curvePts(k.pts); if (S.size === 1) pts = ppFilter(pts);
-  for (const [x, y] of pts) stamp(k.c, x, y, fn, S.size);
+function makeLive(s) {
+  const [x0, y0, x1, y1] = s.shape;
+  live = { kind: s.tool, l: s.l, f: s.f, c: s.c, before: s.before, wasNull: s.wasNull, col: S.fg, filled: S.filled && !s.noFill, a: [x0, y0], b: [x1, y1], bend: null };
+  buildOpts(); req();
+}
+function liveDraw() {
+  const k = live; k.c.set(k.before); const col = k.col, fn = () => col;
+  if (k.kind === 'line' && k.bend) { let pts = curvePts([cenP(k.a), k.bend[0], k.bend[1], cenP(k.b)]); if (S.size === 1) pts = ppFilter(pts); for (const [x, y] of pts) stamp(k.c, x, y, fn, S.size); }
+  else rasterShape(k.c, k.kind, k.a[0], k.a[1], k.b[0], k.b[1], fn, k.filled);
   dirty(true);
 }
-function curveHandleAt(x, y) { const r = 30 / view.zoom; let best = -1, bd = r; curve.pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = i; } }); return best; }
-function curveBegin(x, y) {
-  if (curve) { const hit = curveHandleAt(x, y); if (hit >= 0) { stroke = { tool: 'curveh', idx: hit, t0: now() }; return; } commitCurve(); }
-  if (!canEdit()) { stroke = { tool: 'none' }; return; }
-  const l = L(), wasNull = !l.cels[cur.frame], c = cel();
-  const p = S.curveChain && lastCurveEnd && lastCurveEnd.l === l ? lastCurveEnd.p.slice() : cen(x, y);
-  curve = { pts: [p, p.slice(), p.slice(), p.slice()], l, f: cur.frame, c, before: c.slice(), wasNull };
-  stroke = { tool: 'curvenew', t0: now() }; curveMove(x, y);
-}
-function curveMove(x, y) {
-  const p = cen(x, y);
-  if (stroke.tool === 'curvenew') { const a = curve.pts[0]; curve.pts = [a, [a[0] + (p[0] - a[0]) / 3, a[1] + (p[1] - a[1]) / 3], [a[0] + 2 * (p[0] - a[0]) / 3, a[1] + 2 * (p[1] - a[1]) / 3], p]; }
-  else {
-    const i = stroke.idx, old = curve.pts[i]; curve.pts[i] = p;
-    if (i === 0 || i === 3) { const ci = i === 0 ? 1 : 2; curve.pts[ci] = [curve.pts[ci][0] + p[0] - old[0], curve.pts[ci][1] + p[1] - old[1]]; }
+function liveHandles() {
+  const k = live, A = cenP(k.a), Bp = cenP(k.b);
+  if (k.kind === 'line') {
+    const mid = k.bend ? bez(A, k.bend[0], k.bend[1], Bp, .5) : [(A[0] + Bp[0]) / 2, (A[1] + Bp[1]) / 2];
+    const hs = [{ id: 'a', p: A }, { id: 'b', p: Bp }, { id: 'mid', p: mid, kind: 'mid' }];
+    if (k.bend) hs.push({ id: 'c1', p: k.bend[0], kind: 'ctl' }, { id: 'c2', p: k.bend[1], kind: 'ctl' });
+    return hs;
   }
-  drawCurve();
+  const x0 = Math.min(k.a[0], k.b[0]), x1 = Math.max(k.a[0], k.b[0]) + 1, y0 = Math.min(k.a[1], k.b[1]), y1 = Math.max(k.a[1], k.b[1]) + 1;
+  return [{ id: 'tl', p: [x0, y0] }, { id: 'tr', p: [x1, y0] }, { id: 'bl', p: [x0, y1] }, { id: 'br', p: [x1, y1] }, { id: 'move', p: [(x0 + x1) / 2, (y0 + y1) / 2], kind: 'mid' }];
 }
-function curveEnd() { buildOpts(); req(); }
-function commitCurve() {
-  if (!curve) return; const k = curve; curve = null;
-  lastCurveEnd = { p: k.pts[3].slice(), l: k.l };
-  celUndo(k.l, k.f, k.wasNull ? null : k.before, 'Curve'); addRecent(S.fg); dirty(); buildOpts();
+function liveHit(x, y) {
+  const r = 30 / view.zoom; let best = null, bd = r;
+  for (const hh of liveHandles()) { const d = Math.hypot(hh.p[0] - x, hh.p[1] - y) * (hh.kind ? 1.1 : 1); if (d < bd) { bd = d; best = hh; } }
+  return best;
 }
-function cancelCurve() { if (!curve) return; curve.c.set(curve.before); if (curve.wasNull) curve.l.cels[curve.f] = null; curve = null; dirty(); buildOpts(); }
+// Called at the start of any stroke while a live shape exists. true = a handle drag began; otherwise the shape is accepted.
+function liveBegin(x, y) {
+  if (!live) return false;
+  const hit = liveHit(x, y);
+  if (hit) { stroke = { tool: 'liveh', hit, start: { x, y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: now(), moved: false }; return true; }
+  commitLive(); return 'committed';
+}
+function liveDrag(hit, x, y, st) {
+  const k = live;
+  if (k.kind === 'line') {
+    if (hit.id === 'a' || hit.id === 'b') {
+      const p = [Math.floor(x), Math.floor(y)]; k[hit.id] = p;
+      if (k.bend) { const ci = hit.id === 'a' ? 0 : 1, o = st[hit.id]; k.bend[ci] = [st.bend[ci][0] + p[0] - o[0], st.bend[ci][1] + p[1] - o[1]]; }
+    } else if (hit.id === 'mid') {
+      const A = cenP(k.a), Bp = cenP(k.b), Q = [2 * x - (A[0] + Bp[0]) / 2, 2 * y - (A[1] + Bp[1]) / 2];
+      k.bend = [[A[0] + 2 / 3 * (Q[0] - A[0]), A[1] + 2 / 3 * (Q[1] - A[1])], [Bp[0] + 2 / 3 * (Q[0] - Bp[0]), Bp[1] + 2 / 3 * (Q[1] - Bp[1])]];
+    } else k.bend[hit.id === 'c1' ? 0 : 1] = [x, y];
+  } else if (hit.id === 'move') {
+    const rx = Math.round(x - st.x), ry = Math.round(y - st.y); k.a = [st.a[0] + rx, st.a[1] + ry]; k.b = [st.b[0] + rx, st.b[1] + ry];
+  } else {
+    let x0 = Math.min(st.a[0], st.b[0]), x1 = Math.max(st.a[0], st.b[0]), y0 = Math.min(st.a[1], st.b[1]), y1 = Math.max(st.a[1], st.b[1]);
+    if (hit.id.includes('l')) x0 = Math.round(x); else x1 = Math.round(x) - 1;
+    if (hit.id.includes('t')) y0 = Math.round(y); else y1 = Math.round(y) - 1;
+    k.a = [Math.min(x0, x1), Math.min(y0, y1)]; k.b = [Math.max(x0, x1), Math.max(y0, y1)];
+  }
+  liveDraw();
+}
+function commitLive() {
+  if (!live) return; const k = live; live = null;
+  lastLineEnd = k.kind === 'line' ? { p: k.b.slice(), l: k.l } : null;
+  celUndo(k.l, k.f, k.wasNull ? null : k.before, k.kind === 'line' ? (k.bend ? 'Curve' : 'Line') : TOOL_LABEL[k.kind]);
+  addRecent(k.col); dirty(); buildOpts();
+}
+function cancelLive() { if (!live) return; live.c.set(live.before); if (live.wasNull) live.l.cels[live.f] = null; live = null; dirty(); buildOpts(); }
+function liveOpts(o) {
+  o.append(chip('✓ Apply', true, commitLive), chip('Cancel', false, cancelLive));
+  if (live.kind !== 'line') o.append(chip('Filled', live.filled, () => { live.filled = !live.filled; liveDraw(); buildOpts(); }));
+  o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, live.kind === 'line' ? 'Drag ends · drag middle to bend · tap away to accept' : 'Drag corners or center · tap away to accept'), h('div', { class: 'sep' }));
+}
 
 /* ---------- lasso & polygon selection ---------- */
 let polySel = null;
@@ -247,10 +285,11 @@ async function adjustDialog() {
 /* ---------- overlays for these tools ---------- */
 function drawExtras(ctx) {
   const z = view.zoom, ox = view.ox, oy = view.oy, P = p => [ox + p[0] * z, oy + p[1] * z];
-  if (curve) {
-    const q = curve.pts.map(P);
-    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; ctx.beginPath(); ctx.moveTo(...q[0]); ctx.lineTo(...q[1]); ctx.moveTo(...q[3]); ctx.lineTo(...q[2]); ctx.stroke(); ctx.restore();
-    q.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0], p[1], i === 0 || i === 3 ? 8 : 7, 0, 7); ctx.fillStyle = i === 0 || i === 3 ? '#fff' : '#9bd35a'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; });
+  if (live) {
+    const hs = liveHandles(), q = p => P(p);
+    if (live.bend) { const A = q(cenP(live.a)), Bq = q(cenP(live.b)), c1 = q(live.bend[0]), c2 = q(live.bend[1]); ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; ctx.beginPath(); ctx.moveTo(...A); ctx.lineTo(...c1); ctx.moveTo(...Bq); ctx.lineTo(...c2); ctx.stroke(); ctx.restore(); }
+    else if (live.kind !== 'line') { const t = hs; ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; const a = q(t[0].p), d = q(t[3].p); ctx.strokeRect(a[0], a[1], d[0] - a[0], d[1] - a[1]); ctx.restore(); }
+    for (const hh of hs) { const p = q(hh.p); ctx.beginPath(); ctx.arc(p[0], p[1], hh.kind === 'ctl' ? 6 : hh.kind === 'mid' ? 8 : 9, 0, 7); ctx.fillStyle = hh.kind ? '#9bd35a' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; }
   }
   if (polySel && polySel.length) {
     const q = polySel.map(P); ctx.save(); ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(...q[0]); for (const p of q.slice(1)) ctx.lineTo(...p); ctx.stroke(); ctx.restore();

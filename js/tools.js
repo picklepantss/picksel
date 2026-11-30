@@ -94,6 +94,8 @@ function toolFn(t) {
 function strokeBegin(x, y, e) {
   if (playing) stopPlay();
   const t = S.tool, px = Math.floor(x), py = Math.floor(y);
+  let committedLive = false;
+  if (live && t !== 'picker') { const r = liveBegin(x, y); if (r === true) return; committedLive = !!r; }
   if (pickLayerNext) { pickLayerNext = false; stroke = { tool: 'none' }; if (!pickLayerAt(px, py)) toast('No layer has pixels there'); return; }
   if (t === 'picker') { stroke = { tool: t, t0: now() }; pickDoc(px, py); return; }
   if (t === 'select') {
@@ -104,7 +106,6 @@ function strokeBegin(x, y, e) {
     if (S.selMode === 'wand') { wandSelect(px, py, S.selAdd); stroke.done = true; }
     return;
   }
-  if (t === 'curve') return curveBegin(x, y);
   if (t === 'move') {
     if (!canEdit()) { stroke = { tool: 'none' }; return; }
     if (sel || float) { liftSelection(); stroke = { tool: t, mode: 'float', sx: x, sy: y, fx: float.x, fy: float.y, t0: now() }; }
@@ -117,9 +118,10 @@ function strokeBegin(x, y, e) {
   else if (!canEdit()) { stroke = { tool: 'none' }; return; }
   commitFloat();
   const l = pt ? null : L(), wasNull = pt ? false : !l.cels[cur.frame], c = pt ? pt.c : cel();
-  stroke = { tool: t, l, via: pt ? pt.via : null, lazy: { x, y }, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], path: [[x, y]], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
+  stroke = { tool: t, committedLive, l, via: pt ? pt.via : null, lazy: { x, y }, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], path: [[x, y]], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
   pattern = t === 'dither' || (t === 'fill' && S.ditherFill) ? PATTERNS[S.dither] : null;
   applyPressure(stroke, e);
+  if (t === 'line' && S.chain && lastLineEnd && lastLineEnd.l === l && !pt) { stroke.sx = lastLineEnd.p[0]; stroke.sy = lastLineEnd.p[1]; }
   if (t === 'fill') flood(c, px, py, S.fg);
   else if (t === 'spray') { sprayAt(stroke, x, y); const s0 = stroke; s0.sp = [x, y]; s0.sprayT = setInterval(() => { if (stroke !== s0) return clearInterval(s0.sprayT); sprayAt(s0, s0.sp[0], s0.sp[1]); if (s0.via) propagateTiles(s0); dirty(true); }, 60); }
   else if (t === 'gradient') { stroke.region = regionAt(c, px, py); applyGradient(stroke, x, y); }
@@ -156,26 +158,30 @@ function shapeTo(x, y, shift) {
       else { const m = Math.max(Math.abs(dx), Math.abs(dy)); x1 = x0 + Math.sign(dx) * m; y1 = y0 + Math.sign(dy) * m; }
     } else { const m = Math.max(Math.abs(dx), Math.abs(dy)); x1 = x0 + (Math.sign(dx) || 1) * m; y1 = y0 + (Math.sign(dy) || 1) * m; }
   }
-  const fn = s.fn;
-  if (s.tool === 'line') { for (const [px, py] of linePts(x0, y0, x1, y1)) stamp(s.c, px, py, fn); return; }
+  s.shape = [x0, y0, x1, y1];
+  rasterShape(s.c, s.tool, x0, y0, x1, y1, s.fn, S.filled && !s.noFill);
+}
+// Draw a line / rect / ellipse between two pixel corners into cel c.
+function rasterShape(c, kind, x0, y0, x1, y1, fn, filled) {
+  if (kind === 'line') { for (const [px, py] of linePts(x0, y0, x1, y1)) stamp(c, px, py, fn); return; }
   const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
-  if (s.tool === 'rect') {
-    if (S.filled && !s.noFill) { for (let yy = ay; yy <= by; yy++) for (let xx = ax; xx <= bx; xx++) plot(s.c, xx, yy, fn); }
-    else for (const [p, q] of [...linePts(ax, ay, bx, ay), ...linePts(ax, by, bx, by), ...linePts(ax, ay, ax, by), ...linePts(bx, ay, bx, by)]) stamp(s.c, p, q, fn);
+  if (kind === 'rect') {
+    if (filled) { for (let yy = ay; yy <= by; yy++) for (let xx = ax; xx <= bx; xx++) plot(c, xx, yy, fn); }
+    else for (const [p, q] of [...linePts(ax, ay, bx, ay), ...linePts(ax, by, bx, by), ...linePts(ax, ay, ax, by), ...linePts(bx, ay, bx, by)]) stamp(c, p, q, fn);
     return;
   }
   const pts = ellipsePts(ax, ay, bx, by);
-  if (S.filled && !s.noFill) {
+  if (filled) {
     const rows = new Map(); for (const [p, q] of pts) { const r = rows.get(q); if (!r) rows.set(q, [p, p]); else { r[0] = Math.min(r[0], p); r[1] = Math.max(r[1], p); } }
-    for (const [q, [a, b]] of rows) for (let p = a; p <= b; p++) plot(s.c, p, q, fn);
-  } else for (const [p, q] of pts) stamp(s.c, p, q, fn);
+    for (const [q, [a2, b2]] of rows) for (let p = a2; p <= b2; p++) plot(c, p, q, fn);
+  } else for (const [p, q] of pts) stamp(c, p, q, fn);
 }
 function strokeMove(x, y, e) {
   const s = stroke; if (!s) return;
   const px = Math.floor(x), py = Math.floor(y);
   switch (s.tool) {
     case 'picker': pickDoc(px, py); return;
-    case 'curvenew': case 'curveh': curveMove(x, y); return;
+    case 'liveh': liveDrag(s.hit, x, y, s.start); s.moved = true; return;
     case 'select': if (s.done) return;
       if (s.lasso) { const lp = s.lasso.at(-1); if (Math.hypot(x - lp[0], y - lp[1]) > 0.4) { s.lasso.push([x, y]); s.moved = true; req(); } return; }
       if (px !== s.ex || py !== s.ey) { s.ex = px; s.ey = py; s.moved = s.moved || px !== s.sx || py !== s.sy; req(); } return;
@@ -209,7 +215,7 @@ function strokeEnd() {
   clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
   if (s.sprayT) clearInterval(s.sprayT);
   switch (s.tool) {
-    case 'curvenew': case 'curveh': curveEnd(); return;
+    case 'liveh': buildOpts(); req(); return;
     case 'select':
       if (s.lasso) { if (s.moved && s.lasso.length > 2) applyMaskSel(polyMask(s.lasso), S.selAdd); else if (!S.selAdd) sel = null; buildOpts(); req(); return; }
       if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
@@ -217,6 +223,10 @@ function strokeEnd() {
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
     case 'picker': case 'none': return;
     case 'tiles': tilesEnd(s); return;
+  }
+  if (SHAPE_TOOLS.includes(s.tool) && !s.via && s.shape) {
+    if (!s.moved && s.committedLive) { s.c.set(s.before); if (s.wasNull) s.l.cels[s.f] = null; dirty(); return; }
+    makeLive(s); dirty(); return;
   }
   if (s.via) paintThroughEnd(s);
   else celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]);
@@ -226,8 +236,7 @@ function strokeEnd() {
 function strokeCancel() {
   clearTimeout(snapT); const s = stroke; stroke = null; if (!s) return;
   if (s.sprayT) clearInterval(s.sprayT);
-  if (s.tool === 'curvenew') { cancelCurve(); return; }
-  if (s.tool === 'curveh') return;
+  if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }); liveDraw(); return; }
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
   else if (s.tool === 'tiles') doc.tiles.set(s.before);
   else if (s.via) s.via.tl.cels[0].set(s.via.tsBefore);
@@ -290,7 +299,7 @@ function liftSelection() {
   dirty(true);
 }
 function commitFloat() {
-  if (curve && !(stroke && String(stroke.tool).startsWith('curve'))) commitCurve();
+  if (live && !(stroke && stroke.tool === 'liveh')) commitLive();
   if (!float || stroke) return;
   const f = float; float = null;
   const li = doc.layers.findIndex(l => l.id === f.lid); if (li < 0) { sel = null; return; }

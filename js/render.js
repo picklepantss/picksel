@@ -129,6 +129,7 @@ function render() {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.lineWidth = 1;
   }
   drawLoupe(ctx, shownC);
+  drawNav(shownC);
   if (S.preview && doc.frames.length === 1) drawPreview(compArr);
 }
 function ants(pathFn) {
