@@ -1,6 +1,6 @@
 'use strict';
 // A self-contained, editable example. Palette indices stay local to this factory.
-function createStreetProject() {
+function createStreetProject(actorsOnly = false) {
   const palette = hexList([
     '0b0c1d 10152c 17203d 1e2c50 293963 42547b 8092ab d2e0db',
     '211a2c 332538 473142 5f3f48 80544f a86c50 d6955a f8bd6c',
@@ -46,6 +46,30 @@ function createStreetProject() {
       box(x-d,y+i,2*d+1,1,c);
     }
   }
+
+  hero.frames=[110,90,110,90].map(dur=>({dur}));
+  hero.tags=[{name:'Run',from:0,to:3}];
+  for(let f=0;f<4;f++) {
+    draw(hero,'Runner',f);
+    const y=f%2, stride=[2,0,-2,0][f];
+    for(let side of [-1,1]) {
+      const foot=7+(2+stride)*side, lift=(f===1&&side===1 || f===3&&side===-1)?3:0;
+      for(let i=0;i<4;i++) line(5+i,16,foot-7,5-lift,i===0?0:32);
+      box(foot-2,21-lift,6,3,0); box(foot-1,21-lift,4,1,26); box(foot-1,22-lift,5,1,23);
+    }
+    box(3,10+y,10,8,0); box(4,10+y,8,6,34); box(4,12+y,2,4,33);
+    box(8,12+y,3,1,23); line(10,13+y,-1,2,23);
+    box(2-stride,12+y,3,4,0); box(3-stride,14+y,2,2,14);
+    box(12+stride,12+y,2,3,14);
+    disk(8,6+y,5,0); box(6,5+y,7,5,14); box(8,5+y,5,4,21);
+    box(11,6+y,1,2,0); dot(13,8+y,14); box(4,7+y,2,2,14);
+    disk(5,4+y,3,0); disk(10,3+y,2,0); box(5,2+y,4,1,10);
+    box(4,10+y,7,2,26); line(4,10+y,-4,-1,25);
+  }
+  draw(coin,'Gold');
+  disk(5,5,5,0); disk(5,5,4,27); disk(5,4,3,28);
+  box(5,3,1,4,14); box(3,2,1,3,23); box(2,3,3,1,23);
+  if(actorsOnly) return {hero,coin};
 
   draw(city,'Stars');
   for (let y=0; y<176; y++) {
@@ -171,28 +195,6 @@ function createStreetProject() {
   room.tiles.fill(3,127,129); room.tiles.fill(4,149,153);
   for(let i of [164,173,174,154]) room.tiles[i]=1;
 
-  hero.frames=[110,90,110,90].map(dur=>({dur}));
-  hero.tags=[{name:'Run',from:0,to:3}];
-  for(let f=0;f<4;f++) {
-    draw(hero,'Runner',f);
-    const y=f%2, stride=[2,0,-2,0][f];
-    for(let side of [-1,1]) {
-      const foot=7+(2+stride)*side, lift=(f===1&&side===1 || f===3&&side===-1)?3:0;
-      for(let i=0;i<4;i++) line(5+i,16,foot-7,5-lift,i===0?0:32);
-      box(foot-2,21-lift,6,3,0); box(foot-1,21-lift,4,1,26); box(foot-1,22-lift,5,1,23);
-    }
-    box(3,10+y,10,8,0); box(4,10+y,8,6,34); box(4,12+y,2,4,33);
-    box(8,12+y,3,1,23); line(10,13+y,-1,2,23);
-    box(2-stride,12+y,3,4,0); box(3-stride,14+y,2,2,14);
-    box(12+stride,12+y,2,3,14);
-    disk(8,6+y,5,0); box(6,5+y,7,5,14); box(8,5+y,5,4,21);
-    box(11,6+y,1,2,0); dot(13,8+y,14); box(4,7+y,2,2,14);
-    disk(5,4+y,3,0); disk(10,3+y,2,0); box(5,2+y,4,1,10);
-    box(4,10+y,7,2,26); line(4,10+y,-4,-1,25);
-  }
-  draw(coin,'Gold');
-  disk(5,5,5,0); disk(5,5,4,27); disk(5,4,3,28);
-  box(5,3,1,4,14); box(3,2,1,3,23); box(2,3,3,1,23);
   for(const [x,y] of [[24,60],[72,108],[128,76],[184,92],[272,60],[302,124]]) place(coin,x-6,y);
   place(hero,24,120);
   return { id:nid(), name:room.name, palette, rampStarts:[0,8,16,24,29,32].map(i=>rgbKey(palette[i])),

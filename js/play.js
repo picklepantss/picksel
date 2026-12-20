@@ -5,25 +5,31 @@ async function openPlay() {
   if (!ts) return toast('Open a room with a tileset first');
   stopPlay();
   const sprites = partSources(), placed = sprites.filter(a => room.objects?.some(o => o.src === a.id));
+  const foreground = placed.filter(a => room.objects.some(o => !o.back && o.src === a.id));
+  const candidates = foreground.filter(a => !/^(coins?|spikes?)\b/i.test(a.name));
+  const named = a => /^(hero|player)\b/i.test(a.name);
+  const suggested = candidates.find(named) || (candidates.length === 1 ? candidates[0] : sprites.find(a => named(a) && !placed.includes(a)));
   const key = 'picksel.play.' + room.id;
   let prefs;
   try { prefs = JSON.parse(localStorage.getItem(key)); } catch {}
+  // Offer the newly placed player after a first run with the test bot.
+  if (prefs && !prefs.hero && suggested && prefs.suggestion !== suggested.id) prefs.hero = suggested.id;
   const field = (key, label, options, fallback) => ({ key, label, type: 'select', options,
     value: options.some(([id]) => id === prefs?.[key]) ? prefs[key] : fallback });
   const choices = list => list.map(a => [a.id, a.name]);
   const objects = [['', 'None'], ...choices(placed)];
   const r = await ask('Play room', [
     field('mode', 'Movement', [['jump','Platformer'],['walk','Top-down']], 'jump'),
-    field('hero', 'Player', [['','Test bot'], ...choices(sprites)], sprites.find(a => /^(hero|player)\b/i.test(a.name))?.id || ''),
-    field('coin', 'Collect all', objects, placed.find(a => /^coins?\b/i.test(a.name))?.id || ''),
-    field('trap', 'Hazard', objects, placed.find(a => /^spikes?\b/i.test(a.name))?.id || '')
+    field('hero', 'Player', [['','Test bot'], ...choices(sprites)], suggested?.id || ''),
+    field('coin', 'Collect all', objects, foreground.find(a => /^coins?\b/i.test(a.name))?.id || ''),
+    field('trap', 'Hazard', objects, foreground.find(a => /^spikes?\b/i.test(a.name))?.id || '')
   ], 'Play', 'Place a player with Objects to set the start. Use Tiles → Collision for walls and platforms. Press ▼ to drop through one-way ledges. Collect every pickup to win. Hazards restart the run. Tag player frames Idle, Run or Jump to animate movement.');
   if (!r || room !== doc) return;
   const roles = [r.hero, r.coin, r.trap].filter(Boolean);
   if (new Set(roles).size !== roles.length) return toast('Choose a different sprite for each role');
   const hero = sprites.find(a => a.id === r.hero);
   if (hero && (hero.w > room.w || hero.h > room.h)) return toast('Player is bigger than the room');
-  try { localStorage.setItem(key, JSON.stringify(r)); } catch {}
+  try { localStorage.setItem(key, JSON.stringify({...r,suggestion:suggested?.id})); } catch {}
   closeSheet();
   try {
     const game = gameSnapshot(room, ts, r);
@@ -97,7 +103,9 @@ async function runPickselGame(game, download) {
       return idle ? idle(time) : frames[0];
     };
   }
-  const W = actors.hero?.w || Math.min(w,Math.ceil(tw*.7)), H = actors.hero?.h || Math.min(h,th);
+  // A thin collision strip should not shrink the bot, jump or viewport.
+  const unitY = Math.max(th, Math.min(tw, Math.ceil(h/11)));
+  const W = actors.hero?.w || Math.min(w,Math.ceil(tw*.7)), H = actors.hero?.h || Math.min(h,unitY);
   const inset = Math.floor(W*.14), top = Math.floor(H*.08);
   let dropRow = -1;
   // Half-open AABBs. Only downward sweeps from above can hit one-way platforms.
@@ -221,7 +229,7 @@ async function runPickselGame(game, download) {
       vy = Math.min(22,vy+36*dt);
     } else vy = (+down(3) - +down(2))*6;
     const scale = dt / (!platform && dx && vy ? Math.SQRT2 : 1);
-    const mx = dx*6*tw*scale, my = vy*th*scale;
+    const mx = dx*6*tw*scale, my = vy*unitY*scale;
     const n = Math.max(1,Math.ceil(Math.max(Math.abs(mx),Math.abs(my))));
     for (let i=0;i<n;i++) {
       if (!blocked(x+mx/n,y)) x += mx/n;
@@ -239,7 +247,7 @@ async function runPickselGame(game, download) {
     acc += Math.min(.08,(time-(last ?? time))/1000); last = time;
     while (acc >= dt) { step(); acc -= dt; }
     const area = canvas.parentElement, portrait = area.clientHeight > area.clientWidth;
-    const vw = Math.min(w,Math.max((portrait ? 13 : 20)*tw,2*W)), vh = Math.min(h,Math.max(12*th,2*H));
+    const vw = Math.min(w,Math.max((portrait ? 13 : 20)*tw,2*W)), vh = Math.min(h,Math.max(12*unitY,2*H));
     if (canvas.width !== vw || canvas.height !== vh) { canvas.width = vw; canvas.height = vh; }
     const zoom = Math.min(area.clientWidth/vw,area.clientHeight/vh);
     canvas.style.width = vw*zoom+'px'; canvas.style.height = vh*zoom+'px';

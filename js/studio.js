@@ -31,6 +31,8 @@ function studioSheet(b) {
     commitFloat();
     openPlay();
   };
+  if (!room) b.append(row(btn('Build a street',newStreet,'pri'),btn('Scene tools',()=>openScene())));
+  if (doc.kind==='sprite' && room) b.append(row(btn('Scene tools',()=>openScene())));
   if (room) {
     b.append(title(room.name), row(btn('Play game', run, 'pri', 'play'), btn('Edit room', () => studioJump(room,'objects'))));
     const strip = h('div', {class:'studioStrip'});
@@ -61,6 +63,7 @@ function studioSheet(b) {
     } finally { starter.disabled = false; }
   }}, h('img',{src:'street.png',alt:''}), h('span',{},h('strong',{},'Lantern Lane'), 'New editable game  +'));
   if (!room) b.append(starter, hint('Creates a separate project. Your work stays in Files.'));
+  if (doc.kind==='sprite' && !room) b.append(row(btn('Make playable room', makeStage)));
   b.append(title('Create'), row(btn('Light', () => {closeSheet(); openLight();}), btn('Animate', () => {closeSheet(); openAnimation();}), btn('Assets', openProjectSheet)),
     row(btn('+ Sprite', () => newAssetDialog('sprite')), btn('+ Tileset', () => newAssetDialog('tileset')), btn('+ Room', newRoomDialog)));
   if (!room) b.append(hint('Build your own game with a sprite, a tileset and a room. Place your sprite with Objects to set the starting point.'));
