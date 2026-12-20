@@ -1,0 +1,21 @@
+#scene{position:fixed;inset:0;z-index:39;background:#101218;padding:var(--st) var(--sr) var(--sb) var(--sl);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:5px}
+.sceneView{display:grid;place-items:center;overflow:hidden;min-width:0;min-height:0}
+.sceneView canvas{touch-action:none;image-rendering:pixelated;background:#252937}
+.sceneBar{display:flex;gap:4px;padding:3px 5px;align-items:center;overflow-x:auto;scrollbar-width:none}
+.sceneBar button{background:#282d37;border-radius:10px;padding:0 7px;min-height:44px;font-size:13px;font-weight:600;flex:1;white-space:nowrap}
+.sceneBar strong{flex:2;text-align:center}
+.sceneBar button.chosen{background:var(--acc);color:#14200a}
+.sceneBar button:disabled{opacity:.4}
+.sceneHint{text-align:center;font-size:13px;color:#bdc6da}
+@media(orientation:landscape) and (max-height:500px) {
+ #scene{grid-template-columns:106px minmax(0,1fr) 86px;grid-template-rows:auto 1fr auto;gap:2px}
+ .sceneBar{flex-direction:column;align-items:stretch;overflow-y:auto;min-height:0}
+ .sceneBar:first-child{grid-area:1/1/3/2}
+ .sceneBar strong{display:none}
+ .sceneView{grid-area:1/2/3/3}
+ .sceneHint{grid-area:3/1/4/4;padding:2px}
+ .sceneBar:nth-child(4){grid-area:2/1/3/2}
+ .sceneBar:last-child{grid-area:1/3/3/4}
+ .sceneBar:first-child{grid-row:1}
+ .sceneBar button{min-height:38px}
+}

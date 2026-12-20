@@ -57,15 +57,18 @@ function sameColor(a, b) { return a === b || (!(a >>> 24) && !(b >>> 24)); }
 function flood(c, x, y, col) {
   const W = doc.w, H = doc.h; if (x < 0 || y < 0 || x >= W || y >= H) return;
   const i0 = y * W + x, target = c[i0];
+  const limit=doc.kind==='tileset' && S.tileFill!==false;
+  const inside=i=>!limit || (Math.floor(i%W/doc.tile.w)===Math.floor(x/doc.tile.w) &&
+    Math.floor(Math.floor(i/W)/doc.tile.h)===Math.floor(y/doc.tile.h));
   if (sel && !sel.mask[i0]) return;
   const lockA = stroke && stroke.l && stroke.l.alphaLock;
   const fill = i => { if (lockA && !(c[i] >>> 24)) return; if (!pattern || pattern(i % W, (i / W) | 0)) c[i] = lockA ? (((col & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0) : col; };
-  if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (sameColor(c[i], target) && (!sel || sel.mask[i])) fill(i); return; }
+  if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (inside(i) && sameColor(c[i], target) && (!sel || sel.mask[i])) fill(i); return; }
   if (sameColor(target, col) && !pattern) return;
   const seen = new Uint8Array(W * H), st = [i0];
   while (st.length) {
     const i = st.pop(); if (seen[i]) continue; seen[i] = 1;
-    if (!sameColor(c[i], target) || (sel && !sel.mask[i])) continue;
+    if (!inside(i) || !sameColor(c[i], target) || (sel && !sel.mask[i])) continue;
     fill(i);
     const px = i % W, py = (i / W) | 0;
     if (px > 0) st.push(i - 1); else if (S.wrap) st.push(i + W - 1);

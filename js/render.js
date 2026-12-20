@@ -179,9 +179,9 @@ function fit() {
   cursorPos = { x: doc.w / 2, y: doc.h / 2 }; showZoom(); req();
 }
 // A phone rotation can leave the previous canvas entirely outside the stage.
-let stageWidth = stage.clientWidth;
+let stageWidth = window.innerWidth;
 new ResizeObserver(() => {
-  const width = stage.clientWidth;
+  const width = window.innerWidth;
   if (doc && width && width !== stageWidth) {
     for (const saved of assetViews.values()) saved.view = null;
     fit();
