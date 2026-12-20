@@ -8,7 +8,16 @@ const DB = {
     return new Promise((res, rej) => {
       const r = indexedDB.open('picksel', 2);
       r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'meta']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); if (!db.objectStoreNames.contains('history')) db.createObjectStore('history'); };
-      r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error);
+      r.onsuccess = () => {
+        const db = r.result;
+        // Safari can close idle connections when a tab is suspended.
+        db.onclose = db.onversionchange = () => {
+          if (this.db === db) this.db = null;
+          db.close();
+        };
+        this.db = db; res(db);
+      };
+      r.onerror = () => rej(r.error);
     });
   },
   async run(stores, mode, fn) {
@@ -26,7 +35,7 @@ const DB = {
   getHist(id) { return this.run(['history'], 'readonly', t => t.objectStore('history').get(id)); },
   allMeta() { return this.run(['meta'], 'readonly', t => t.objectStore('meta').getAll()); },
 };
-let saveT = 0, saving = false;
+let saveT = 0, activeSave = null;
 function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(() => saveNow(), 1500); }
 function serializeAsset(a) {
   const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
@@ -36,20 +45,62 @@ function serializeAsset(a) {
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels: l.cels.map(c => c && c.slice()) })) };
 }
 function serialize() {
-  return { id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset) };
+  // A lifted selection leaves a hole in the source cel until accepted.
+  // Keep the pending move recoverable even if iOS discards this tab.
+  const pending = float && { ...float, data: float.data.slice(), mask: float.mask.slice(), before: float.before && float.before.slice() };
+  return { pending, id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset) };
 }
 function thumbURL(a = doc) {
   const s = Math.max(1, Math.floor(96 / Math.max(a.w, a.h))), c = document.createElement('canvas');
   const sc = Math.min(1, 160 / Math.max(a.w, a.h));
   c.width = Math.max(1, Math.round(a.w * s * sc)); c.height = Math.max(1, Math.round(a.h * s * sc));
-  const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(arrToCanvas(composite(0, { float: false }, a), a.w, a.h), 0, 0, c.width, c.height);
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(arrToCanvas(composite(0, {}, a), a.w, a.h), 0, 0, c.width, c.height);
   return c.toDataURL('image/png');
 }
+function warnUnsaved() {
+  if (!$('saveRetry')) {
+    const retry = h('button', { id: 'saveRetry', role: 'alert',
+      style: 'position:absolute;top:8px;left:8px;padding:10px;border-radius:10px;background:#942642;color:white',
+      onclick: () => saveNow(true) }, 'Unsaved · Retry');
+    $('stage').append(retry);
+  }
+  toast('Save failed · Export a .picksel backup');
+}
+async function writeProject(source, announce) {
+  try {
+    await DB.put(serialize(), thumbURL());
+    if (project !== source) return false;
+    await saveHistory();
+    if (project !== source) return false;
+    S.lastProject = source.id; flushSettings();
+    $('saveRetry')?.remove();
+    if (announce) toast('Saved');
+    return true;
+  } catch (e) {
+    console.error(e);
+    if (project === source) warnUnsaved();
+    return false;
+  }
+}
 async function saveNow(announce) {
-  clearTimeout(saveT); if (!doc || !project || saving) return; saving = true;
-  try { await DB.put(serialize(), thumbURL()); await saveHistory(); S.lastProject = project.id; saveS(); if (announce) toast('Saved'); }
-  catch (e) { console.error(e); if (announce) toast('Save failed'); }
-  finally { saving = false; }
+  if (!doc || !project) return false;
+  const source = project;
+  // A switch or pagehide during autosave needs its own fresh snapshot.
+  while (activeSave) await activeSave;
+  if (source !== project) return false;
+  clearTimeout(saveT); saveT = 0;
+  activeSave = writeProject(source, announce);
+  try { return await activeSave; }
+  finally { activeSave = null; }
+}
+async function saveBeforeSwitch() {
+  const source = project;
+  do {
+    if (stroke) { toast('Finish drawing first'); return false; }
+    commitFloat();
+    if (!await saveNow() || source !== project) return false;
+  } while (saveT);
+  return true;
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 window.addEventListener('pagehide', () => saveNow());
@@ -65,21 +116,33 @@ function hydrate(d) {
   if (!d.assets) { const pal = d.palette; const a = { ...d }; delete a.palette; a.id = nid(); d = { id: d.id || nid(), name: d.name, created: d.created, palette: pal, assets: [a], active: a.id }; }
   const pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL();
   project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: pal, rampStarts: d.rampStarts || defaultRampsFor(pal), moods: d.moods || [], activeMood: d.activeMood || null, assets: d.assets.map(hydrateAsset), active: d.active };
+  if (d.pending) project.pending = d.pending;
   moodVer++;
   return project.assets.find(a => a.id === project.active) || project.assets[0];
 }
 const assetViews = new Map();
 function setupDoc(keepHistory) {
   cur = { layer: clamp(doc.layers.length - 1, 0, 99), frame: 0 }; sel = null; float = null; stroke = null;
+  live = null; lastLineEnd = null; stampSource = objSel = null;
+  if (project.pending) {
+    const f = project.pending, layer = doc.layers.findIndex(l => l.id === f.lid);
+    if (layer >= 0 && doc.frames[f.frame]) { float = f; cur = { layer, frame: f.frame }; }
+    delete project.pending;
+  }
   if (!keepHistory) newHistory();
   assetViews.clear(); project.active = doc.id;
   onionCache.clear(); compDirty = true; docVer++;
   if (doc.frames.length > 1 && !S.showTimeline) S.showTimeline = true;
-  S.lastProject = project.id; saveS(); fit(); refreshAll(); saveNow();
+  fit(); refreshAll(); saveNow();
 }
 async function openProject(id) {
-  await saveNow(); stopPlay();
-  const d = await DB.get(id); if (!d) return toast('Could not open');
+  if (!await saveBeforeSwitch()) return;
+  const source = project;
+  let d;
+  try { d = await DB.get(id); }
+  catch (e) { console.error(e); return toast('Could not read project'); }
+  if (source !== project || !d || saveT || stroke) return toast('Could not open · Try again');
+  stopPlay();
   doc = hydrate(d); await loadHistory(project.id); setupDoc(true); closeSheet();
 }
 // Switch the active asset inside the project. fromHistory = called while walking history (no save/refresh).
@@ -89,10 +152,11 @@ function switchAsset(id, fromHistory) {
   if (!fromHistory) commitFloat();
   if (playing) stopPlay();
   if (doc) assetViews.set(doc.id, { view: { ...view }, cur: { ...cur } });
+  stampSource = objSel = null;
   doc = a; project.active = id; sel = null; float = null;
   onionCache.clear(); compDirty = true; docVer++;
   const v = assetViews.get(id);
-  if (v) { Object.assign(view, v.view); cur = { layer: clamp(v.cur.layer, 0, doc.layers.length - 1), frame: clamp(v.cur.frame, 0, doc.frames.length - 1) }; }
+  if (v) { if (v.view) Object.assign(view, v.view); else fit(); cur = { layer: clamp(v.cur.layer, 0, doc.layers.length - 1), frame: clamp(v.cur.frame, 0, doc.frames.length - 1) }; }
   else { cur = { layer: doc.layers.length - 1, frame: 0 }; fit(); }
   if (!fromHistory) { refreshAll(); scheduleSave(); toast(doc.name); }
   return true;
@@ -126,7 +190,7 @@ async function importFile(file, intoProject) {
     const sprite = { id: nid(), name, kind: 'sprite', w: a.w, h: a.h, tags: a.tags, tile: a.grid || { w: 16, h: 16 }, ref: null, frames: a.frames,
       layers: a.layers.map(l => ({ id: nid(), name: l.name, visible: l.visible, locked: false, opacity: l.opacity, blend: l.blend, cels: l.cels })) };
     const msg = `${a.layers.length} layer${a.layers.length > 1 ? 's' : ''}, ${a.frames.length} frame${a.frames.length > 1 ? 's' : ''}`;
-    const asNew = async () => { await saveNow(); doc = hydrate({ ...sprite, palette: a.palette.length ? a.palette : DEFAULT_PAL(), created: Date.now() }); setupDoc(); closeSheet(); toast('Opened ' + msg); };
+    const asNew = async () => { if (!await saveBeforeSwitch()) return; doc = hydrate({ ...sprite, palette: a.palette.length ? a.palette : DEFAULT_PAL(), created: Date.now() }); setupDoc(); closeSheet(); toast('Opened ' + msg); };
     const addIn = () => { const n = mergePalette(a.palette); addAsset(hydrateAsset(sprite)); closeSheet(); toast(`Added ${name}${n ? ` · ${n} new colors` : ''}`); };
     if (intoProject) return addIn();
     return menu(`${file.name} · ${msg}`, [{ label: 'Open as new project', fn: asNew }, { label: `Add to "${project.name}"`, fn: addIn }]);
@@ -138,7 +202,7 @@ async function importFile(file, intoProject) {
   const addSprite = () => { const a = mkAsset(img.width, img.height, name); a.layers[0].cels[0] = imageArr(img); addAsset(a); closeSheet(); };
   if (intoProject) return addSprite();
   menu(`${file.name} · ${img.width}×${img.height}`, [
-    { label: 'Open as new project', fn: async () => { await saveNow(); doc = newDoc(img.width, img.height, name); doc.layers[0].cels[0] = imageArr(img); setupDoc(); closeSheet(); } },
+    { label: 'Open as new project', fn: async () => { if (!await saveBeforeSwitch()) return; doc = newDoc(img.width, img.height, name); doc.layers[0].cels[0] = imageArr(img); setupDoc(); closeSheet(); } },
     { label: `Add as new sprite in "${project.name}"`, fn: addSprite },
     { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length); const c = new Uint32Array(doc.w * doc.h); const a = imageArr(img); for (let y = 0; y < Math.min(img.height, doc.h); y++) for (let x = 0; x < Math.min(img.width, doc.w); x++) c[y * doc.w + x] = a[y * img.width + x]; l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
     { label: 'Spritesheet → animated sprite', fn: async () => {
@@ -176,7 +240,7 @@ async function importPicksel(file) {
   for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
   for (const a of assets) { if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
     if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => ({ ...o, id: nid(), src: assets[o.src].id })); else delete a.objects; if (!a.tileProps) delete a.tileProps; }
-  await saveNow();
+  if (!await saveBeforeSwitch()) return;
   doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
   setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
 }

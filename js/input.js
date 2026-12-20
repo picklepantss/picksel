@@ -9,7 +9,7 @@ const touches = () => [...ptrs.values()].filter(p => p.type === 'touch');
 function beginAt(e) {
   const d = screenToDoc(e.clientX, e.clientY);
   lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType };
-  if (e.pointerType === 'touch') loupePt = { x: e.clientX, y: e.clientY };
+  if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); }
   strokeBegin(d.x, d.y, e); startAutoPan();
 }
 function startLP(id) {
@@ -45,10 +45,20 @@ cv.addEventListener('pointerdown', e => {
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, type: e.pointerType, t: now() });
   if (e.pointerType === 'touch') {
     if (strokePtr != null && ptrs.get(strokePtr) && ptrs.get(strokePtr).type !== 'touch') { ptrs.delete(e.pointerId); return; } // palm rejection
-    if (drawHeld) return;
+    if (drawHeld) {
+      // DRAW may be held before the steering finger lands.
+      if (touches().length === 1) gmode = 'cursor';
+      else ptrs.delete(e.pointerId);
+      return;
+    }
     const t = touches();
     if (t.length === 1) {
-      if (S.cursorMode) { gmode = 'cursor'; return; }
+      if (S.cursorMode) { locateCursor(); gmode = 'cursor'; return; }
+      // These actions apply immediately and cannot be rolled back by strokeCancel.
+      if (!penOnly() && (pickLayerNext || (S.tool === 'tiles' && ['pick','collide'].includes(S.tileMode)) ||
+          (S.tool === 'select' && ['wand','poly'].includes(S.selMode)))) {
+        gmode = 'tap'; return;
+      }
       if (penOnly()) { gmode = 'pan'; startLP(e.pointerId); return; }
       gmode = 'draw'; strokePtr = e.pointerId; beginAt(e); startLP(e.pointerId); return;
     }
@@ -62,6 +72,7 @@ cv.addEventListener('pointerdown', e => {
     if (t.length === 2) { clearTimeout(gest.holdT); const g = gest; g.holdT = setTimeout(() => { if (gmode === 'gesture' && gest === g && !g.moved && !g.scrub && touches().length === 2) { g.ringed = true; g.moved = true; const q = touches(); openRing((q[0].x + q[1].x) / 2, (q[0].y + q[1].y) / 2); } }, 480); }
     return;
   }
+  if (drawHeld || touches().length) { ptrs.delete(e.pointerId); return; }
   if (e.pointerType === 'mouse' && (e.button === 1 || spaceDown)) { gmode = 'pan'; return; }
   if (e.pointerType === 'mouse' && e.button === 2) { gmode = 'pick'; pickAt(e.clientX, e.clientY); return; }
   if (stroke) return;
@@ -85,34 +96,40 @@ cv.addEventListener('pointermove', e => {
     }
     case 'pan': view.ox += dx; view.oy += dy; req(); break;
     case 'cursor':
-      cursorPos.x = clamp(cursorPos.x + dx / view.zoom, -0.5, doc.w - 0.01 + 0.5); cursorPos.y = clamp(cursorPos.y + dy / view.zoom, -0.5, doc.h - 0.01 + 0.5);
-      keepCursorVisible();
-      if (drawHeld) strokeMove(cursorPos.x, cursorPos.y, e);
-      req(); break;
+      steerCursor(dx, dy, e); break;
     case 'gesture': if (gest.scrub) scrubMove(); else gestureMove(); break;
     case 'pick': pickAt(e.clientX, e.clientY); if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); } break;
-    case 'gestureEnd': if (gest && gest.scrub) scrubMove(); break;
+    case 'gestureEnd': break; // remaining fingers no longer share the scrub origin
   }
 });
 function pointerUp(e) {
   const p = ptrs.get(e.pointerId); if (!p) return;
   ptrs.delete(e.pointerId); clearTimeout(lpTimer); if (loupePt) { loupePt = null; req(); }
-  if (gmode === 'draw') { if (e.pointerId === strokePtr) { strokeEnd(); strokePtr = null; lastScreen = null; gmode = null; } }
+  const cancelled = e.type !== 'pointerup';
+  if (gmode === 'tap' && !cancelled) {
+    const d = screenToDoc(e.clientX, e.clientY);
+    strokeBegin(d.x, d.y, e); strokeEnd();
+  }
+  if (gmode === 'draw') { if (e.pointerId === strokePtr) { cancelled ? strokeCancel() : strokeEnd(); strokePtr = null; lastScreen = null; gmode = null; } }
   else if (gmode === 'gesture' || gmode === 'gestureEnd') {
+    if (cancelled) gest.cancelled = true;
+    clearTimeout(gest.holdT);
     const rem = touches().length;
     if (rem >= 2 && !gest.scrub) gestureBase();
     else if (rem >= 1) gmode = 'gestureEnd';
     else {
       if (gest.scrub) { if (gest.moved) { scrubEnd(); gmode = null; gest = null; return; } gest.scrub = null; $('hud').classList.remove('show'); }
-      if (!gest.moved && now() - gest.t0 < 380) { if (gest.n === 2) undo(); else if (gest.n >= 3) redo(); }
-      else if (gest.lc) { const r = stageRect(); snapZoom(gest.lc.x + r.left, gest.lc.y + r.top); }
+      if (!gest.cancelled && !gest.moved && now() - gest.t0 < 380) { if (gest.n === 2) undo(); else if (gest.n >= 3) redo(); }
+      else if (gest.lc) { const r = stageRect(); snapZoom(gest.lc.x + r.left, gest.lc.y + r.top); locateCursor(); }
       gmode = null; gest = null;
     }
   } else if (!ptrs.size) gmode = null;
   if (!ptrs.size && gmode !== 'draw') gmode = null;
+  req();
 }
 cv.addEventListener('pointerup', pointerUp);
 cv.addEventListener('pointercancel', pointerUp);
+cv.addEventListener('lostpointercapture', pointerUp);
 cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && !ptrs.has(e.pointerId)) { hover = null; req(); } });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('wheel', e => {
@@ -129,31 +146,81 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 function startAutoPan() { if (autoPanOn || !S.autoPan) return; autoPanOn = true; requestAnimationFrame(autoPanTick); }
 function autoPanTick() {
   if (!stroke || !S.autoPan || S.cursorMode || !lastScreen || lastScreen.type === 'mouse') { autoPanOn = false; return; }
-  const r = stageRect(), m = 48, x = lastScreen.x - r.left, y = lastScreen.y - r.top;
+  // A stationary touch at the rim must still be a dot or an eyedropper.
+  const pointer = ptrs.get(strokePtr);
+  if (!pointer || Math.hypot(pointer.x - pointer.sx, pointer.y - pointer.sy) < 4) { requestAnimationFrame(autoPanTick); return; }
+  const r = stageRect(), m = Math.min(48, r.height / 4, r.width / 4), x = lastScreen.x - r.left, y = lastScreen.y - r.top;
   const dw = doc.w * view.zoom, dh = doc.h * view.zoom;
   let vx = 0, vy = 0;
   if (x < m && view.ox < 0) vx = (m - x) / m * 9; else if (x > r.width - m && view.ox + dw > r.width) vx = -(x - (r.width - m)) / m * 9;
   if (y < m && view.oy < 0) vy = (m - y) / m * 9; else if (y > r.height - m && view.oy + dh > r.height) vy = -(y - (r.height - m)) / m * 9;
+  vx = clamp(vx, -9, 9); vy = clamp(vy, -9, 9);
   if (vx || vy) { view.ox += vx; view.oy += vy; const d = screenToDoc(lastScreen.x, lastScreen.y); strokeMove(d.x, d.y); req(); }
   requestAnimationFrame(autoPanTick);
 }
-function keepCursorVisible() {
-  const r = stageRect(), m = 60, sx = view.ox + cursorPos.x * view.zoom, sy = view.oy + cursorPos.y * view.zoom;
-  if (sx < m) view.ox += m - sx; else if (sx > r.width - m) view.ox -= sx - (r.width - m);
-  if (sy < m) view.oy += m - sy; else if (sy > r.height - m - 90) view.oy -= sy - (r.height - m - 90);
+// After a pan, zoom or asset change never paint with an off-screen cursor.
+function locateCursor() {
+  if (!S.cursorMode || drawHeld) return;
+  const r = stageRect(), p = docToScreen(cursorPos);
+  if (p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom ||
+      cursorPos.x >= doc.w || cursorPos.y >= doc.h) {
+    const d = screenToDoc(r.left + r.width / 2, r.top + r.height / 2);
+    cursorPos = { x: clamp(Math.floor(d.x), 0, doc.w - 1) + .5, y: clamp(Math.floor(d.y), 0, doc.h - 1) + .5 };
+    keepCursorVisible(); req();
+  }
 }
-// precision cursor DRAW button
+function keepCursorVisible() {
+  const r = stageRect(), sx = view.ox + cursorPos.x * view.zoom, sy = view.oy + cursorPos.y * view.zoom;
+  const mx = Math.min(60, r.width / 4), my = Math.min(60, r.height / 4);
+  // Reserve thumb space only near DRAW, especially in landscape.
+  const bottom = sx > r.width - 108 ? Math.min(116, r.height / 2) : my;
+  view.ox += clamp(sx, mx, r.width - mx) - sx;
+  view.oy += clamp(sy, my, r.height - bottom) - sy;
+}
+function steerCursor(dx, dy, e) {
+  // Slow motion gives each pixel at least 8pt of travel. Swipes can cross a room.
+  const fine = Math.max(view.zoom, 8);
+  const gain = 1 / fine + (1 / view.zoom - 1 / fine) * clamp((Math.hypot(dx, dy) - 3) / 10, 0, 1);
+  cursorPos.x = clamp(cursorPos.x + dx * gain, 0, doc.w - .01);
+  cursorPos.y = clamp(cursorPos.y + dy * gain, 0, doc.h - .01);
+  keepCursorVisible();
+  if (drawHeld) strokeMove(cursorPos.x, cursorPos.y, e);
+  req();
+}
+// DRAW also acts as a one-thumb trackpad. With two thumbs, the canvas steers.
 const drawBtn = $('drawBtn');
+let drawTouch = null;
+drawBtn.setAttribute('aria-label', 'Draw at cursor. Drag to paint.');
 drawBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation(); try { drawBtn.setPointerCapture(e.pointerId); } catch {}
-  if (stroke) return;
+  e.preventDefault(); e.stopPropagation();
+  if (stroke || drawHeld || (gmode && gmode !== 'cursor')) return;
+  try { drawBtn.setPointerCapture(e.pointerId); } catch {}
+  locateCursor(); keepCursorVisible();
+  drawTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, moving: false };
   drawHeld = true; drawBtn.classList.add('held'); strokeBegin(cursorPos.x, cursorPos.y, e);
 });
-const dbUp = () => { if (!drawHeld) return; drawHeld = false; drawBtn.classList.remove('held'); strokeEnd(); };
-drawBtn.addEventListener('pointerup', dbUp); drawBtn.addEventListener('pointercancel', dbUp);
+drawBtn.addEventListener('pointermove', e => {
+  if (!drawTouch || e.pointerId !== drawTouch.id) return;
+  const dx = e.clientX - drawTouch.x, dy = e.clientY - drawTouch.y;
+  if (!drawTouch.moving && Math.hypot(dx, dy) < 4) return;
+  drawTouch.moving = true; drawTouch.x = e.clientX; drawTouch.y = e.clientY;
+  if (!touches().length) steerCursor(dx, dy, e);
+});
+function dbUp(e) {
+  if (!drawTouch || e.pointerId !== drawTouch.id) return;
+  drawTouch = null; drawHeld = false; drawBtn.classList.remove('held'); req();
+  e.type === 'pointerup' ? strokeEnd() : strokeCancel();
+}
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) drawBtn.addEventListener(type, dbUp);
+window.addEventListener('blur', () => {
+  spaceDown = false;
+  if (drawTouch) dbUp({ pointerId: drawTouch.id });
+  for (const pointerId of ptrs.keys()) pointerUp({ pointerId });
+});
 
 // keyboard
 window.addEventListener('keydown', e => {
+  if ($('pkGame') || $('dlg').classList.contains('show')) return;
   if (e.target.closest && e.target.closest('input,textarea,select')) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }

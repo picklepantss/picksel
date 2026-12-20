@@ -2,6 +2,7 @@
 /* Picksel — Canvas & settings sheet, file sheet. Files share one global scope; load order is set in index.html. */
 /* ---------------- sheets: canvas & settings ---------------- */
 function moreSheet(b) {
+  b.append(btn('Edit animation range…', openAnimation, 'full', 'film'));
   b.append(h('h4', {}, 'Canvas'), h('div', { class: 'row' }, btn('Resize…', resizeCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas), btn('Fit view', fit)));
   b.append(h('h4', {}, 'Tile mode — for seamless walls & tilesets'));
   const tw = h('input', { type: 'number', value: doc.tile.w, min: 1, inputmode: 'numeric' }), th = h('input', { type: 'number', value: doc.tile.h, min: 1, inputmode: 'numeric' });
@@ -18,7 +19,7 @@ function moreSheet(b) {
     (() => { const ns = h('select', {}, h('option', { value: 'auto' }, 'Navigator: when zoomed in'), h('option', { value: 'on' }, 'Navigator: always'), h('option', { value: 'off' }, 'Navigator: off')); ns.value = S.nav || 'auto'; ns.onchange = () => { S.nav = ns.value; saveS(); req(); }; return h('label', { class: 'f' }, h('span', {}, 'Mini-map · tap/drag to move · hold for bird\'s-eye · double-tap for whole view'), ns); })(),
     toggleRow('Preview window', 'Live mini preview; tap it to play/pause the loop', () => S.preview, v => { S.preview = v; saveS(); previewTick(); req(); }));
   b.append(h('h4', {}, 'Touch & Pencil'),
-    toggleRow('Precision cursor', 'iPhone mode: drag anywhere to aim, hold DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),
+    toggleRow('Precision cursor', 'Drag to aim · tap DRAW for a dot, drag DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),
     toggleRow('Smart snapping', 'Lines lock onto existing ends and clean pixel-art angles (2:1, 45°…)', () => S.snap !== false, v => { S.snap = v; saveS(); }),
     toggleRow('Precision loupe', 'Magnifier above your finger while drawing and picking', () => S.loupe, v => { S.loupe = v; saveS(); }),
     toggleRow('Smart shapes', 'Hold still at the end of a stroke to snap it to a line, rectangle or ellipse', () => S.smartSnap, v => { S.smartSnap = v; saveS(); }),
@@ -37,7 +38,7 @@ function moreSheet(b) {
       toggleRow('In front of art', 'Trace on top', () => doc.ref.front, v => { doc.ref.front = v; dirty(true); }));
   }
   b.append(h('h4', {}, 'Effects (current layer)'), h('div', { class: 'row' },
-    btn('Adjust colors…', adjustDialog), btn('Outline', () => effect('outline')), btn('Inner outline', () => effect('inline')), btn('Snap to palette', () => effect('snap')), btn('Replace color…', replaceColor)));
+    btn('Lighting…', openLight), btn('Adjust colors…', adjustDialog), btn('Outline', () => effect('outline')), btn('Inner outline', () => effect('inline')), btn('Snap to palette', () => effect('snap')), btn('Replace color…', replaceColor)));
   b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin-top:18px' }, `Picksel ${VERSION} · Shortcuts: B E D S G L U O I M V tools · X swap · [ ] size · , . frames · Space pan`));
 }
 function applyCursorMode() { drawBtn.style.display = S.cursorMode ? 'block' : 'none'; req(); }
@@ -98,7 +99,7 @@ async function loadRef(file) {
 function fileSheet(b) {
   b.append(h('div', { class: 'item', style: 'margin-bottom:10px' }, h('div', { class: 't', style: 'white-space:normal' }, `You're on v${VERSION}`, h('small', {}, WHATS_NEW)),
     h('button', { class: 'btn', onclick: () => checkForUpdate(true) }, 'Check for update')));
-  b.append(h('div', { class: 'row' }, btn('New', newProjectDialog, 'pri', 'plus'), btn('Import…', () => pickFile('', importFile)), btn('Rename', renameDoc), btn('History', openHistory, '', 'undo')));
+  b.append(h('div', { class: 'row' }, btn('Game studio', openStudio), btn('New', newProjectDialog, 'pri', 'plus'), btn('Import…', () => pickFile('', importFile)), btn('Rename', renameDoc), btn('History', openHistory, '', 'undo')));
   b.append(h('h4', {}, 'Export'));
   b.append(h('div', { class: 'list' },
     exportItem('PNG image', 'Current frame or all frames, scaled up', exportPNG),
@@ -124,7 +125,7 @@ const exportItem = (title, sub, fn) => { const it = h('div', { class: 'item', st
 function projectMenu(m) {
   menu(m.name, [
     { label: 'Open', fn: () => openProject(m.id) },
-    { label: 'Duplicate', fn: async () => { await saveNow(); const d = await DB.get(m.id); if (!d) return; d.id = nid(); d.name = m.name + ' copy'; await DB.put(d); renderSheet(); } },
+    { label: 'Duplicate', fn: async () => { if (!await saveBeforeSwitch()) return; const d = await DB.get(m.id); if (!d) return; d.id = nid(); d.name = m.name + ' copy'; await DB.put(d); renderSheet(); } },
     { label: 'Delete', danger: true, fn: async () => { if (!await confirmBox('Delete project?', `"${m.name}" will be removed from this device.`, 'Delete', true)) return; await DB.del(m.id); if (m.id === project.id) { doc = newDoc(32, 32, 'Untitled'); setupDoc(); } renderSheet(); } },
   ]);
 }
@@ -188,7 +189,7 @@ function newProjectDialog() {
     box.append(h('h3', {}, 'New project'), pre, h('label', { class: 'f' }, h('span', {}, 'Name'), nI), h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', {}, 'Width'), wI), h('label', { class: 'f' }, h('span', {}, 'Height'), hI)), h('label', { class: 'f' }, h('span', {}, 'Background'), bgI),
       h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn pri', onclick: async () => {
         const w = clamp(Math.round(+wI.value || 32), 1, 2048), hh = clamp(Math.round(+hI.value || 32), 1, 2048);
-        await saveNow(); doc = newDoc(w, hh, nI.value.trim() || 'Untitled');
+        if (!await saveBeforeSwitch()) return; doc = newDoc(w, hh, nI.value.trim() || 'Untitled');
         if (bgI.value !== 't') doc.layers[0].cels[0] = new Uint32Array(w * hh).fill(bgI.value === 'w' ? 0xFFFFFFFF : S.fg);
         setupDoc(); closeSheet(); close();
       } }, 'Create')));

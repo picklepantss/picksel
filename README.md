@@ -4,6 +4,19 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 
 **Open:** https://picklepantss.github.io/picksel/ → Share → *Add to Home Screen*. Works offline, autosaves on the device.
 
+## Game studio · 2.0
+
+Tap the gamepad at the top. **Lantern Lane** makes a new project with an animated hero, six coins, a pickup, layered city art and a collision tileset. Your other projects stay in Files.
+
+1. **Play game** → **Play**. Jump onto the crate and truck, then drop through the one-way ledge with ▼. Rotate for a wider view. **Edit** returns to your art.
+2. **Edit linked art** → **Hero**. Hold timeline Play to preview and apply a loop, reverse, repeat or change timing across layers. Name animation tags Idle, Run, Walk or Jump to use them during play.
+3. **Objects** → tap a sprite thumbnail to stamp copies, even on top of other objects. Choose Move to reposition them. Enable Move backdrops to reposition background art.
+4. **Light** creates an editable layer for a streetlamp, glow or shadow. Drag in the preview to aim. Use a selection to restrict the effect.
+5. **Play game** lets you assign a player, collectible and hazard and choose platformer or top-down movement. The first player placement is the spawn. Settings are local to this device. **HTML ↓** exports one self-contained room. Only game roles animate during play. Save a separate **.picksel** file to keep editing the artwork.
+
+Hold two fingers still and choose Precision cursor. Slide to aim, tap DRAW for a dot or drag DRAW to paint one-handed.
+
+
 ## Highlights
 - **Tools:** pencil (pixel-perfect), eraser, dither brush (25/50/75%), shade (steps along your palette ramp), fill (contiguous / global / dithered), line, rect, ellipse, eyedropper, rect & magic-wand select, move. Mirror X/Y on every brush and shape.
 - **Touch:** pinch zoom, 2-finger pan, **2-finger tap = undo, 3-finger tap = redo**, long-press eyedropper, view **follows your stroke** at the edges, Apple Pencil auto-detect (fingers then only pan), Pencil hover preview.

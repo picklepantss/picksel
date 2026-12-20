@@ -7,9 +7,14 @@ function drawLoupe(ctx, src) {
   if (!S.loupe || !loupePt || view.zoom >= 22) return;
   const r = stageRect(), d = screenToDoc(loupePt.x, loupePt.y), px = Math.floor(d.x), py = Math.floor(d.y);
   if (px < -2 || py < -2 || px > doc.w + 1 || py > doc.h + 1) return;
-  const R = 58, N = 11, m = (2 * R) / N, half = (N - 1) / 2;
-  let cx = loupePt.x - r.left, cy = loupePt.y - r.top - 112;
-  if (cy - R < 4) cy = loupePt.y - r.top + 112;
+  const R = Math.min(58, r.height / 2 - 5, r.width / 2 - 5), N = 11, m = (2 * R) / N, half = (N - 1) / 2;
+  if (R < 24) return;
+  const tx = loupePt.x - r.left, ty = loupePt.y - r.top;
+  let cx = tx, cy = ty - 112;
+  if (cy - R < 4) cy = ty + 112;
+  // In landscape there may only be space to the side of the finger.
+  if (cy + R > r.height - 4) { cx += tx < r.width / 2 ? 112 : -112; cy = ty; }
+  cy = clamp(cy, R + 4, r.height - R - 4);
   cx = clamp(cx, R + 4, r.width - R - 4);
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.closePath();
@@ -33,11 +38,11 @@ function drawLoupe(ctx, src) {
 /* ---------- quick ring: hold two fingers still, or long-press the color swatch ---------- */
 function openRing(x, y) {
   const ring = $('ring'); ring.innerHTML = '';
-  const used = Object.entries(S.toolUse || {}).sort((a, b) => b[1] - a[1]).map(e => e[0]).filter(t => TOOLS.some(T => T[0] === t));
+  const used = Object.entries(S.toolUse || {}).sort((a, b) => b[1] - a[1]).map(e => e[0]).filter(t => TOOLS.some(T => T[0] === t) && (doc.kind === 'map' || !['tiles', 'objects'].includes(t)));
   const tools = [...new Set([...used, 'pencil', 'eraser', 'fill', 'picker', 'select', 'move', 'line', 'shade'])].slice(0, 8);
   const cols = [...new Set([...S.recent, ...project.palette])].slice(0, 8);
   const W = innerWidth, H = innerHeight, R1 = 100, R2 = 52;
-  x = clamp(x, R1 + 30, W - R1 - 30); y = clamp(y, R1 + 30, H - R1 - 30);
+  x = clamp(x, R1 + 30, W - R1 - 30); y = clamp(y, R1 + 30, H - (H >= 326 ? 184 : 130));
   const close = () => { ring.classList.remove('show'); };
   ring.append(h('div', { class: 'ring-bg', style: `left:${x - R1 - 34}px;top:${y - R1 - 34}px;width:${2 * R1 + 68}px;height:${2 * R1 + 68}px` }));
   tools.forEach((t, i) => {
@@ -53,6 +58,17 @@ function openRing(x, y) {
   const mid = h('button', { class: 'ring-mid', style: `left:${x - 22}px;top:${y - 22}px;background:${css(shown(S.fg))}` });
   mid.onclick = e => { e.stopPropagation(); close(); openSheet('color', 'Color', colorSheet); };
   ring.append(mid);
+  if (H >= 326) {
+    const top = y + 180 <= H ? y + 132 : y - 176;
+    const mode = h('button', {
+      style: `position:absolute;left:${x - 78}px;top:${top}px;width:156px;height:44px;border-radius:22px;background:var(--panel2);border:1px solid var(--line);box-shadow:0 4px 14px #000a`
+    }, S.cursorMode ? 'Direct touch' : 'Precision cursor');
+    mode.onclick = () => {
+      close(); S.cursorMode = !S.cursorMode; saveS(); applyCursorMode(); locateCursor();
+      toast(S.cursorMode ? 'Drag to aim · drag DRAW to paint' : 'Draw directly on the canvas');
+    };
+    ring.append(mode);
+  }
   ring.onclick = close;
   ring.classList.add('show');
 }
