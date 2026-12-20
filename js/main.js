@@ -2,6 +2,7 @@
 /* Picksel — Startup. Files share one global scope; load order is set in index.html. */
 /* ---------------- init ---------------- */
 async function init() {
+  const firstVisit = !S.lastProject;
   buildStatic();
   try { if (S.lastProject) { const d = await DB.get(S.lastProject); if (d) { doc = hydrate(d); await loadHistory(project.id); } } } catch (e) { console.warn(e); }
   if (!doc) { doc = newDoc(32, 32, 'My first sprite'); newHistory(); }
@@ -9,6 +10,7 @@ async function init() {
   setTool(S.tool);
   setupDoc(true); applyCursorMode(); previewTick();
   requestAnimationFrame(() => { fit(); });
+  if (firstVisit) openStudio();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (S.seenVersion !== VERSION) { if (S.seenVersion) setTimeout(() => toast('Updated to v' + VERSION + ' ✓'), 900); S.seenVersion = VERSION; saveS(); }
   setTimeout(() => checkForUpdate(false), 2500);
@@ -29,8 +31,8 @@ async function checkForUpdate(manual) {
   } catch { if (manual) toast("Couldn't check — are you online?"); }
 }
 async function applyUpdate() {
-  toast('Updating…'); try { await saveNow(); } catch {}
-  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  toast('Updating…'); if (!await saveBeforeSwitch()) return;
+  try { if (window.caches) for (const k of await caches.keys()) if (k.startsWith('picksel-')) await caches.delete(k); } catch {}
   try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch {}
   location.reload();
 }

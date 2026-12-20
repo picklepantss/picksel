@@ -47,7 +47,7 @@ function menu(title, items) {
   });
 }
 let sheetBuild = null, sheetName = '';
-const wide = () => matchMedia('(min-width:820px)').matches;
+const wide = () => matchMedia('(min-width:820px) and (min-height:501px)').matches;
 function openSheet(name, title, build) {
   if (sheetName === name && $('sheet').classList.contains('show')) return closeSheet();
   sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; renderSheet();
@@ -72,7 +72,9 @@ function buildStatic() {
   $('bLayers').onclick = () => openSheet('layers', 'Layers', layersSheet);
   $('bMore').onclick = () => openSheet('more', 'Canvas & settings', moreSheet);
   $('bAnim').onclick = () => { S.showTimeline = !S.showTimeline; saveS(); buildTimeline(); };
-  $('bPlay').onclick = togglePlay;
+  longPress($('bPlay'), openAnimation, togglePlay);
+  $('bPlay').onclick = e => { if (!e.detail) togglePlay(); };
+  $('bStudio').onclick = openStudio;
   longPress($('bOnion'), () => menu('Onion skin frames', [1, 2, 3].map(n => ({ label: `${n} frame${n > 1 ? 's' : ''} each side`, fn: () => { S.onionN = n; S.onion = true; saveS(); buildTimeline(); req(); } }))),
     () => { S.onion = !S.onion; saveS(); buildTimeline(); req(); });
   $('bAddFrame').onclick = () => addFrame(false);
@@ -92,6 +94,7 @@ function updToolVisibility() {
 }
 function updTop() {
   updToolVisibility();
+  if (doc.kind === 'map') lastRoomId = doc.id;
   $('bUndo').classList.toggle('dis', !canUndo() && !float); $('bRedo').classList.toggle('dis', !canRedo());
   $('docName').innerHTML = ''; $('docName').append(doc.name, h('small', {}, project.assets.length > 1 ? `${project.assets.indexOf(doc) + 1}/${project.assets.length} ▾` : `${doc.w}×${doc.h} ▾`));
   $('bAnim').classList.toggle('on', !!S.showTimeline);
@@ -100,6 +103,7 @@ function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
   if (live && id !== S.tool) commitLive();
   if (id !== 'select' && polySel) polySel = null;
+  if (id !== 'objects') stampSource = null;
   S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1;
   const g = TOOL_GROUPS.find(g => g.includes(id)); if (g) { S.groupSel = S.groupSel || {}; S.groupSel[g[0]] = id; }
   saveS(); buildToolbar();
@@ -256,6 +260,7 @@ function moveFrame(i, d) {
 async function frameMenu(i) {
   setFrame(i);
   menu(`Frame ${i + 1} · ${doc.frames[i].dur}ms`, [
+    { label: 'Edit animation range…', fn: openAnimation },
     { label: 'Duplicate frame', fn: () => addFrame(true, i) },
     { label: 'Insert empty frame after', fn: () => addFrame(false, i) },
     { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }, 'Frame timing'); } },

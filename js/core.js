@@ -1,7 +1,7 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '1.9.0';
-const WHATS_NEW = 'Lines and shapes stay editable after you lift (drag the middle of a line to bend it), plus a live mini-map with bird\'s-eye peek and zoom memory for big canvases.';
+const VERSION = '2.0.0';
+const WHATS_NEW = 'Tap the gamepad to play Lantern Lane, build a room or export a game. Try lighting, animation loops and one-thumb drawing.';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -97,7 +97,12 @@ const S = Object.assign({
   recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', chain: false, nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false,
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
 let saveSTimer = 0;
-const saveS = () => { clearTimeout(saveSTimer); saveSTimer = setTimeout(() => { try { localStorage.setItem('picksel.settings', JSON.stringify(S)); } catch {} }, 300); };
+function flushSettings() {
+  clearTimeout(saveSTimer);
+  try { localStorage.setItem('picksel.settings', JSON.stringify(S)); } catch {}
+}
+const saveS = () => { clearTimeout(saveSTimer); saveSTimer = setTimeout(flushSettings, 300); };
+window.addEventListener('pagehide', flushSettings);
 
 /* ---------------- document ---------------- */
 let uidN = 1;

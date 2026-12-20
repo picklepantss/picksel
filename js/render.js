@@ -178,5 +178,15 @@ function fit() {
   view.zoom = z; view.ox = Math.round((W - doc.w * z) / 2); view.oy = Math.round((H - doc.h * z) / 2);
   cursorPos = { x: doc.w / 2, y: doc.h / 2 }; showZoom(); req();
 }
-new ResizeObserver(() => req()).observe(stage);
+// A phone rotation can leave the previous canvas entirely outside the stage.
+let stageWidth = stage.clientWidth;
+new ResizeObserver(() => {
+  const width = stage.clientWidth;
+  if (doc && width && width !== stageWidth) {
+    for (const saved of assetViews.values()) saved.view = null;
+    fit();
+  }
+  stageWidth = width;
+  req();
+}).observe(stage);
 

@@ -3,6 +3,7 @@
    Every placed object is a LINK to its sprite: edit the sprite once and every copy, in every room, updates.
    Objects sit in front of the tiles, or behind them (show through empty tile pixels — backdrops, skylines). */
 
+let stampSource = null;
 let objSel = null; // id of the selected object in the active room
 const objsOf = a => a.objects || (a.objects = []);
 const objSrc = o => project.assets.find(a => a.id === o.src && a.kind === 'sprite') || null;
@@ -38,7 +39,7 @@ function roomArr(a) {
 
 /* ---------- Objects tool ---------- */
 function objHit(x, y) {
-  const os = objsOf(doc), slop = Math.max(0, 10 / view.zoom), X = x, Y = y;
+  const os = objsOf(doc).filter(o => !o.back || S.moveBackdrop), slop = Math.max(0, 10 / view.zoom), X = x, Y = y;
   const order = [...os.filter(o => !o.back).reverse(), ...os.filter(o => o.back).reverse()];
   const sel = order.find(o => o.id === objSel); // the selected one wins its own box
   const inside = (o, m) => { const A = objSrc(o); return A && X >= o.x - m && Y >= o.y - m && X < o.x + A.w + m && Y < o.y + A.h + m; };
@@ -51,13 +52,13 @@ function objPlaceAt(o, A, x, y) {
   o.x = nx; o.y = ny;
 }
 function objBegin(x, y) {
-  const before = cloneObjs(doc.objects), hit = objHit(x, y);
+  const before = cloneObjs(doc.objects), hit = stampSource ? null : objHit(x, y);
   if (hit) {
     objSel = hit.id;
     stroke = { tool: 'objects', o: hit, before, dx: x - hit.x, dy: y - hit.y, t0: now(), moved: false, label: 'Move object' };
     buildOpts(); req(); return;
   }
-  const A = project.assets.find(a => a.id === S.objSrc && a.kind === 'sprite');
+  const A = project.assets.find(a => a.id === stampSource && a.kind === 'sprite');
   if (!A) { objSel = null; stroke = { tool: 'none' }; buildOpts(); req(); toast(partSources().length ? 'Pick a sprite in the bar, then tap the room' : 'Make a sprite first — Project → + Sprite, or Select → Make part'); return; }
   const o = { id: nid(), src: A.id, x: 0, y: 0, flip: false, back: false };
   objPlaceAt(o, A, x - A.w / 2, y - A.h / 2); objsOf(doc).push(o); objSel = o.id;
@@ -94,6 +95,7 @@ function objToFront() {
 }
 function objOpts(o) {
   const os = objsOf(doc), so = os.find(x => x.id === objSel), sep = () => h('div', { class: 'sep' });
+  o.append(chip('Move', !stampSource, () => { stampSource = null; buildOpts(); }));
   if (so) {
     const A = objSrc(so);
     o.append(chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')),
@@ -107,10 +109,15 @@ function objOpts(o) {
   for (const A of srcs) {
     const px = composite(0, { float: false }, A), c = arrToCanvas(mapArr(px, displayFn()), A.w, A.h), s = 30 / Math.max(A.w, A.h);
     c.style.cssText = `width:${Math.max(4, Math.round(A.w * s))}px;height:${Math.max(4, Math.round(A.h * s))}px;image-rendering:pixelated;display:block`;
-    const b = h('button', { class: 'chip' + (S.objSrc === A.id ? ' on' : ''), style: 'padding:0 6px;height:40px', title: A.name }, c);
-    b.onclick = () => { S.objSrc = A.id; saveS(); buildOpts(); toast(A.name + ' — tap the room to place'); };
+    const b = h('button', { class: 'chip' + (stampSource === A.id ? ' on' : ''), style: 'padding:0 6px;height:40px', title: A.name }, c);
+    b.onclick = () => { stampSource = S.objSrc = A.id; objSel = null; saveS(); buildOpts(); req(); toast(A.name + ' · Tap to stamp, Move to select'); };
     o.append(b);
   }
+  o.append(chip('Move backdrops', S.moveBackdrop, () => {
+    S.moveBackdrop = !S.moveBackdrop;
+    stampSource = objSel = null;
+    saveS(); buildOpts(); req();
+  }));
 }
 function drawObjSel(ctx) {
   if (doc.kind !== 'map' || S.tool !== 'objects') return;
@@ -134,7 +141,7 @@ function makePart() {
   for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = (sel.y0 + y) * doc.w + sel.x0 + x; if (sel.mask[i]) c[y * w + x] = src[i]; }
   if (!c.some(v => v >>> 24)) return toast('Selection is empty');
   A.layers[0].cels[0] = c; project.assets.push(A); S.objSrc = A.id; saveS(); scheduleSave();
-  if (doc.kind === 'map') { sel = null; setTool('objects'); toast(A.name + ' saved — tap anywhere to place linked copies'); }
+  if (doc.kind === 'map') { sel = null; stampSource = A.id; setTool('objects'); toast(A.name + ' saved — tap anywhere to place linked copies'); }
   else toast(A.name + ' saved — place it in a room with the Objects tool');
 }
 
