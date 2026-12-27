@@ -165,7 +165,6 @@ function polyMask(pts) {
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; for (const [x, y] of linePts(Math.floor(a[0]), Math.floor(a[1]), Math.floor(b[0]), Math.floor(b[1]))) if (x >= 0 && y >= 0 && x < W && y < H) m[y * W + x] = 1; }
   return m;
 }
-function applyMaskSel(m, add) { if (add && sel) for (let i = 0; i < m.length; i++) if (sel.mask[i]) m[i] = 1; setSel(m); }
 
 /* ---------- free transform with RotSprite ---------- */
 function scale2x(src, w, h) {

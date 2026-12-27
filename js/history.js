@@ -28,7 +28,16 @@ function celUndo(l, f, before, label) {
   if (after && isEmpty(after) && !before) { l.cels[f] = null; after = null; }
   if (!before && !after) { nextLabel = null; return; }
   if (before && after && eqArr(before, after)) { nextLabel = null; return; }
-  pushUndo({ type: 'cel', lid: l.id, f, before, after: after ? after.slice() : null }, label);
+  pushUndo(celStep({ lid: l.id, f, before, after }, doc.w), label);
+}
+// A step on pixels keeps only the part that has changed: a picture can be large, and a stroke is small.
+function celStep(e, w) {
+  const { before, after } = e, size = (before || after).length; let x0 = w, y0 = 1e9, x1 = 0, y1 = 0; for (let i = 0; i < size; i++) if ((before ? before[i] : 0) !== (after ? after[i] : 0)) { const x = i % w, y = (i - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } if (y0 > y1) x0 = y0 = 0;
+  const at = [x0, y0, x1 - x0 + 1, y1 - y0 + 1], part = c => c && cutOut(c, w, ...at); return { ...e, type: 'cel', w, size, at, before: part(before), after: part(after) };
+}
+function putCel(l, e, dir) { // steps of earlier versions hold whole pictures
+  const v = dir < 0 ? e.before : e.after; if (!v || !e.at) { l.cels[e.f] = v ? v.slice() : null; return; }
+  const [x, y, w, hh] = e.at, c = l.cels[e.f] ? l.cels[e.f].slice() : new Uint32Array(e.size); for (let j = 0; j < hh; j++) c.set(v.subarray(j * w, j * w + w), (y + j) * e.w + x); l.cels[e.f] = c;
 }
 function snap(a = doc) {
   return { w: a.w, h: a.h, layers: a.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: a.frames.map(f => ({ ...f })),
@@ -87,7 +96,7 @@ function applyEntry(e, dir) {
     else if (e.type === 'objs') A.objects = cloneObjs(dir < 0 ? e.before : e.after);
     else if (e.type === 'rtiles') A.tiles = (dir < 0 ? e.before : e.after).slice();
     else if (e.type === 'doc') restoreSnap(dir < 0 ? e.before : e.after, A);
-    else { const l = A.layers.find(x => x.id === e.lid); if (l) { const v = dir < 0 ? e.before : e.after; l.cels[e.f] = v ? v.slice() : null; } }
+    else { const l = A.layers.find(x => x.id === e.lid); if (l) putCel(l, e, dir); }
     compDirty = true; docVer++; return;
   }
   if (e.aid && e.aid !== doc.id && !switchAsset(e.aid, true)) return;
@@ -98,7 +107,7 @@ function applyEntry(e, dir) {
   if (e.type === 'tiles') { doc.tiles = (dir < 0 ? e.before : e.after).slice(); compDirty = true; docVer++; return; }
   if (e.type === 'cel') {
     const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;
-    const v = dir < 0 ? e.before : e.after; doc.layers[li].cels[e.f] = v ? v.slice() : null;
+    putCel(doc.layers[li], e, dir);
     if (e.f < doc.frames.length) cur.frame = e.f;
   } else restoreSnap(dir < 0 ? e.before : e.after);
   compDirty = true; docVer++;

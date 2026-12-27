@@ -99,7 +99,7 @@ const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];
 /* ---------------- settings ---------------- */
 const S = Object.assign({
   tool: 'pencil', size: 1, round: false, pp: true, mirrorX: false, mirrorY: false, filled: false, contiguous: true,
-  dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
+  dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, selLess: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
   onion: true, onionN: 1, grid: true, tileGrid: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
   recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, showReach: false, reachBare: false, loupe: true, brushes: [], brush: null, brushColor: true, hand: 'right',

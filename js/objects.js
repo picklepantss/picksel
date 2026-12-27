@@ -186,20 +186,6 @@ function drawObjSel(ctx) {
   }
 }
 
-/* ---------- Make part: selection → a new linked sprite ---------- */
-function makePart() {
-  if (!sel && !float) return toast('Select something first');
-  commitFloat();
-  if (!sel) return toast('Select something first');
-  const src = composite(cur.frame, { float: false }), w = sel.x1 - sel.x0 + 1, hh = sel.y1 - sel.y0 + 1;
-  const A = mkAsset(w, hh, 'Part ' + (project.assets.filter(a => /^Part \d+$/.test(a.name)).length + 1)), c = new Uint32Array(w * hh);
-  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = (sel.y0 + y) * doc.w + sel.x0 + x; if (sel.mask[i]) c[y * w + x] = src[i]; }
-  if (!c.some(v => v >>> 24)) return toast('Selection is empty');
-  A.layers[0].cels[0] = c; addAssets([A]); S.objSrc = A.id; saveS();
-  if (doc.kind === 'map') { sel = null; stampSource = A.id; setTool('objects'); toast(A.name + ' saved — tap anywhere to place linked copies'); }
-  else toast(A.name + ' saved — place it in a room with the Objects tool');
-}
-
 /* ---------- Godot: objects as Sprite2D nodes ---------- */
 async function objExportFiles(dir) {
   const used = [...new Set(objsOf(doc).map(o => o.src))].map(id => project.assets.find(a => a.id === id && a.kind === 'sprite')).filter(Boolean);

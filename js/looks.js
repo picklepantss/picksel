@@ -24,7 +24,7 @@ function shelfSheet(b) {
     b.append(h('p', { class: 'gHint' }, 'Drag a box in the room, and it stands there as large as you drew it. Colors, words and size can still be changed later.'));
     for (const g of TOWN_SHELF) b.append(h('h4', {}, g), cards(Object.entries(PIECES).filter(([, P]) => P.in === g).map(([by, P]) => [by, P.name])));
   } else b.append(h('h4', {}, 'People'), cards([['person', SOMEBODY, { look: anyBody() }], ...CROWD.map(([name, look]) => ['person', name, { look }])]), h('p', { class: 'gHint' }, 'Somebody is another person with every tap. Tap one in the room to change how they look and what they do.'), h('h4', {}, 'Animals'), cards(Object.entries(PIECES).filter(([, P]) => P.in === 'Animals').map(([by, P]) => [by, P.name])));
-  b.append(h('div', { class: 'gGap' }, btn('From a picture or file…', () => pickFile('', f => importFile(f, true)), 'full')));
+  b.append(h('div', { class: 'gGap' }, btn('From a picture or file…', () => pickFile('', f => importFile(f, 'sprite')), 'full')));
 }
 
 /* ---------- colors ---------- */

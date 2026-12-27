@@ -111,14 +111,14 @@ function strokeBegin(x, y, e) {
   if (t === 'picker') { stroke = { tool: t, t0: now() }; pickDoc(px, py); return; }
   if (t === 'select' && overRepeat(x, y) && startRepeat(true)) { liveBegin(...repCorners(live)); stroke.start.x = x; stroke.start.y = y; return; }
   if (t === 'select' && overSelection({ x, y })) { // no tool change needed to move what you just selected
-    if (!canEdit()) { stroke = { tool: 'none' }; return; }
+    if (!onThings() && !canEdit()) { stroke = { tool: 'none' }; return; }
     stroke = { tool: 'selmove', sx: x, sy: y, t0: now(), moved: false }; return;
   }
   if (t === 'select') {
     commitFloat();
     stroke = { tool: t, sx: px, sy: py, ex: px, ey: py, t0: now(), moved: false };
-    if (S.selMode === 'lasso') stroke.lasso = [[x, y]];
-    if (S.selMode === 'wand') { wandSelect(px, py, S.selAdd); stroke.done = true; }
+    if (S.selMode === 'lasso' || S.selMode === 'thing') stroke.lasso = [[x, y]];
+    if (S.selMode === 'wand') { wandSelect(px, py); stroke.done = true; }
     return;
   }
   if (t === 'text') { commitFloat(); stroke = { tool: t, x, y, t0: now(), done: committedLive }; return; }
@@ -200,7 +200,7 @@ function strokeMove(x, y, e) {
   const px = Math.floor(x), py = Math.floor(y);
   switch (s.tool) {
     case 'picker': pickDoc(px, py); return;
-    case 'selmove': liftSelection(); stroke = { tool: 'move', mode: 'float', sx: s.sx, sy: s.sy, fx: float.x, fy: float.y, t0: s.t0, moved: true }; buildOpts(); return strokeMove(x, y, e);
+    case 'selmove': if (onThings()) { liftDrag(s); return strokeMove(x, y, e); } liftSelection(); stroke = { tool: 'move', mode: 'float', sx: s.sx, sy: s.sy, fx: float.x, fy: float.y, t0: s.t0, moved: true }; buildOpts(); return strokeMove(x, y, e);
     case 'liveh': liveDrag(s.hit, x, y, s.start); s.moved = true; return;
     case 'livepend': {
       if (s.armed) { stroke = { tool: 'liveh', hit: s.hit, start: { x: s.x, y: s.y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: s.t0, moved: true }; snapBaseFor(live.l, live.before); liveDrag(stroke.hit, x, y, stroke.start); return; }
@@ -250,8 +250,8 @@ function strokeEnd() {
     case 'liveh': if (!s.moved && live && live.kind === 'repeat' && live.X.n * live.Y.n === 1) { live = null; startRepeat(); } buildOpts(); req(); if (!s.moved && live && live.kind === 'text') textAgain(); return; // only tapped: a second one to begin with, or other words
     case 'livepend': if (!s.armed) commitLive(); return;
     case 'select':
-      if (s.lasso) { if (s.moved && s.lasso.length > 2) applyMaskSel(polyMask(s.lasso), S.selAdd); else if (!S.selAdd) sel = null; buildOpts(); req(); return; }
-      if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
+      if (s.lasso) { if (s.moved && s.lasso.length > 2) { const m = polyMask(s.lasso); applyMaskSel(S.selMode === 'thing' && findThing(m) || m); } else if (!S.selAdd && !S.selLess) sel = null; buildOpts(); req(); return; }
+      if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey); }
       buildOpts(); req(); return;
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
     case 'look': if (s.pick && !s.far) { objSel = s.pick; buildOpts(); req(); } return;
@@ -304,7 +304,7 @@ function farOutside(x, y) {
 }
 // Is this point on the selected or floating pixels? Forgiving by a few points, because the finger covers the edge.
 function overSelection(p) {
-  if (S.selAdd || !(sel || float)) return false;
+  if (S.selAdd || S.selLess || !(sel || float)) return false;
   const m = 6 / view.zoom, x = p.x, y = p.y;
   if (float) return x >= float.x - m && y >= float.y - m && x < float.x + float.w + m && y < float.y + float.h + m;
   if (x < sel.x0 - m || y < sel.y0 - m || x > sel.x1 + 1 + m || y > sel.y1 + 1 + m) return false;
@@ -319,16 +319,18 @@ function boundsOf(mask, W, H) {
   return x1 < 0 ? null : { x0, y0, x1, y1 };
 }
 function setSel(mask) { const b = mask && boundsOf(mask, doc.w, doc.h); sel = b ? { mask, ...b } : null; buildOpts(); req(); }
-function rectSelect(ax, ay, bx, by, add) {
-  const W = doc.w, H = doc.h, mask = add && sel ? sel.mask.slice() : new Uint8Array(W * H);
+// What has been marked now is the selection, comes to it, or goes from it.
+function applyMaskSel(m, how = S.selAdd ? 'add' : S.selLess ? 'less' : '') { if (how && sel) for (let i = 0; i < m.length; i++) m[i] = how === 'less' ? (sel.mask[i] && !m[i] ? 1 : 0) : sel.mask[i] || m[i]; setSel(m); }
+function rectSelect(ax, ay, bx, by) {
+  const W = doc.w, H = doc.h, mask = new Uint8Array(W * H);
   const x0 = clamp(Math.min(ax, bx), 0, W - 1), x1 = clamp(Math.max(ax, bx), 0, W - 1), y0 = clamp(Math.min(ay, by), 0, H - 1), y1 = clamp(Math.max(ay, by), 0, H - 1);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) mask[y * W + x] = 1;
-  setSel(mask);
+  applyMaskSel(mask);
 }
-function wandSelect(x, y, add) {
+function wandSelect(x, y) {
   const W = doc.w, H = doc.h; if (x < 0 || y < 0 || x >= W || y >= H) return;
-  const c = L().cels[cur.frame] || new Uint32Array(W * H), target = c[y * W + x];
-  const mask = add && sel ? sel.mask.slice() : new Uint8Array(W * H);
+  const c = (doc.kind === 'map' ? composite(cur.frame, { float: false }) : L().cels[cur.frame]) || new Uint32Array(W * H), target = c[y * W + x];
+  const mask = new Uint8Array(W * H);
   if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (sameColor(c[i], target)) mask[i] = 1; }
   else {
     const seen = new Uint8Array(W * H), st = [y * W + x];
@@ -338,7 +340,7 @@ function wandSelect(x, y, add) {
       if (px > 0) st.push(i - 1); if (px < W - 1) st.push(i + 1); if (py > 0) st.push(i - W); if (py < H - 1) st.push(i + W);
     }
   }
-  setSel(mask);
+  applyMaskSel(mask);
 }
 function selectAll() { commitFloat(); setSel(new Uint8Array(doc.w * doc.h).fill(1)); }
 function deselect() { commitFloat(); sel = null; buildOpts(); req(); }

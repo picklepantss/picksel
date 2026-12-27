@@ -202,11 +202,11 @@ function imageArr(img, w = img.width, hh = img.height, sx = 0, sy = 0) {
 }
 // A picture file as pixels: { w, h, frames: [{ px, dur }] }. PNG and GIF are read here and stay exactly what they are; anything else the browser has to read.
 // One that is larger than `most` comes back without frames. A room may be wider than any picture that is let in from outside.
-async function readPicture(file, most = 1 / 0) {
+async function readPicture(file, most = 1 / 0, quiet = false) {
   const u8 = new Uint8Array(await file.arrayBuffer()), g = Formats.readGIF(u8); if (g) return g;
   const q = await Formats.readPNG(u8, most); if (q) return { w: q.w, h: q.h, frames: q.px ? [{ px: q.px, dur: 100 }] : [] };
   const img = await loadImage(file); if (img.width > most || img.height > most) return { w: img.width, h: img.height, frames: [] };
-  if (canvasLies()) setTimeout(() => toast('Safari changes colors a little when it reads this kind of picture. PNG and GIF come in exactly.'), 1200); return { w: img.width, h: img.height, frames: [{ px: imageArr(img), dur: 100 }] };
+  if (!quiet && canvasLies()) setTimeout(() => toast('Safari changes colors a little when it reads this kind of picture. PNG and GIF come in exactly.'), 1200); return { w: img.width, h: img.height, frames: [{ px: imageArr(img), dur: 100 }] };
 }
 // Some browsers give back slightly other colors than were drawn, to protect people from being recognized.
 let lies = null;
@@ -214,7 +214,8 @@ function canvasLies() { if (lies == null) { const a = Uint32Array.from({ length:
 // The colors to draw with, from dark to light. A photo has too many.
 const fewColors = frames => { const s = new Set(); for (const f of frames) for (const c of f.px) if (c >>> 24 === 255) { s.add(c); if (s.size > 128) return []; } return [...s].sort((a, b) => luma(a) - luma(b)); };
 const cutOut = (px, w, x, y, cw, ch) => { const o = new Uint32Array(cw * ch); for (let j = 0; j < ch; j++) o.set(px.subarray((y + j) * w + x, (y + j) * w + x + cw), j * cw); return o; };
-async function importFile(file, intoProject) {
+// into: 'sprite' when it is for the room that is open, 'room' when it becomes one. fresh: in a new project.
+async function importFile(file, into, fresh) { const intoProject = into === true || into === 'sprite';
   const name = file.name.replace(/\.[^.]+$/, ''), ext = (file.name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
   if (ext === 'aseprite' || ext === 'ase') {
     const a = await Formats.readAseprite(await file.arrayBuffer());
@@ -228,25 +229,17 @@ async function importFile(file, intoProject) {
   }
   if (['gpl', 'hex', 'pal', 'txt'].includes(ext)) return importPaletteFile(file);
   if (ext === 'picksel' || ext === 'zip') return importPicksel(file);
-  const { w, h: hh, frames } = await readPicture(file, 2048); if (w > 2048 || hh > 2048) return toast('Image too large (max 2048px)');
-  const px = frames[0].px, many = frames.length > 1, cols = fewColors(frames);
-  const fill = a => { a.frames = frames.map(f => ({ dur: f.dur })); a.layers[0].cels = frames.map(f => f.px); return a; }, more = () => { if (many && !S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } };
+  const pic = await readPicture(file, PIC_MOST, true), many = pic.frames.length > 1, called = picName(name); if (many && (pic.w > PIC_MOST || pic.h > PIC_MOST)) return toast('Image too large (max 2048px)');
+  if (!many) { // one picture: it becomes pixels, and then what it is wanted for. Pixel art that is meant for this room needs no questions
+    const src = pic.frames.length ? { px: pic.frames[0].px, w: pic.w, h: pic.h } : await smallerPicture(file), cols = fewColors([src]); if (intoProject && cols.length && Math.max(src.w, src.h) <= 256) { const a = mkAsset(src.w, src.h, freeName(called)); a.layers[0].cels[0] = src.px; const more = bringIn(a, cols); closeSheet(); return toast(`Added ${a.name}${more}`); }
+    return openPicture(src, { name: called, into: intoProject ? 'sprite' : into || '', fresh, file });
+  }
+  const { w, h: hh, frames } = pic, cols = fewColors(frames), fill = a => { a.frames = frames.map(f => ({ dur: f.dur })); a.layers[0].cels = frames.map(f => f.px); return a; }, more = () => { if (!S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } };
   const addSprite = () => { const c = bringIn(fill(mkAsset(w, hh, name)), cols); closeSheet(); more(); toast(`Added ${name}${c}`); };
   if (intoProject) return addSprite();
-  menu(`${alone(file.name)} · ${w}×${hh}${many ? ` · ${frames.length} frames` : ''}`, [
+  menu(`${alone(file.name)} · ${w}×${hh} · ${frames.length} frames`, [
     { label: 'Open as new project', fn: async () => { if (!await saveBeforeSwitch()) return; doc = fill(newDoc(w, hh, name, cols.length > 1 ? cols : null)); setupDoc(); closeSheet(); more(); } },
     { label: `Add as new sprite in "${project.name}"`, fn: addSprite },
-    many ? null : { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length), c = new Uint32Array(doc.w * doc.h), k = Math.min(w, doc.w); for (let y = 0; y < Math.min(hh, doc.h); y++) c.set(px.subarray(y * w, y * w + k), y * doc.w); l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
-    many ? null : { label: 'Spritesheet → animated sprite', fn: async () => {
-      const guess = w > hh && w % hh === 0 ? hh : 32;
-      const r = await ask('Slice spritesheet', [{ key: 'w', label: 'Frame width', type: 'number', value: guess }, { key: 'h', label: 'Frame height', type: 'number', value: hh < guess * 2 ? hh : guess }, { key: 'ms', label: 'Frame duration (ms)', type: 'number', value: 100 }]);
-      if (!r || r.w < 1 || r.h < 1) return;
-      const nx = Math.floor(w / r.w), ny = Math.floor(hh / r.h); if (!nx || !ny) return toast('Frame size larger than image');
-      const a = mkAsset(r.w, r.h, name); a.frames = []; a.layers[0].cels = [];
-      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const c = cutOut(px, w, x * r.w, y * r.h, r.w, r.h); if (isEmpty(c) && a.frames.length) continue; a.frames.push({ dur: r.ms || 100 }); a.layers[0].cels.push(c); }
-      bringIn(a, cols); closeSheet(); if (!S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } toast(`${a.frames.length} frames imported`);
-    } },
-    { label: 'Use as reference image', fn: () => loadRef(file) },
   ]);
 }
 

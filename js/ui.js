@@ -184,15 +184,18 @@ function fillOpts(o) {
   if (t === 'picker') o.append(h('span', { class: 'chip note' }, 'Holding a finger still picks a color with any brush'));
   if (t === 'select' || t === 'move') {
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
-    if (sel || float) o.append(chip('Copy', false, () => copySel(false)), ...(doc.kind === 'map' ? [] : [chip('Repeat', false, () => startRepeat())]), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
+    const some = sel || float, drawn = some && !onThings(); // what stands in a room can only come out of it
+    if (some) o.append(chip('Lift out', t === 'select', () => liftOut(), 'up', 'It becomes a thing of its own, and the gap behind it closes'), doc.kind === 'tileset' ? '' : chip('Clean up', false, () => liftOut(false), null, 'It goes, and what is around it closes the gap'));
+    if (drawn) o.append(chip('Copy', false, () => copySel(false)), ...(doc.kind === 'map' ? [] : [chip('Repeat', false, () => startRepeat())]), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
     if (clip) o.append(chip('Paste', false, paste));
-    if (sel || float) o.append(chip('Make part', false, makePart, null, 'Save as a sprite you can place as linked copies in rooms'), chip('Make brush', false, makeBrush));
+    if (drawn) o.append(chip('Make brush', false, makeBrush));
     if (sel && !float && t === 'select' && doc.kind !== 'tileset') o.append(chip('Crop', false, cropToSel));
     if (sel || float || clip) o.append(sep());
   }
   if (t === 'select') {
-    for (const [m, lbl] of [['rect', 'Box'], ['lasso', 'Lasso'], ['wand', 'Wand']]) o.append(chip(lbl, S.selMode === m, () => { S.selMode = m; saveS(); buildOpts(); req(); }));
-    o.append(chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(), chip('All', false, selectAll));
+    for (const [m, lbl] of [['rect', 'Box'], ['lasso', 'Lasso'], ['thing', 'Thing'], ['wand', 'Wand']]) o.append(chip(lbl, S.selMode === m, () => { S.selMode = m; saveS(); buildOpts(); req(); }));
+    if (S.selMode === 'thing' && !sel && !float) o.append(h('span', { class: 'chip note' }, 'Go around something roughly: its outline is found'));
+    o.append(chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; S.selLess = false; saveS(); buildOpts(); }), ...(sel || S.selLess ? [chip('− Less', S.selLess, () => { S.selLess = !S.selLess; S.selAdd = false; saveS(); buildOpts(); })] : []), sep(), chip('All', false, selectAll));
     if (sel || float) o.append(chip('None', false, deselect), chip('Invert', false, invertSel));
   }
   if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip note' }, doc.seam ? 'Drag: what leaves at one edge comes back at the other' : doc.layers.length > 1 ? `Drag to move “${L().name}”` : 'Drag to move layer'));

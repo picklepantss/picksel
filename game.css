@@ -272,3 +272,10 @@ small.gHint{display:block;margin-top:5px}
 @keyframes gBeat{to{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.gDot.send{animation:none}}
 .gShared{padding:12px 8px;margin-bottom:10px}
+/* a picture that comes in */
+.picBox{position:relative;margin:0 auto 6px;border-radius:12px;overflow:hidden;background:#000}
+.picBox canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.picBox.drag{touch-action:none;cursor:grab}
+.picBox .picWho{position:absolute}
+.picLine{position:absolute;left:0;right:0;height:0;border-top:2px dashed #fff;filter:drop-shadow(0 0 1px #000)}
+.num.step b{flex:1;text-align:center;font-size:15px;white-space:nowrap}

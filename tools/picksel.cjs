@@ -12,7 +12,9 @@
 //   const { picksel } = require('./tools/picksel.cjs');
 //   const P = await picksel('games/street.picksel');   // or picksel() for an empty project
 //   await P.run(() => { … });                          // code inside the app; every function of js/ is there
-//   await P.look('Pickup', 'out.png', { zoom: 4 });    // a picture to look at
+//   await P.look('Pickup', 'out.png', { zoom: 4 });    // a picture to look at; ruler: 20 writes the places on it
+//   await P.picture('photo.png', { as: 'room', name: 'Street', floor: 270 }); // a picture of any kind as pixels, and a room of it
+//   await P.lift('Street', [[40, 180], [90, 170], [95, 260], [38, 262]], { name: 'Cat', test: 'cat.png' }); // what is in this loop as a thing of its own
 //   const G = await P.play();                          // play it; time stands still between calls
 //   await G.walk([{ x: 30 }, { x: 42, y: 13, use: 1 }]); console.log(await G.talk()); await G.shot('now.png');
 //   await P.save('games/street.picksel'); await P.close();
@@ -47,8 +49,14 @@ async function picksel(file, { w = 393, h = 852, scale = 1, touch = true, top = 
     },
     // A project that the shared place does not have yet: all of it as documents. The last one is the line that points to the others and has to be written last.
     give: out => p.evaluate(async () => { commitFloat(); const d = serialize(); delete d.pending; delete d.with; const { next, out } = await Shared.build(d, null, 'claude', new Map()); return [...out, ['projects/' + d.id, next]]; }).then(l => writeDocs(out, l)),
-    // A picture of a thing or a room: { zoom, frame, crop: [x, y, w, h], sheet: true for every frame, per: frames in a row, back: '#6f9fdc' }
+    // A picture of a thing or a room: { zoom, frame, crop: [x, y, w, h], sheet: true for every frame, per: frames in a row, back: '#6f9fdc', ruler: 20 for a line every 20 pixels with its number }
     async look(name, out, o = {}) { const b = await p.evaluate(lookAt, [name, o]); fs.writeFileSync(out, Buffer.from(b, 'base64')); return out; },
+    /* A picture from a file (PNG, JPG, WebP, GIF) becomes pixels. size: how many of its pixels make one (nothing: its own grid if it has one, else so that about 300 fit into its height), colors: 64 or how many, 0 as they are, mine: in the palette of the project.
+       as: 'sprite', or 'room' with name, floor (where the feet stand), x (where the player begins), view: 'side' or 'top'. Without as nothing is added: look at it first with out: 'file.png' and zoom. → { size, grid, w, h, colors, name } */
+    async picture(f, o = {}) { const r = await p.evaluate(pictureIn, [fs.readFileSync(f).toString('base64'), path.basename(f), { ...o, png: !!o.out }]); if (o.out) fs.writeFileSync(o.out, Buffer.from(r.png, 'base64')); delete r.png; return r; },
+    /* Takes what is inside a loop out of a room or a drawing. loop: places in its pixels, roughly around it; its outline is found (outline: false takes the loop as it is). It becomes a sprite and stands where it was, and the gap behind it closes.
+       name: how it is called, keep: false throws it away, test: 'file.png' only shows what would come out. What stands in front first. → { name, id, x, y, w, h, outline } */
+    async lift(where, loop, o = {}) { const r = await p.evaluate(liftIn, [where, loop, { ...o, test: !!o.test }]); if (o.test) fs.writeFileSync(o.test, Buffer.from(r.png, 'base64')); delete r.png; return r; },
     shot: (out, o = {}) => p.screenshot({ path: out, ...o }),
     /* Plays on the screen of the phone. room: its name, or nothing for the whole game from the start. Nothing moves until a call says so.
        walk: places to go to one after another, in tiles, y where the feet stand, use: talk or open there. It jumps over what is in the way. */
@@ -76,7 +84,21 @@ async function lookAt([name, o]) { // runs in the app
   const a = typeof name === 'object' && name ? name : project.assets.find(q => q.name === name || q.id === name) || doc, n = a.frames.length, all = o.sheet ? [...Array(n).keys()] : [o.frame || 0], per = o.per || Math.min(all.length, 8), gap = o.sheet ? 2 : 0;
   const shot = f => composite(f, { float: false }, a), W = all.length > 1 ? per * (a.w + gap) + gap : a.w, H = all.length > 1 ? Math.ceil(all.length / per) * (a.h + gap) + gap : a.h, px = new Uint32Array(W * H), back = o.back ? fromHex(o.back) : 0;
   if (back) px.fill(back); all.forEach((f, i) => { const s = shot(f), x0 = all.length > 1 ? gap + i % per * (a.w + gap) : 0, y0 = all.length > 1 ? gap + Math.floor(i / per) * (a.h + gap) : 0; for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) { const c = s[y * a.w + x]; if (c >>> 24) px[(y0 + y) * W + x0 + x] = c >>> 24 === 255 || !back ? c : (() => { const q = new Uint32Array([back]); blendPx(q, 0, c, 255, 'normal'); return q[0]; })(); } });
-  const [cx, cy, cw, ch] = o.crop || [0, 0, W, H], cut = o.crop ? cutOut(px, W, cx, cy, cw, ch) : px; return bytesText(await Formats.png(cut, cw, ch, o.zoom || 1));
+  const [cx, cy, cw, ch] = o.crop || [0, 0, W, H], cut = o.crop ? cutOut(px, W, cx, cy, cw, ch) : px, z = o.zoom || 1; if (!o.ruler) return bytesText(await Formats.png(cut, cw, ch, z));
+  const m = 26, c = document.createElement('canvas'); c.width = cw * z + m; c.height = ch * z + m; const g = c.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingEnabled = false; g.drawImage(arrToCanvas(cut, cw, ch), m, m, cw * z, ch * z); g.font = '11px sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = '#fff6'; g.lineWidth = 1; // the places are written at the top and at the left
+  for (let x = Math.ceil(cx / o.ruler) * o.ruler; x < cx + cw; x += o.ruler) { const X = m + (x - cx) * z + .5; g.fillText(x, X + 2, 16); g.beginPath(); g.moveTo(X, 6); g.lineTo(X, c.height); g.stroke(); } for (let y = Math.ceil(cy / o.ruler) * o.ruler; y < cy + ch; y += o.ruler) { const Y = m + (y - cy) * z + .5; g.fillText(y, 1, Y + 11); g.beginPath(); g.moveTo(0, Y); g.lineTo(c.width, Y); g.stroke(); } return c.toDataURL().split(',')[1];
+}
+async function pictureIn([b64, file, o]) { // runs in the app
+  const f = new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], file), pic = await readPicture(f, PIC_MOST, true), src = pic.frames.length ? { px: pic.frames[0].px, w: pic.w, h: pic.h } : await smallerPicture(f), st = startPicture(src, { name: o.name || picName(file) });
+  if (o.size) st.size = o.size; if (o.colors !== undefined) st.n = o.colors; if (o.mine) st.mine = true; const q = madePicture(st), r = { size: st.size, grid: st.grid ? st.grid.size : null, w: q.w, h: q.h, colors: q.cols.length || 'many', name: null };
+  if (o.png) r.png = bytesText(await Formats.png(q.px, q.w, q.h, o.zoom || 1)); if (o.view) st.view = o.view; if (o.as === 'room') { st.floor = o.floor || Math.round(q.h * .86); st.x = o.x ?? Math.round(q.w * .3); r.name = (await makePictureRoom(st)).name; }
+  if (o.as === 'sprite') { const a = mkAsset(q.w, q.h, freeName(st.name)); a.layers[0].cels[0] = q.px.slice(); bringIn(a, q.cols); r.name = a.name; } return r;
+}
+async function liftIn([where, loop, o]) { // runs in the app
+  const a = project.assets.find(q => q.name === where || q.id === where); if (!a) throw new Error('There is nothing called ' + where); if (doc !== a) switchAsset(a.id); commitFloat(); const rough = polyMask(loop), found = o.outline === false ? null : findThing(rough); setSel(found || rough); if (!sel) throw new Error('There is nothing in this loop');
+  const { x0, y0, x1, y1, mask } = sel, w = x1 - x0 + 1, hh = y1 - y0 + 1, r = { name: null, x: x0, y: y0, w, h: hh, outline: !!found };
+  if (o.test) { const s = composite(cur.frame, { float: false }), px = new Uint32Array(w * hh); for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = (y0 + y) * a.w + x0 + x; px[y * w + x] = mask[i] ? s[i] : 0xffff00ff; } sel = null; r.png = bytesText(await Formats.png(px, w, hh, o.zoom || 4)); return r; }
+  const T = liftNow(o.keep !== false); if (!T) { if (o.keep !== false) throw new Error($('toast').textContent); return r; } if (o.name) assetEdit(T, t => { t.name = freeName(o.name); }, 'Rename'); const it = (doc.objects || []).find(q => q.src === T.id); return { ...r, name: T.name, id: it ? it.id : null, x: it ? it.x : x0, y: it ? it.y : y0, w: T.w, h: T.h };
 }
 async function openFile([b64, name]) { // runs in the app: the file is opened as what it is, every id stays
   const files = await Formats.unzip(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer); if (!files['project.json']) throw Error('This is not a Picksel project'); const p = JSON.parse(new TextDecoder().decode(files['project.json'])), whole = p.id && (p.assets || []).every(a => a.id && a.layers.every(l => l.id));

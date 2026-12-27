@@ -98,7 +98,7 @@ function propagateTiles(s) {
 }
 function paintThroughEnd(s) {
   const after = s.via.tl.cels[0];
-  if (!eqArr(after, s.via.tsBefore)) pushUndo({ type: 'cel', aid: s.via.ts.id, lid: s.via.tl.id, f: 0, before: s.via.tsBefore, after: after.slice(), stay: true }, 'Paint tiles');
+  if (!eqArr(after, s.via.tsBefore)) pushUndo({ ...celStep({ lid: s.via.tl.id, f: 0, before: s.via.tsBefore, after }, s.via.ts.w), aid: s.via.ts.id, stay: true }, 'Paint tiles');
 }
 
 /* ---------- tiles tool options bar ---------- */
