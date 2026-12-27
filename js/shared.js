@@ -130,7 +130,7 @@ const Shared = (() => {
   async function open_(pid) {
     if (project.id === pid) return closeSheet(); if (!wire || !await saveBeforeSwitch()) return; if (await DB.get(pid)) return openProject(pid); toast('Getting it…');
     const head = await wire.get('projects/' + pid); if (!head || head.gone) return toast('It is no longer there'); const R = await load(pid), { d, packs } = await read(wire, pid, head, R.packs); R.packs = packs;
-    await DB.putHist(KEY(pid), R); await DB.put(d, asProject(structuredClone(d), a => thumbURL(a))); await openProject(pid); soon(300);
+    await DB.putHist(KEY(pid), R); await DB.put(d, asProject(structuredClone(d), a => thumbURL(a))); await openProject(pid); if (project.id === pid && doc.kind === 'map') setTool('objects'); soon(300); // in a room the finger begins with what stands in it
   }
   async function forget(pid) { // everything of it that others could see
     S.ending = { ...S.ending, [pid]: 1 }; saveS(); const path = 'projects/' + pid, head = await wire.get(path), R = await load(pid); await wire.set(path, { gone: Date.now() });
