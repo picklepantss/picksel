@@ -4,7 +4,7 @@
 const stage = $('stage'), cv = $('cv'), ctx = cv.getContext('2d');
 const view = { zoom: 8, ox: 0, oy: 0 };
 const compC = document.createElement('canvas'), dispC = document.createElement('canvas');
-let compArr = null, compDirty = true, needRender = false, shownOf = [];
+let compArr = null, compDirty = true, needRender = false, shownOf = {};
 let hover = null, cursorPos = { x: 0, y: 0 }, drawHeld = false;
 let checkerPat = null;
 { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d');
@@ -31,6 +31,20 @@ function ensureComp() {
   if (stack.above) { const a = stack.above; for (let i = 0; i < a.length; i++) if (a[i] >>> 24) blendPx(out, i, a[i], 255); }
   compArr = out; arrToCanvas(compArr, doc.w, doc.h, compC); compDirty = false;
 }
+function moodDiff(now_, was, out, fn, w) { // recolors what is different, and answers where that is
+  let x0 = w, y0 = -1, x1 = 0, y1 = 0; for (let i = 0, n = out.length; i < n; i++) { const c = now_[i]; if (c === was[i]) continue; out[i] = fn(c); const x = i % w, y = (i - x) / w; if (y0 < 0) y0 = y; y1 = y + 1; if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; } return [x0, Math.max(0, y0), x1, y1];
+}
+// What shines by itself keeps its own colors wherever it can be seen.
+function ownColors(o, A, from, out, W, H, [l, t, r, b]) {
+  const px = (roomKept && roomKept.a === doc && roomKept.pics.get(A)) || composite(0, { float: false }, A), w = A.w, loop = objLoops(o, A), x0 = loop ? l : Math.max(l, o.x), x1 = loop ? r : Math.min(r, o.x + w), at = new Int32Array(Math.max(0, x1 - x0)); for (let x = x0; x < x1; x++) { const u = ((x - o.x) % w + w) % w; at[x - x0] = o.flip ? w - 1 - u : u; }
+  for (let y = Math.max(t, o.y), e = Math.min(b, o.y + A.h); y < e; y++) { const row = (y - o.y) * w, to = y * W + x0; for (let k = 0; k < at.length; k++) { const v = px[row + at[k]]; if (v >= 0xFF000000 && from[to + k] === v) out[to + k] = v; } }
+}
+// The same picture in the colors of a mood. Only what has changed since the last time is worked out again.
+function inMood(fn) {
+  const { w, h: hh } = doc, own = doc.kind === 'map' && moodOf(doc) ? roomLamps(doc).filter(q => q[2].shine === 'self') : [], key = [doc.id, w, hh, ...own.map(([o, A]) => [o.id, o.x, o.y, o.flip, A.id])].join(), s = shownOf; if (s.from === compArr && s.fn === fn && s.key === key) return dispC; let out, box = [0, 0, w, hh];
+  if (s.fn === fn && s.key === key && s.from.length === compArr.length) { out = s.out; box = moodDiff(compArr, s.from, out, fn, w); } else out = mapArr(compArr, fn); if (out === compArr) out = out.slice(); for (const [o, A] of own) ownColors(o, A, compArr, out, w, hh, box);
+  shownOf = { from: compArr, fn, key, out }; return arrToCanvas(out, w, hh, dispC);
+}
 const onionCache = new Map();
 function onionCanvas(f, tint) {
   const key = f + ':' + docVer + ':' + tint;
@@ -49,7 +63,7 @@ function render() {
   ctx.fillStyle = '#121418'; ctx.fillRect(0, 0, W, H);
   if (!doc) return;
   ensureComp();
-  const mapFn = displayFn(), shownC = !mapFn ? compC : shownOf[0] === compArr && shownOf[1] === mapFn ? dispC : (shownOf = [compArr, mapFn], arrToCanvas(mapArr(compArr, mapFn), doc.w, doc.h, dispC));
+  const mapFn = displayFn(), shownC = mapFn ? inMood(mapFn) : compC, dark = mapFn && doc.kind === 'map' && moodOf(doc);
   const z = view.zoom, ox = view.ox, oy = view.oy, dw = doc.w * z, dh = doc.h * z;
   if (doc.seam) { // a picture that repeats, with its neighbors
     ctx.globalAlpha = 0.6; const v = doc.seam > 1 ? 1 : 0;
@@ -78,7 +92,7 @@ function render() {
     }
     ctx.globalAlpha = 1;
   }
-  ctx.drawImage(shownC, ox, oy, dw, dh);
+  ctx.drawImage(shownC, ox, oy, dw, dh); if (dark) drawLights(ctx);
   if (doc.ref && doc.ref.front) drawRef();
   // grids
   const x0 = Math.max(0, Math.floor(-ox / z)), x1 = Math.min(doc.w, Math.ceil((W - ox) / z));

@@ -48,9 +48,9 @@ function structural(fn, label) {
   if (fn() === false) return;
   pushUndo({ type: 'doc', before: b, after: snap() }, lbl); dirty(); refreshAll();
 }
-// Several changes, one step back.
+// Several changes, one step back. If something breaks halfway, what was done so far is taken back.
 function together(label, fn) {
-  if (bundle) return fn(); const list = bundle = []; let r; try { r = fn(); } finally { bundle = null; }
+  if (bundle) return fn(); const list = bundle = []; let r; try { r = fn(); } catch (e) { bundle = null; for (const q of list.reverse()) applyEntry(q, -1); throw e; } finally { bundle = null; }
   if (list.length) pushUndo(list.length > 1 ? { type: 'multi', aid: null, entries: list } : list[0], label); return r;
 }
 // Adding or deleting a whole thing is a step like any other. While it is gone, its entry holds it, with everything in it.

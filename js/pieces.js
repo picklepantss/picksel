@@ -17,7 +17,7 @@ const PIECES = (() => {
   const TIMES = { day: ['Day', 'DAY', 0], evening: ['Evening', 'DUSK', 0], night: ['Night', 'NIGHT', 1] };
   const far = (h, cols, more) => b => { const H = h - 10; Green.palm(b, 150, H - 160, 60, 150, { seed: 3 }); Green.palm(b, 560, H - 140, 52, 130, { seed: 8 }); T.minaret(b, 420, H - 190, 34, 190, { color: more.lit ? 'stone' : 'cream', light: more.lit }); for (const [x, w, q, s, c] of [[0, 120, 70, 3, 0], [110, 90, 96, 5, 1], [230, 130, 78, 7, 2], [350, 80, 60, 9, 3], [450, 110, 84, 11, 1], [590, 100, 72, 13, 0], [680, 80, 100, 15, 2]]) T.house(b, x, H - q, w, q, { color: cols[c], seed: s, floors: 2, windows: Math.round(w / 34), extras: 0, grille: '', lit: more.lit ? .4 : 0 }); };
   const old = (style, name, w, h) => ({ name, in: 'Houses and walls', size: [w, h], least: [24, 26], rank: 4, at: 'wall', vary: 1, o: { seed: 1 }, px: (w, h, o) => { const pen = pixelPen(w, h); paintHouse(pen, 0, 0, w, h, style, 341 + o.seed * 1019); return pen.px; }, looks: [] });
-  const item = (name, what, o = {}) => ({ name, in: 'To collect', size: [14, 14], rank: 14, at: 'floor', fixed: 1, front: 1, o: {}, film: () => Pets.itemSprite(name, what, { k: 'pickup', ...o }), looks: [] });
+  const item = (name, what, o = {}) => ({ name, in: 'To collect', size: [14, 14], rank: 14, at: 'floor', fixed: 1, front: 1, o: {}, film: () => Pets.itemSprite(name, what, { k: 'pickup', shine: 'self', ...o }), looks: [] });
   return {
     /* ---------- houses and walls ---------- */
     house: { name: 'House', in: 'Houses and walls', size: [226, 190], least: [48, 44], pad: [2, 40, 2, 0], rank: 4, at: 'wall', vary: 1, o: { seed: 4, color: 'sand', floors: 0, windows: 0, grille: 'brown', roof: 'both', lit: 0 },
@@ -52,10 +52,10 @@ const PIECES = (() => {
     bin: { name: 'Bin', in: 'Street', size: [50, 48], least: [16, 16], pad: [2, 2, 5, 5], rank: 11, at: 'floor', o: { color: 'green' }, draw: (b, x, y, w, h, o) => T.bin(b, x, y, w, h, o), looks: [paint('color', 'Color')] },
     crate: { name: 'Fruit crate', in: 'Street', size: [28, 20], least: [14, 10], pad: [2, 3, 4, 4], rank: 11, at: 'floor', o: { seed: 1, fruit: 'orange' }, draw: (b, x, y, w, h, o) => T.crate(b, x, y, w, h, { seed: o.seed, fruit: T.C[o.fruit] || o.fruit }), looks: [paint('fruit', 'Fruit')] },
     freezer: { name: 'Ice cream freezer', in: 'Street', size: [46, 36], least: [28, 22], pad: [2, 2, 6, 6], rank: 11, at: 'floor', o: { color: 'blue' }, draw: (b, x, y, w, h, o) => T.freezer(b, x, y, w, h, o), looks: [paint('color', 'Color')] },
-    bump: { name: 'Speed bump', in: 'Street', size: [54, 10], least: [20, 4], wide: .185, pad: [2, 2, 2, 2], rank: 11, at: 'floor', o: {}, role: { k: 'spring', power: 2 }, draw: (b, x, y, w, h) => T.hump(b, x, y, w, h), looks: [] },
-    cone: { name: 'Cone', in: 'Street', size: [18, 26], least: [10, 14], ratio: .7, pad: [2, 2, 2, 2], rank: 11, at: 'floor', o: {}, role: { k: 'hazard' }, draw: (b, x, y, w, h) => T.cone(b, x, y, w, h), looks: [] },
+    bump: { name: 'Speed bump', in: 'Street', size: [54, 10], least: [20, 4], wide: .185, pad: [2, 2, 2, 2], rank: 11, at: 'floor', o: {}, role: { k: 'spring', power: 2, shine: 'self' }, draw: (b, x, y, w, h) => T.hump(b, x, y, w, h), looks: [] },
+    cone: { name: 'Cone', in: 'Street', size: [18, 26], least: [10, 14], ratio: .7, pad: [2, 2, 2, 2], rank: 11, at: 'floor', o: {}, role: { k: 'hazard', shine: 'self' }, draw: (b, x, y, w, h) => T.cone(b, x, y, w, h), after: a => { const { w, h } = a.made || { w: a.w - 4, h: a.h - 4 }; a.role.area = [a.foot[0] + Math.round(w * .24), a.foot[1] - Math.round(h * .74), Math.max(2, Math.round(w * .56)), Math.round(h * .68)]; }, looks: [] }, // only its middle hurts, and it is seen at night
     floodlight: { name: 'Floodlight', in: 'Street', size: [46, 216], least: [26, 70], ratio: .21, rank: 8, at: 'wall', o: {}, role: { ...seen, shine: 'down', wide: 4.2, tint: '#dfe9ff' }, draw: (b, x, y, w, h) => T.floodlight(b, x, y, w, h, { on: 1 }), looks: [] },
-    pitch: { name: 'Football pitch', in: 'Street', size: [660, 180], least: [200, 100], rank: 4, at: 'pitch', whole: 1, o: { seed: 3 }, draw: (b, x, y, w, h, o) => T.pitch(b, x, y, w, h, { ground: Math.round(h * .55), seed: o.seed }), looks: [] },
+    pitch: { name: 'Football pitch', in: 'Street', size: [660, 180], least: [200, 100], rank: 4, at: 'pitch', whole: 1, o: { seed: 3, ground: 0 }, draw: (b, x, y, w, h, o) => T.pitch(b, x, y, w, h, { ground: clamp(o.ground || Math.round(h * .55), 10, h - 20), seed: o.seed }), looks: [] }, // ground: how high its sand reaches, up to where the street begins
     goal: { name: 'Football goal', in: 'Street', size: [84, 62], least: [30, 24], pad: [2, 2, 2, 2], rank: 11, at: 'floor', o: {}, role: { k: 'goal' }, draw: (b, x, y, w, h) => T.net(b, x, y, w, h), looks: [] },
     /* ---------- green ---------- */
     tree: { name: 'Tree', in: 'Green', size: [180, 226], least: [40, 50], pad: [6, 4, 6, 2], rank: 9, at: 'wall', vary: 1, o: { seed: 3, leaves: '' }, draw: (b, x, y, w, h, o) => Green.tree(b, x, y, w, h, { seed: o.seed, ...(o.leaves ? { leaves: SEASON[o.leaves] } : {}) }), looks: [pick('leaves', 'Leaves', [['', 'Green'], ['dry', 'Autumn'], ['bloom', 'Blossom']])] },
@@ -73,12 +73,13 @@ const PIECES = (() => {
     faraway: { name: 'Far houses', in: 'Sky and far away', size: [760, 200], rank: 2, at: 'room', whole: 1, role: { ...seen, far: .55, loop: 1 }, o: { time: 'day' }, draw: (b, x, y, w, h, o) => far(h, o.time === 'night' ? ['stone', 'gray', 'stone', 'gray'] : ['tan', 'stone', 'sand', 'pink'], { lit: o.time === 'night' ? 1 : 0 })(b), after: (a, o) => { if (o.time !== 'night') Kit.haze(a, o.time === 'evening' ? 'd9a58c' : '9fb6d6', .34); }, looks: [pick('time', 'Time of day', Object.entries(TIMES).map(([k, [n]]) => [k, n]))] },
     city: { name: 'City skyline', in: 'Sky and far away', size: [320, 384], rank: 0, at: 'room', role: { ...seen, far: .85, loop: 1 }, o: { seed: 1, time: 'Night' }, px: (w, h, o) => { const pen = pixelPen(w, h); paintSkyline(pen, w, h, o.time, o.seed); return pen.px; }, looks: [pick('time', 'Time of day', [['Dawn', 'Dawn'], ['Dusk', 'Dusk'], ['Night', 'Night']])] },
     /* ---------- people, animals, things to collect ---------- */
-    person: { name: 'Person', in: 'People', size: [48, 60], rank: 12, at: 'floor', fixed: 1, one: 1, o: { look: {}, moves: null, ground: 9 }, film: o => People.sprite('Person', o.look, o.moves || ['Idle', 'Talk'], { k: 'talk' }, o.ground), page: 'person', looks: [] },
+    person: { name: 'Person', in: 'People', size: [48, 60], rank: 12, at: 'floor', fixed: 1, one: 1, o: { look: {}, moves: null, ground: 9 }, film: o => People.sprite('Person', o.look, resting(o.moves || ['Idle', 'Talk']), { k: 'talk' }, o.ground), page: 'person', looks: [] },
     cat: { name: 'Cat', in: 'Animals', size: [40, 28], rank: 12, at: 'floor', fixed: 1, o: { coat: 'tabby', does: 'Idle' }, film: o => Pets.catSprite('Cat', o.coat, [...new Set([o.does, 'Idle', 'Walk', 'Eat'])]), looks: [pick('coat', 'Fur', [['tabby', 'Gray stripes'], ['ginger', 'Ginger'], ['black', 'Black'], ['white', 'White']]), pick('does', 'Does', [['Idle', 'Sits'], ['Stand', 'Stands'], ['Eat', 'Eats'], ['Walk', 'Walks']])] },
     pigeon: { name: 'Pigeon', in: 'Animals', size: [14, 11], rank: 12, at: 'floor', fixed: 1, o: { does: 'Idle' }, film: o => Pets.birdSprite('Pigeon', [...new Set([o.does, 'Idle', 'Fly'])]), looks: [pick('does', 'Does', [['Idle', 'Pecks'], ['Fly', 'Flies']])] },
     ball: item('Football', 'ball'), riyal: item('Money', 'riyal'), icecream: item('Ice cream', 'icecream'), chips: item('Chips', 'chips', { show: 'some' }), can: item('Cold drink', 'can', { show: 'some' }), bread: item('Bread', 'bread', { show: 'some' }), bottle: item('Water', 'bottle', { show: 'some' }), bag: item('Shopping bag', 'bag', { show: 'some' }), key: item('Key', 'key', { show: 'some' }),
   };
 })();
+const resting = l => l.some(m => (Array.isArray(m) ? m[2] || m[0] : m) === 'Idle') ? l : l.map((m, i) => i ? m : Array.isArray(m) ? [m[0], m[1] || {}, 'Idle'] : [m, {}, 'Idle']); // the first thing somebody does is what they do all the time
 const SEASON = { dry: ['5f2f22', '8c4327', 'b5602c', 'd98a3a', 'f0bd5c'], bloom: ['7a3f5c', 'a8587a', 'd07f9a', 'eba9ba', 'fbd9dc'] };
 
 /* ---------- making one ---------- */
@@ -87,13 +88,35 @@ function fitPiece(by, w, h) {
   const P = PIECES[by], [lw, lh] = P.least || [4, 4]; if (P.fixed) return P.size.slice(); w = clamp(Math.round(w), lw, 2048); h = clamp(Math.round(h), lh, 2048);
   if (P.wide) h = Math.max(lh, Math.round(w * P.wide)); else if (P.ratio) w = Math.max(lw, Math.round(h * P.ratio)); return [w, h];
 }
+// A recipe as it is kept: a size that fits, only the choices that differ from the usual ones, and nothing a strange file could bring along.
+const MOST = { seed: 99999, floors: 12, windows: 24, n: 12, thick: 6, wear: 4, ground: 2048, cab: 2 }, inkOk = c => typeof c === 'string' && (Object.hasOwn(Town.C, c) || /^[0-9a-f]{6}$/i.test(c));
+const ONE_OF = { hair: ['curly', 'short', 'buzz', 'long', 'tail', 'none', 'ghutra', 'scarf'], top: ['shirt', 'sweater', 'thobe', 'dress', 'abaya'], stripes: ['', 'vertical', 'hoops', 'half', 'band'], legs: ['shorts', 'pants'], shoes: ['sneakers', 'sandals', 'none'], extra: ['', 'beard', 'stache', 'cap', 'glasses'] };
+function cleanLook(l) { // how somebody looks: only what is different from anybody
+  const D = People.LOOK, out = {}; for (const k of Object.keys(D)) {
+    if (!l || typeof l !== 'object' || !Object.hasOwn(l, k)) continue; let v = l[k]; if (/Color$|^skin$|^trim$/.test(k)) { if (typeof v === 'string') v = v.replace('#', ''); if (Object.hasOwn(Town.C, v)) v = Town.C[v]; if (!inkOk(v) && !(k === 'trim' && v === '')) continue; } else if (ONE_OF[k]) { if (!ONE_OF[k].includes(v)) continue; } else if (k === 'face') { if (!Object.hasOwn(People.FACE, v)) continue; }
+    else if (k === 'number') { v = v === '' || v == null || !Number.isFinite(+v) ? '' : clamp(Math.round(+v), 0, 99); } else if (k === 'socks') v = v ? 1 : 0; else { v = +v; if (!Number.isFinite(v)) continue; v = clamp(v, .7, 1.4); } if (v !== D[k]) out[k] = v;
+  } return out;
+}
+function cleanMoves(l) { // ['Idle', ['Eat', { hold: 'can' }, 'Idle']]: a movement, what is different in it, and the name it goes by
+  if (!Array.isArray(l)) return null; const pose = q => { const o = {}; for (const k of Object.keys(q && typeof q === 'object' ? q : {})) { const v = q[k]; if (['arm', 'far', 'leg', 'back'].includes(k)) { if (Array.isArray(v) && v.length < 4 && v.every(Number.isFinite)) o[k] = v.map(x => clamp(x, -400, 400)); } else if (k === 'hold') { if (Object.hasOwn(People.HOLD, v)) o[k] = v; } else if (k === 'face') { if (Object.hasOwn(People.FACE, v)) o[k] = v; } else if (k === 'view') { if (['side', 'front', 'back'].includes(v)) o[k] = v; } else if (['lean', 'nod', 'dx', 'up', 'seat', 'sink', 'mirror', 'cross'].includes(k) && Number.isFinite(v)) o[k] = clamp(v, -90, 90); } return o; };
+  const out = l.slice(0, 24).map(m => { const [n, more, tag] = Array.isArray(m) ? m : [m]; if (!Object.hasOwn(People.MOVES, n)) return null; const q = pose(more), t = typeof tag === 'string' && tag ? tag.slice(0, 40) : n; return Object.keys(q).length || t !== n ? [n, q, t] : n; }).filter(Boolean); return out.length ? out : null;
+}
+function cleanMade({ by, w, h, o }) {
+  const P = PIECES[by], out = {}; [w, h] = fitPiece(by, Number.isFinite(w) ? w : P.size[0], Number.isFinite(h) ? h : P.size[1]);
+  for (const k of Object.keys(P.o)) { // always in the same order, so that equal recipes read the same
+    if (!o || typeof o !== 'object' || !Object.hasOwn(o, k)) continue; const d = P.o[k], paint = P.looks.some(l => l[0] === k && l[2] === 'paint'); let v = o[k];
+    if (by === 'person' && k === 'look') v = cleanLook(v); else if (k === 'moves') v = cleanMoves(v); else if (k === 'boys') v = Array.isArray(v) ? v.slice(0, 5).map(cleanLook) : d; else if (paint) { if (typeof v === 'string') v = v.replace('#', ''); if (!inkOk(v)) continue; } else if (typeof d === 'number') { v = v === true ? 1 : v === false ? 0 : +v; if (!Number.isFinite(v)) continue; v = clamp(v, 0, MOST[k] ?? 40); } else { v = String(v ?? '').slice(0, 160); const pick = P.looks.find(l => l[0] === k && l[2] === 'pick'); if (pick && !pick[3].some(q => q[0] === v)) continue; }
+    if (v != null && !same(v, d)) out[k] = v;
+  } return { by, w, h, o: out };
+}
+const sameRecipe = (a, b) => a.by === b.by && a.w === b.w && a.h === b.h && same(a.o, b.o);
 const pieceSet = made => ({ ...PIECES[made.by].o, ...made.o }); // everything that can be chosen, as it is now
 // A recipe → a sprite. foot is the lower left corner of the box; what sticks out of it is part of the picture all the same.
 function makePiece({ by, w, h, o = {} }, name) {
-  const P = PIECES[by]; if (!P) throw new Error('There is no piece called ' + by); [w, h] = fitPiece(by, w || P.size[0], h || P.size[1]); const q = { ...P.o, ...o }, role = clone(P.role || { k: 'scenery' }); let a;
+  const P = PIECES[by]; if (!P) throw new Error('There is no piece called ' + by); const made = cleanMade({ by, w: w || P.size[0], h: h || P.size[1], o }); [w, h] = [made.w, made.h]; const q = pieceSet(made), role = clone(P.role || { k: 'scenery' }); let a;
   if (P.film) a = P.film(q, w, h); else if (P.px) { a = mkAsset(w, h, P.name); a.layers[0].cels[0] = P.px(w, h, q).slice(); a.layers[0].name = P.name; a.role = role; a.foot = [0, h]; }
   else { const [l, t, r, b] = P.pad || [0, 0, 0, 0], up = P.up || 0; a = Kit.piece(P.name, w + l + r, h + up + t + b, d => P.draw(d, l, t, w, h + up, q), { foot: [l, t + up + h], role, whole: P.whole }); }
-  if (P.after) P.after(a, q); a.name = name || P.name; a.made = { by, w, h, o: clone(o) }; return a;
+  if (P.after) P.after(a, q); a.name = name || P.name; a.made = made; a.made.sum = pieceSum(a); return a;
 }
 // Several pictures: the car that somebody drives, with friends in the back, and leaves that fall.
 const RIDE = [[{ arm: [20, 60], far: [40, 80] }, { arm: [-128, -160], far: [124, 158] }, 'back'], [{ arm: [40, 118], face: 'grin' }, { arm: [-120, -166], far: [128, 160] }, 'front'], [{ face: 'talk' }, { lean: -6, arm: [-126, -164], far: [118, 150] }, 'side'], [{ arm: [30, 100] }, { arm: [-124, -160], far: [126, 160] }, 'front'], [{ stand: 1, arm: [70, 96], far: [60, 90], face: 'grin' }, { stand: 1, lean: -4, arm: [-118, -160], far: [116, 150] }, 'side']];

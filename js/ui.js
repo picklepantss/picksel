@@ -83,7 +83,7 @@ function placeRows(b, was = {}) {
     const a = s.children[on].getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += a.right > q.right ? a.right - q.right + 40 : a.left < q.left ? a.left - q.left - 40 : 0;
   }
 }
-function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset', 'area'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
+function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset', 'area', 'look'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
 function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had) finishSwatchEdit(true); if (had && typeof sheetGone === 'function') sheetGone(); }
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
 $('sheetBack').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>`; $('sheetBack').onclick = popSheet; $('sheetUndo').innerHTML = I('undo'); $('sheetUndo').onclick = () => { undo(); renderSheet(); };

@@ -21,6 +21,23 @@ function pickselEngine() {
     switch: { ch: 1, how: 'step' },
     zone: {},
   };
+  /* Lamps. While a room wears a mood, what shines shows the colors of the day around it, in a few hard steps and on the same pixels.
+     around: a ball of light · down: a street lamp · ahead: a torch or a headlight, and whoever carries it is seen a little better · self: only its own colors stay. */
+  const beams = new Map();
+  function beam(doc, kind, r, len, color) { // [picture, where its lamp is in it]
+    const k = kind + r + ':' + len + color, had = beams.get(k); if (had) return had; const c = doc.createElement('canvas'), rgb = [1, 3, 5].map(i => parseInt(color.substr(i, 2), 16)), steps = [[1, .3], [.74, .55], [.46, .85]]; let W = r * 2 + 1, H = W, at = [r, r], how;
+    if (kind === 'around') how = (x, y) => { const d = Math.hypot(x - r, y - r) / r; return d; };
+    else { const pool = Math.max(3, Math.round(r * .2)), A = kind === 'down' ? len : r * 3, half = y => Math.max(2.5, r * .07) + (r - r * .07) * y / A; W = r * 2 + 13; H = A + pool + 1; at = [r + 6, 0]; how = (x, y) => { const u = Math.abs(x - r - 6), q = kind === 'down' ? Math.hypot(u / (r + 5), (y - A) / pool) : 9, v = y <= A ? u / half(y) * (kind === 'down' ? 1 : .55 + .45 * y / A) + (kind === 'down' ? 0 : Math.max(0, y / A - .55) * 1.1) : 9; return Math.min(q <= 1 ? q * .8 : 9, v <= 1 ? .5 + v * .5 : 9, Math.hypot(u, y) / 9 * .7); }; }
+    const lie = kind === 'ahead'; c.width = lie ? H : W; c.height = lie ? W : H; const g = c.getContext('2d'), d = g.createImageData(c.width, c.height);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = how(x, y); if (v > 1) continue; let q = 0; for (const [e, p] of steps) if (v <= e) q = p; const i = (lie ? x * H + y : y * W + x) * 4; d.data[i] = rgb[0]; d.data[i + 1] = rgb[1]; d.data[i + 2] = rgb[2]; d.data[i + 3] = 255 * q; }
+    g.putImageData(d, 0, 0); if (beams.size > 60) beams.clear(); const out = [c, lie ? [0, r + 6] : at]; beams.set(k, out); return out;
+  }
+  function lampSpot(px, w, h, box, way, color) { // the light comes from the brightest spot of the drawing; a headlight sits at the front
+    const [bx, by, bw, bh] = box || [0, 0, w, h], from = way === 'ahead' ? bx + bw - Math.max(2, Math.round(bw * .08)) : bx, to = way === 'down' ? by + Math.ceil(bh * .35) : by + bh, many = new Map(), l = i => { const c = color(i); return (c & 255) * .3 + (c >> 8 & 255) * .59 + (c >> 16 & 255) * .11; }; let top = 0, n = 0, X = 0, Y = 0;
+    for (let y = by; y < to; y++) for (let x = from; x < bx + bw; x++) { const i = px[y * w + x]; if (i) many.set(i, (many.get(i) || 0) + 1); } const lum = new Map(); for (const [i, k] of many) { const v = l(i); lum.set(i, v); if (k > 3 && v > top) top = v; }
+    for (let y = by; y < to; y++) for (let x = from; x < bx + bw; x++) { const i = px[y * w + x]; if (i && lum.get(i) >= top - 14) { n++; X += x; Y += y; } } return n ? [Math.round(X / n), Math.round(Y / n)] : [bx + (bw >> 1), by + (bh >> 1)];
+  }
+
   // Clip names people use for what a thing does, and what stands in while there is none.
   const CLIPS = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall'], climb: ['climb'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide'], push: ['push'], swim: ['swim'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead'], on: ['on', 'open', 'active'], off: ['off', 'closed'], talk: ['talk'] };
   const ALSO = { fall: ['jump'], climb: ['run', 'walk'], wall: ['fall', 'jump'], push: ['run', 'walk'], swim: ['run', 'walk', 'jump'], die: ['hurt'], off: ['idle'], talk: ['idle'] };
@@ -921,25 +938,11 @@ function pickselEngine() {
       const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
       for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
     }
-    /* Lamps. While a room wears a mood, what shines shows the colors of the day around it, in a few hard steps and on the same pixels.
-       around: a ball of light · down: a street lamp · ahead: a torch or a headlight, and whoever carries it is seen a little better · itself: only its own colors stay. */
-    const beams = new Map(), pads2 = {}; // pads2: two more canvases as large as the view
-    function beam(kind, r, len, color) { // [picture, where its lamp is in it]
-      const k = kind + r + ':' + len + color, had = beams.get(k); if (had) return had; const c = doc.createElement('canvas'), rgb = [1, 3, 5].map(i => parseInt(color.substr(i, 2), 16)), steps = [[1, .3], [.74, .55], [.46, .85]]; let W = r * 2 + 1, H = W, at = [r, r], how;
-      if (kind === 'around') how = (x, y) => { const d = Math.hypot(x - r, y - r) / r; return d; };
-      else { const pool = Math.max(3, Math.round(r * .2)), A = kind === 'down' ? len : r * 3, half = y => Math.max(2.5, r * .07) + (r - r * .07) * y / A; W = r * 2 + 13; H = A + pool + 1; at = [r + 6, 0]; how = (x, y) => { const u = Math.abs(x - r - 6), q = kind === 'down' ? Math.hypot(u / (r + 5), (y - A) / pool) : 9, v = y <= A ? u / half(y) * (kind === 'down' ? 1 : .55 + .45 * y / A) + (kind === 'down' ? 0 : Math.max(0, y / A - .55) * 1.1) : 9; return Math.min(q <= 1 ? q * .8 : 9, v <= 1 ? .5 + v * .5 : 9, Math.hypot(u, y) / 9 * .7); }; }
-      const lie = kind === 'ahead'; c.width = lie ? H : W; c.height = lie ? W : H; const g = c.getContext('2d'), d = g.createImageData(c.width, c.height);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = how(x, y); if (v > 1) continue; let q = 0; for (const [e, p] of steps) if (v <= e) q = p; const i = (lie ? x * H + y : y * W + x) * 4; d.data[i] = rgb[0]; d.data[i + 1] = rgb[1]; d.data[i + 2] = rgb[2]; d.data[i + 3] = 255 * q; }
-      g.putImageData(d, 0, 0); if (beams.size > 60) beams.clear(); const out = [c, lie ? [0, r + 6] : at]; beams.set(k, out); return out;
-    }
-    function lampOf(sp, way) { // the light comes from the brightest spot of the drawing; a headlight sits at the front
-      const m = sp.lamp || (sp.lamp = {}); if (m[way]) return m[way]; const [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], pal = pack.pals[0], from = way === 'ahead' ? bx + bw - Math.max(2, Math.round(bw * .08)) : bx, to = way === 'down' ? by + Math.ceil(bh * .35) : by + bh; let top = 0, n = 0, X = 0, Y = 0; const many = new Map(), l = c => (c & 255) * .3 + (c >> 8 & 255) * .59 + (c >> 16 & 255) * .11;
-      for (let y = by; y < to; y++) for (let x = from; x < bx + bw; x++) { const i = sp.px[y * sp.w + x]; if (i) many.set(i, (many.get(i) || 0) + 1); } for (const [i, k] of many) if (k > 3 && l(pal[i]) > top) top = l(pal[i]);
-      for (let y = by; y < to; y++) for (let x = from; x < bx + bw; x++) { const i = sp.px[y * sp.w + x]; if (i && l(pal[i]) >= top - 14) { n++; X += x; Y += y; } } return m[way] = n ? [Math.round(X / n), Math.round(Y / n)] : [bx + (bw >> 1), by + (bh >> 1)];
-    }
+    const pads2 = {}; // two more canvases as large as the view
+    const lampOf = (sp, way) => { const m = sp.lamp || (sp.lamp = {}); return m[way] || (m[way] = lampSpot(sp.px, sp.w, sp.h, sp.box, way, i => pack.pals[0][i])); };
     function lamps(cx, cy) { // [picture, x, y, turned]
       const out = []; for (const e of w.ents) {
-        const p = e.p, way = p.shine; if (!way || way === 'self' || e.s < 0 || unseen(e) || e.hid || (e.k === 'switch' && !e.on)) continue; const sp = pack.sprites[e.s], [x, y] = shown(e), [lx, ly] = lampOf(sp, way), r = Math.max(4, Math.round((p.wide || 3) * w.U * (p.flick && !pack.calm ? [1, .97, 1.02, .95, .99, 1.03][(w.t >> 3) * 5 % 6] : 1))), X = x + (e.flip ? sp.w - 1 - lx : lx), Y = y + ly, [c, at] = beam(way, r, way === 'down' ? Math.max(8, y + (sp.box ? sp.box[1] + sp.box[3] : sp.h) - Y) : 0, p.tint || '#ffd99a');
+        const p = e.p, way = p.shine; if (!way || way === 'self' || e.s < 0 || unseen(e) || e.hid || (e.k === 'switch' && !e.on)) continue; const sp = pack.sprites[e.s], [x, y] = shown(e), [lx, ly] = lampOf(sp, way), r = Math.max(4, Math.round((p.wide || 3) * w.U * (p.flick && !pack.calm ? [1, .97, 1.02, .95, .99, 1.03][(w.t >> 3) * 5 % 6] : 1))), X = x + (e.flip ? sp.w - 1 - lx : lx), Y = y + ly, [c, at] = beam(doc, way, r, way === 'down' ? Math.max(8, y + (sp.box ? sp.box[1] + sp.box[3] : sp.h) - Y) : 0, p.tint || '#ffd99a');
         const put = (c, X, Y, back) => { if (X < cx + vw && Y < cy + vh && X + c.width > cx && Y + c.height > cy) out.push([c, X, Y, back]); }, back = way === 'ahead' && e.flip; put(c, back ? X - c.width + 1 : X - at[0], Y - at[1], back);
       } return out;
     }
@@ -1048,6 +1051,6 @@ function pickselEngine() {
     };
     prep(); layout(); if (opt.title) title(); else { mode = 'play'; flush(); layout(); } raf = requestAnimationFrame(frame); root.focus({ preventScroll: true }); return api;
   }
-  return { ROLES, CLIPS, ONCE, clipsOf, clipFor, world, mount, picture, measure, wrap, pages, letter, signs, text, sound, EV };
+  return { ROLES, CLIPS, ONCE, clipsOf, clipFor, world, mount, picture, measure, wrap, pages, letter, signs, text, sound, beam, lampSpot, EV };
 }
 const PK = pickselEngine();

@@ -114,7 +114,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 window.addEventListener('pagehide', () => saveNow());
 function hydrateAsset(a) {
   a.kind = a.kind || 'sprite'; a.tags = a.tags || []; a.tile = a.tile || { w: 16, h: 16 }; a.ref = a.ref || null; a.frames = a.frames && a.frames.length ? a.frames : [{ dur: 100 }];
-  a.id = a.id || nid(); a.name = a.name || 'Sprite';
+  a.id = a.id || nid(); a.name = a.name || 'Sprite'; if (a.foot && !(a.foot.length === 2 && a.foot.every(Number.isFinite))) delete a.foot; if (a.made) { const m = a.made; if (a.foot && Object.hasOwn(PIECES, m.by)) a.made = { ...cleanMade(m), sum: String(m.sum || '') }; else delete a.made; }
   if (a.kind === 'map') { a.tiles = a.tiles instanceof Int16Array ? a.tiles : Int16Array.from(a.tiles || new Array(a.cols * a.rows).fill(-1)); }
   for (const l of a.layers) { l.id = l.id || nid(); l.cels = l.cels || []; while (l.cels.length < a.frames.length) l.cels.push(null); l.opacity = l.opacity ?? 255; l.visible = l.visible !== false; }
   return bindPalette(a);

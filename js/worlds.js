@@ -60,18 +60,22 @@ function tilesEnd(s) {
 function cycleCollision(ts, t) {
   setCollision(ts, t, COLL[(COLL.indexOf((ts.tileProps || {})[t] || null) + 1) % COLL.length]);
 }
+const UNSEEN_TILES = { solid: 'Solid, not drawn', oneway: 'To stand on, not drawn', hurt: 'Hurts, not drawn', ladder: 'To climb, not drawn', water: 'Water, not drawn' };
+// What a tile does, over its picture: red cannot be walked through, a blue edge carries, orange hurts.
+function tileMark(ctx, X, Y, tw, th, z, p) {
+  if (p === 'solid') { ctx.fillStyle = 'rgba(255,70,90,.32)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(255,70,90,.9)'; ctx.strokeRect(X + .5, Y + .5, tw - 1, th - 1); }
+  else if (p === 'oneway') { ctx.fillStyle = 'rgba(70,160,255,.95)'; ctx.fillRect(X, Y, tw, Math.max(2, z * .6)); }
+  else if (p === 'hurt') { ctx.fillStyle = 'rgba(255,176,32,.35)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(255,176,32,.95)'; ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = X + tw * i / 3; ctx.moveTo(x, Y + th); ctx.lineTo(x + tw / 6, Y + th * .35); ctx.lineTo(x + tw / 3, Y + th); } ctx.stroke(); }
+  else if (p === 'water') { ctx.fillStyle = 'rgba(60,200,255,.28)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(120,225,255,.95)'; ctx.beginPath(); for (const y of [.3, .65]) { ctx.moveTo(X, Y + th * y); for (let i = 1; i <= 4; i++) ctx.quadraticCurveTo(X + tw * (i - .5) / 4, Y + th * (y + (i % 2 ? -.14 : .14)), X + tw * i / 4, Y + th * y); } ctx.stroke(); }
+  else if (p === 'ladder') { ctx.strokeStyle = 'rgba(155,211,90,.95)'; ctx.beginPath(); for (const x of [.25, .75]) { ctx.moveTo(X + tw * x, Y); ctx.lineTo(X + tw * x, Y + th); } for (const y of [.2, .5, .8]) { ctx.moveTo(X + tw * .25, Y + th * y); ctx.lineTo(X + tw * .75, Y + th * y); } ctx.stroke(); }
+}
+function markTile(c, p) { c.width = c.height = 36; tileMark(c.getContext('2d'), 0, 0, 36, 36, 5, p); }
 function drawCollision(ctx) {
-  const show = S.showColl || (S.tool === 'tiles' && S.tileMode === 'collide');
+  const show = S.showColl || (S.tool === 'tiles' && (S.tileMode === 'collide' || (doc.kind === 'map' && isUnseen(tsOf(doc))))); // ground that is not drawn is marked while one builds with it
   if (!show || (doc.kind !== 'map' && doc.kind !== 'tileset')) return;
   const ts = doc.kind === 'map' ? tsOf(doc) : doc; if (!ts || !ts.tileProps) return;
   const z = view.zoom, tw = doc.tile.w * z, th = doc.tile.h * z;
-  const mark = (X, Y, p) => {
-    if (p === 'solid') { ctx.fillStyle = 'rgba(255,70,90,.32)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(255,70,90,.9)'; ctx.strokeRect(X + .5, Y + .5, tw - 1, th - 1); }
-    else if (p === 'oneway') { ctx.fillStyle = 'rgba(70,160,255,.95)'; ctx.fillRect(X, Y, tw, Math.max(2, z * .6)); }
-    else if (p === 'hurt') { ctx.fillStyle = 'rgba(255,176,32,.35)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(255,176,32,.95)'; ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = X + tw * i / 3; ctx.moveTo(x, Y + th); ctx.lineTo(x + tw / 6, Y + th * .35); ctx.lineTo(x + tw / 3, Y + th); } ctx.stroke(); }
-    else if (p === 'water') { ctx.fillStyle = 'rgba(60,200,255,.28)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(120,225,255,.95)'; ctx.beginPath(); for (const y of [.3, .65]) { ctx.moveTo(X, Y + th * y); for (let i = 1; i <= 4; i++) ctx.quadraticCurveTo(X + tw * (i - .5) / 4, Y + th * (y + (i % 2 ? -.14 : .14)), X + tw * i / 4, Y + th * y); } ctx.stroke(); }
-    else if (p === 'ladder') { ctx.strokeStyle = 'rgba(155,211,90,.95)'; ctx.beginPath(); for (const x of [.25, .75]) { ctx.moveTo(X + tw * x, Y); ctx.lineTo(X + tw * x, Y + th); } for (const y of [.2, .5, .8]) { ctx.moveTo(X + tw * .25, Y + th * y); ctx.lineTo(X + tw * .75, Y + th * y); } ctx.stroke(); }
-  };
+  const mark = (X, Y, p) => tileMark(ctx, X, Y, tw, th, z, p);
   if (doc.kind === 'map') { for (let cy = 0; cy < doc.rows; cy++) for (let cx = 0; cx < doc.cols; cx++) { const t = tileBase(ts, doc.tiles[cy * doc.cols + cx]); if (t >= 0 && ts.tileProps[t]) mark(view.ox + cx * tw, view.oy + cy * th, ts.tileProps[t]); } }
   else { const cols = tsCols(ts); for (const [t, p] of Object.entries(ts.tileProps)) mark(view.ox + (t % cols) * tw, view.oy + Math.floor(t / cols) * th, p); }
 }
@@ -118,9 +122,9 @@ function tileTray(w) {
   }
   for (let t = 0; t < n; t++) {
     if (parts.has(t) && t !== S.tileIdx) continue;
-    const { c, empty } = tileCanvas(ts, t, src); if (empty && t !== S.tileIdx) continue;
+    const { c, empty } = tileCanvas(ts, t, src), does = empty && (ts.tileProps || {})[t]; if (empty && !does && t !== S.tileIdx) continue; const name = does ? UNSEEN_TILES[does] : 'Tile ' + (t + 1); if (does) markTile(c, does);
     c.style.width = c.style.height = '36px';
-    const b = h('button', { class: 'tr' + (S.tileIdx === t ? ' on' : ''), title: 'Tile ' + (t + 1), 'aria-label': 'Tile ' + (t + 1) }, c);
+    const b = h('button', { class: 'tr' + (S.tileIdx === t ? ' on' : ''), title: name, 'aria-label': name }, c);
     b.onclick = () => use(t);
     w.append(b);
   }

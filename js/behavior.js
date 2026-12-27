@@ -94,6 +94,7 @@ function behaviorSheet(b, st) {
   if (st.roles) b.append(h('h4', {}, 'What is it?'), h('div', { class: 'gRoles' }, Object.entries(ROLE_NAMES).map(([r, [name, hint]]) => h('button', { type: 'button', class: 'gRole' + (r === k ? ' on' : ''), 'aria-pressed': r === k ? 'true' : 'false', onclick: () => { st.roles = false; setRole(a, one ? o : null, room, r); renderSheet(); } }, iconBox(r), h('b', {}, name), h('small', {}, hint)))));
   else b.append(h('button', { type: 'button', class: 'gWhat', onclick: () => { st.roles = true; renderSheet(); } }, iconBox(k), h('span', {}, h('b', {}, ROLE_NAMES[k][0]), h('small', {}, ROLE_TIPS[k] || ROLE_NAMES[k][1])), h('em', {}, 'Change')));
   const box = h('div', { class: 'gDials' }); const talks = [...(a.rules || []), ...((one && o.r) || [])].some(r => (r.on || {}).e === 'use'); for (const d of DIALS[k] || []) { const el = dial(p, d, set, { now: now_, a, k, talks, back: q => backDoor(room, o, q), fresh: () => { if (roomBehind(room, o, a, set) && o) st.one = true; renderSheet(); } }); if (el) box.append(el); } b.append(box);
+  if (k !== 'zone') lightFields(b, k, now_, set);
   if (k !== 'player') b.append(toggleRow('Hidden at first', 'A rule can bring it in', () => !!now_().hid, x => set('hid', x ? 1 : undefined)));
   if (k !== 'zone') { const pics = pictures(a); b.append(h('div', { class: 'gHead4' }, h('h4', {}, 'Animations'), btn('All', () => openMoves(a, room), 'small')), strip(...movesFor(a, p, inSide).map(q => moveTile(a, q, inSide, pics, room)))); }
   const own = one ? thingRules(room, o) : spriteRules(a); b.append(h('h4', {}, one ? 'Rules for this one' : n > 1 ? 'Rules for all of them' : 'Rules')); ruleCards(b, own);
@@ -101,7 +102,7 @@ function behaviorSheet(b, st) {
   b.append(h('div', { class: 'row gGap' }, doc !== a ? btn('Edit art', () => { closeSheet(); if (inGame()) hidePlay(); studioJump(a, 'pencil'); }, '', 'pencil') : null, !inGame() ? btn('Try it', () => { closeSheet(); openPlay(room ? '' : 'room'); }, '', 'play') : null));
 }
 function setRole(a, o, room, k) { // a house becomes a door only where its door is
-  const area = k === 'door' && !paramsOf(a, o).area ? doorwayIn(a) : null, p = { k, ...(area ? { area, ...(inSide ? {} : { solid: 1, auto: 1 }) } : {}) }, had = (a.role || {}).area;
+  const area = k === 'door' && !paramsOf(a, o).area ? doorwayIn(a) : null, p = { k, ...(area ? { area, ...(inSide ? {} : { solid: 1, auto: 1 }) } : {}) }, had = (a.role || {}).area, was = paramsOf(a, o); for (const q of ['shine', 'wide', 'tint', 'flick']) if (was[q] != null && k !== 'zone') p[q] = was[q]; // a lamp stays a lamp, whatever else it does
   if (o) return objChange(room, o.id, x => { if (roleOf(a).k === k) delete x.p; else x.p = p; }, a.name + ': ' + roleName(k)); assetEdit(a, () => { a.role = { ...(had && k !== 'zone' ? { area: had } : {}), ...p }; }, a.name + ': ' + roleName(k));
 }
 function backDoor(room, o, p) {
