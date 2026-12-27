@@ -49,11 +49,14 @@ document.addEventListener('focusin', e => { const i = e.target; if (i.matches &&
 // A few choices, all visible, one tap.
 function segField(options, value, on) {
   let cur = String(value ?? options[0][0]);
-  const many = options.reduce((n, o) => n + 4 + Math.max(44, 20 + String(o[1]).length * 7.4 + (o[2] ? 26 : 0)), 0) > 343, el = h('div', { class: 'seg', role: 'radiogroup', ...(many ? { style: `display:grid;grid-template-columns:repeat(${options.length % 3 ? 2 : 3},1fr)` } : {}) }); // more than the line of a small phone holds: rows of the same width
+  const el = h('div', { class: 'seg', role: 'radiogroup' });
   const paint = () => [...el.children].forEach(b => { const y = b.dataset.v === cur; b.classList.toggle('on', y); b.setAttribute('aria-checked', y); });
   for (const [v, label, icon] of options) el.append(h('button', { type: 'button', role: 'radio', 'data-v': String(v), onclick: () => { cur = String(v); paint(); if (on) on(v); } }, icon ? h('span', { class: 'si', html: icon }) : null, label));
   Object.defineProperty(el, 'value', { get: () => cur, set: v => { cur = String(v); paint(); } });
-  paint(); return el;
+  paint(); queueMicrotask(() => evenRows(el)); return el;
+}
+function evenRows(el) { // more than one line holds: columns of the same width
+  const a = el.firstChild, z = el.lastChild; if (el.isConnected && getComputedStyle(el).flexDirection === 'row' && z.offsetTop > a.offsetTop) el.style.cssText += `;display:grid;grid-template-columns:repeat(${el.children.length % 3 ? 2 : 3},1fr)`;
 }
 
 /* ---------- the options bar tells you when there is more of it ---------- */

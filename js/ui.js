@@ -274,7 +274,7 @@ function buildTimeline() {
   drawThumbs(); markFrames();
 }
 let thumbT = 0;
-function scheduleThumbs() { clearTimeout(thumbT); thumbT = setTimeout(drawThumbs, 350); }
+function scheduleThumbs() { clearTimeout(thumbT); thumbT = setTimeout(() => { drawThumbs(); restAgain(); }, 350); }
 function drawThumbs() {
   if (!S.showTimeline) return;
   const els = $('frames').querySelectorAll('.fr'); if (els.length !== doc.frames.length) return buildTimeline();
@@ -348,7 +348,8 @@ function previewTick() {
 }
 
 /* ---------------- sheets: layers ---------------- */
-const rest = (b, off) => { b.disabled = off; return b; }; // it keeps its place, but cannot be pressed
+const rest = (b, off) => { b.disabled = typeof off === 'function' ? (b.off = off)() : off; return b; }; // it keeps its place, but cannot be pressed
+function restAgain() { for (const b of $('sheetBody').querySelectorAll('button')) if (b.off) b.disabled = b.off(); } // on a large screen the page stays open while you draw
 function layersSheet(b) {
   const list = h('div', { class: 'list' });
   for (let i = doc.layers.length - 1; i >= 0; i--) {

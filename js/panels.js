@@ -3,8 +3,8 @@
 /* ---------------- sheets: canvas & settings ----------------
    First what changes the picture, then how you look at it, then how it answers to your fingers. */
 function moreSheet(b) {
-  const room = doc.kind === 'map', bare = L().cels.every(c => !c || isEmpty(c)), choice = (label, ...els) => h('div', { class: 'f' }, h('span', {}, label), ...els);
-  b.append(h('h4', {}, room ? 'This room' : 'This picture'), h('div', { class: 'row' }, room ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), rest(btn('Trim', trimCanvas), !trims(artBox())), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)]));
+  const room = doc.kind === 'map', bare = () => !float && L().cels.every(c => !c || isEmpty(c)), choice = (label, ...els) => h('div', { class: 'f' }, h('span', {}, label), ...els);
+  b.append(h('h4', {}, room ? 'This room' : 'This picture'), h('div', { class: 'row' }, room ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), rest(btn('Trim', trimCanvas), () => !float && !trims(artBox())), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)]));
   b.append(h('h4', {}, `On the layer “${L().name}”`), h('div', { class: 'row' }, btn('Lighting…', openLight), ...[btn('Adjust colors…', adjustDialog), btn('Outline…', outlineLayer), btn('Snap to palette', snapToPalette)].map(q => rest(q, bare))));
   if (doc.kind === 'sprite') b.append(h('h4', {}, 'It repeats, like a wall or hills'), choice('You see its neighbors, and strokes go on at the other edge', segField([[0, 'No'], [1, 'Sideways'], [2, 'All around']], doc.seam || 0, v => {
     lookEdit('Repeating picture', () => { if (v) doc.seam = v; else delete doc.seam; }); buildOpts(); if (v) zoomBox(-doc.w / 2, v > 1 ? -doc.h / 2 : 0, doc.w * 2, v > 1 ? doc.h * 2 : doc.h); else fit();
