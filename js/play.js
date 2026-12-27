@@ -95,7 +95,7 @@ function peCard() {
   }
   if (s.tile != null) {
     const ts = tsOf(hereRoom()), src = composite(0, { float: false }, ts), base = tileBase(ts, s.tile), { c: pic } = tileCanvas(ts, base, src); pic.style.cssText = 'width:36px;height:36px';
-    c.append(head(pic, 'Tile ' + (base + 1), ts.name + ' · changes everywhere'), h('div', { class: 'six' }, segField(COLL.map((k, i) => [k || '', COLL_NAMES[i]]), (ts.tileProps || {})[base] || '', v => { setCollision(ts, base, v || null); repack(); })), row(btn('Edit tile', () => leaveGame(() => editTile(ts, base)), 'pri', 'pencil'), btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room')));
+    c.append(head(pic, 'Tile ' + (base + 1), ts.name + ' · changes everywhere'), segField(COLL.map((k, i) => [k || '', COLL_NAMES[i]]), (ts.tileProps || {})[base] || '', v => { setCollision(ts, base, v || null); repack(); }), row(btn('Edit tile', () => leaveGame(() => editTile(ts, base)), 'pri', 'pencil'), btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room')));
     return;
   }
   const e = s.ent, sp = run.pack.sprites[e.s], w = run.api.world, a = sp && assetById(sp.id), hero = e === w.hero, o = objOf(e);

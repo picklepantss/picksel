@@ -3,9 +3,9 @@
 /* ---------------- sheets: canvas & settings ----------------
    First what changes the picture, then how you look at it, then how it answers to your fingers. */
 function moreSheet(b) {
-  const room = doc.kind === 'map', choice = (label, ...els) => h('div', { class: 'f' }, h('span', {}, label), ...els);
-  b.append(h('h4', {}, room ? 'This room' : 'This picture'), h('div', { class: 'row' }, room ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), btn('Trim', trimCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)]));
-  b.append(h('h4', {}, `On the layer “${L().name}”`), h('div', { class: 'row' }, btn('Lighting…', openLight), btn('Adjust colors…', adjustDialog), btn('Outline…', outlineLayer), btn('Snap to palette', snapToPalette)));
+  const room = doc.kind === 'map', bare = L().cels.every(c => !c || isEmpty(c)), choice = (label, ...els) => h('div', { class: 'f' }, h('span', {}, label), ...els);
+  b.append(h('h4', {}, room ? 'This room' : 'This picture'), h('div', { class: 'row' }, room ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), rest(btn('Trim', trimCanvas), !trims(artBox())), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)]));
+  b.append(h('h4', {}, `On the layer “${L().name}”`), h('div', { class: 'row' }, btn('Lighting…', openLight), ...[btn('Adjust colors…', adjustDialog), btn('Outline…', outlineLayer), btn('Snap to palette', snapToPalette)].map(q => rest(q, bare))));
   if (doc.kind === 'sprite') b.append(h('h4', {}, 'It repeats, like a wall or hills'), choice('You see its neighbors, and strokes go on at the other edge', segField([[0, 'No'], [1, 'Sideways'], [2, 'All around']], doc.seam || 0, v => {
     lookEdit('Repeating picture', () => { if (v) doc.seam = v; else delete doc.seam; }); buildOpts(); if (v) zoomBox(-doc.w / 2, v > 1 ? -doc.h / 2 : 0, doc.w * 2, v > 1 ? doc.h * 2 : doc.h); else fit();
   })));
@@ -67,10 +67,12 @@ async function resizeCanvas() {
   })) return;
   if (st.w !== doc.w || st.h !== doc.h) reframe(st.w, st.h, Math.round((st.w - doc.w) * (st.a % 3) / 2), Math.round((st.h - doc.h) * Math.floor(st.a / 3) / 2), 'Resize canvas');
 }
-function trimCanvas() { // cut away the empty border around every frame
+function artBox() { // what is drawn, in all frames together
   let x0 = doc.w, y0 = doc.h, x1 = -1, y1 = -1; for (const l of doc.layers) for (const c of l.cels) if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) { const x = i % doc.w, y = (i - x) / doc.w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  if (x1 < 0) return toast('Nothing is drawn yet'); if (!x0 && !y0 && x1 === doc.w - 1 && y1 === doc.h - 1) return toast('It already fits'); reframe(x1 - x0 + 1, y1 - y0 + 1, -x0, -y0, 'Trim');
+  return x1 < 0 ? null : [x0, y0, x1, y1];
 }
+const trims = q => !!q && (q[0] || q[1] || q[2] < doc.w - 1 || q[3] < doc.h - 1);
+function trimCanvas() { commitFloat(); const q = artBox(); if (trims(q)) reframe(q[2] - q[0] + 1, q[3] - q[1] + 1, -q[0], -q[1], 'Trim'); } // cut away the empty border around every frame
 async function scaleSprite() {
   const r = await ask('Scale sprite (nearest neighbor)', [{ key: 's', label: 'Scale', type: 'select', value: '2', options: [['0.25', '25%'], ['0.5', '50%'], ['2', '200%'], ['3', '300%'], ['4', '400%']] }]);
   if (!r) return; const s = +r.s, nw = Math.max(1, Math.round(doc.w * s)), nh = Math.max(1, Math.round(doc.h * s));
@@ -99,6 +101,7 @@ async function loadRef(file) {
 function refEdit(label, ref) { const before = doc.ref && { ...doc.ref }; doc.ref = ref && { ...ref }; pushUndo({ type: 'ref', aid: doc.id, before: before || null, after: ref || null }, label); dirty(); updTop(); }
 
 /* ---------------- file sheet ---------------- */
+const openFiles = () => openSheet('file', 'Files and projects', fileSheet);
 function fileSheet(b) {
   b.append(h('div', { class: 'gRow' }, btn('New', () => pushSheet('start', 'Start something', startSheet), 'pri', 'plus'), btn('Open a file', () => pickFile('', importFile)), btn('Rename', renameDoc)));
   b.append(h('h4', {}, 'Your projects, on this device'));

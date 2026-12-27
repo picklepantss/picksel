@@ -11,6 +11,7 @@ The benchmark is a street you remember. Start with a blank canvas. Build a house
 - Make experiments cheap. Preview variations on the actual scene, keep depth planes separate and make mistakes reversible.
 - Art becomes game space. A street should already suggest where to walk. Keep the artwork linked while testing movement.
 - Respect a five-minute session. Save locally, recover from interruption, and let the creator leave with an editable file and a playable build.
+- Fewer things, and each of them earns its place. One way to do a thing. No switch for what should simply work. Nothing that pops up by itself over the drawing, and nothing offered that can only be refused.
 
 ## Release tests
 
@@ -34,6 +35,7 @@ The benchmark is a street you remember. Start with a blank canvas. Build a house
 | Buttons made for a mouse | Everything answers within 44 points. Pages open where the thumb is | A test presses every control on every page and measures it |
 | Fast strokes lose their beginning or their corners | Every point the screen reports is used, also from late events | Whole strokes from 80 to 500 ms |
 | A second finger or a palm ruins the drawing | Gestures never leave a mark, and holding the phone is recognized | Pinch, tap and grip in the middle of a stroke |
+| Going back twenty steps is twenty taps, and iOS keeps three-finger gestures for itself | Pull the thumb away from Undo: the farther, the more steps, while the picture follows | 40 steps of every kind, there and back, each one exact |
 | Testing means leaving the work | Play, pause, tap a thing, change it, go on from the same spot | One test does exactly that |
 | A tap takes what lies behind, or the page covers what was tapped | What the eye sees under the finger is what the tap takes. What was chosen moves out from under the page | Hero, coin, tree, hills, ground and sky, tapped upright and sideways |
 | After a quick flick the next tap is swallowed | Surfaces that take the finger take it whole | 11 surfaces, flicked and tapped right after |

@@ -31,7 +31,7 @@ const songName = i => (songsOf().find(s => s.id === i) || { name: 'silence' }).n
 function soundPick(value, on, extra = []) {
   return strip(...extra.map(([v, label]) => pickBtn(value === v, () => on(v), iconBox('close'), label)), ...soundsOf().map(s => pickBtn(value === s.id, () => { hear(s.p); on(s.id); }, iconBox('sound'), s.name)), ...Object.keys(audio().PRESETS).map(n => pickBtn(value === '!' + n, () => { hear(audio().PRESETS[n]); on('!' + n); }, iconBox('sound'), n)));
 }
-const songPick = (value, on, none) => strip(none ? pickBtn(!value || value === '-', () => on(''), iconBox('close'), none) : null, ...songsOf().map(s => pickBtn(value === s.id, () => on(s.id), iconBox('music'), s.name)), pickBtn(false, () => { const s = newSong(); on(s.id); openSong(s.id); }, iconBox('plus'), 'New tune'));
+const songPick = (value, on, none, more = true) => strip(none ? pickBtn(!value || value === '-', () => on(''), iconBox('close'), none) : null, ...songsOf().map(s => pickBtn(value === s.id, () => on(s.id), iconBox('music'), s.name)), more ? pickBtn(false, () => { const s = newSong(); on(s.id); openSong(s.id); }, iconBox('plus'), 'New tune') : null);
 const tagChips = (a, value, on) => a && a.tags.length ? strip(...a.tags.map(t => pickBtn((value || '').toLowerCase() === t.name.toLowerCase(), () => on(t.name), null, t.name))) : null;
 
 /* ---------- the dials of every role ----------

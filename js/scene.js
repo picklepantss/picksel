@@ -2,10 +2,10 @@
 
 // Scene gestures produce ordinary layers. Each completed gesture is saved and
 // appears in project history even if the phone suspends before Done.
+const sceneFits = a => a.kind === 'sprite' && a.w >= 32 && a.h >= 32 && a.w*a.h <= 524288;
 function openScene(fresh = false) {
   if (stroke || $('scene')) return;
-  if (doc.kind !== 'sprite' || doc.w < 32 || doc.h < 32 || doc.w*doc.h > 524288)
-    return toast('Choose a sprite from 32px to 512K pixels');
+  if (!sceneFits(doc)) return toast('Choose a sprite from 32px to 512K pixels');
   closeSheet(); stopPlay(); commitFloat();
   const W = doc.w, Ht = doc.h, street = Math.floor(Ht*.8), frame = cur.frame;
   const root = h('section',{id:'scene',role:'dialog','aria-label':'Scene builder'});

@@ -34,7 +34,7 @@ async function restoreBackup(files) {
   }
   try { const s = files['settings.json'] && JSON.parse(new TextDecoder().decode(files['settings.json'])), ids = new Set((S.brushes || []).map(b => b.id)); if (s && Array.isArray(s.brushes)) { S.brushes = [...(S.brushes || []), ...s.brushes.filter(b => b && b.id && Array.isArray(b.px) && !ids.has(b.id))].slice(-16); saveS(); } } catch {}
   const text = [back ? `${back} project${back > 1 ? 's' : ''} brought back` : '', same ? `${same} already here` : '', bad ? `${bad} could not be read` : ''].filter(Boolean).join(' · ') || 'Nothing new in it';
-  const blank = project.assets.length === 1 && !canUndo(); if (first && blank) await openProject(first.id); toast(text); if (sheetName !== 'file' || !sheetBuild) { closeSheet(); openSheet('file', 'Picksel', fileSheet); } else renderSheet();
+  const blank = project.assets.length === 1 && !canUndo(); if (first && blank) await openProject(first.id); toast(text); if (sheetName !== 'file' || !sheetBuild) { closeSheet(); openFiles(); } else renderSheet();
 }
 // Runs fn as if d were the open project, then puts everything back.
 function asProject(d, fn) { const was = [project, doc]; try { return fn(hydrate(d)); } finally { [project, doc] = was; moodVer++; compDirty = true; } }

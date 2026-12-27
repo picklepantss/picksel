@@ -1,6 +1,6 @@
 // Presses every control on every page once, and everything in the menus and boxes that open. Takes a few minutes, so run.cjs leaves it out.
 // After each press: no error, no strange words, no control without a name, nothing changed without a step, and the step goes back and forth exactly.
-// Run: node tests/long/press.cjs [device] [starter] [part of a page's name]   … add --quiet to list what seemed to do nothing
+// Run: node tests/long/press.cjs [device] [starter] [part of a page's name]   … add --quiet to list what seemed to do nothing, or only said why not
 const { phone, ESSENCE } = require('../phone.cjs');
 const args = process.argv.slice(2).filter(a => a[0] !== '-'), [dev = 'iphone15', starter = 'side', only = ''] = args, DEPTH = 4, LANES = +process.env.LANES || 4;
 
@@ -20,7 +20,7 @@ const SETUP = async starter => {
   const c = counters()[0].id, v = sprites().find(a => a.name === 'Villager'), two = sprites().find(a => a !== man() && a.layers.length === 1); two.layers.push(mkLayer('Layer 2', two.frames.length)); two.name = 'Two layers';
   v.rules = [{ on: { e: 'use' }, if: [{ c: 'var', v: c, op: '>=', n: 2 }], do: [{ a: 'say', t: 'x' }, { a: 'ask', t: 'q', o: [{ t: 'Yes', do: [] }, { t: 'No', do: [] }] }, { a: 'add', v: c, n: 1 }, { a: 'go', r: roomsOf()[0].id }, { a: 'snd', i: '!Coin' }], el: [{ a: 'win' }] }];
   // files, sounds and windows stay here, but count as something that happened
-  let happened = 0; const count = f => (...a) => { happened++; return f && f(...a); }; toast = count(toast); deliver = count(async () => {}); earOnce = count(); hearNote = count(); window.open = count(() => null); saveNow = async () => { clearTimeout(saveT); saveT = 0; return true; };
+  let happened = 0; const count = f => (...a) => { happened++; return f && f(...a); }; const told = [], say = toast; toast = m => { happened++; told.push(String(m)); return say(m); }; deliver = count(async () => {}); earOnce = count(); hearNote = count(); window.open = count(() => null); saveNow = async () => { clearTimeout(saveT); saveT = 0; return true; };
   const click = HTMLElement.prototype.click; HTMLInputElement.prototype.click = function () { happened++; if (this.type !== 'file') click.call(this); }; const lp = longPress; longPress = (el, a, b) => { el.held_ = a; return lp(el, a, b); };
   const base = structuredClone(serialize()), baseS = JSON.stringify(S);
 
@@ -68,21 +68,21 @@ const SETUP = async starter => {
 
   // Opens a page, presses down the path and looks closely at the last press. A box that is open has not decided yet: what counts is how things were before it opened.
   window.trip = async (page, path) => {
-    await reset(); let calm = now_(), from = H.cur; const bad = [], quiet = () => JSON.stringify([surface().innerHTML.replace(/\d{5,}/g, ''), S, cur, view, doc.id, project.id, objSel, playing, !!live, !!float, sel && [sel.x0, sel.y0, sel.x1, sel.y1], run && [run.hidden, run.api.paused, run.api.mode], tn && [tn.at, tn.track, tn.half, tn.view, tn.all, !!tn.deck], $('sheetTitle').textContent, $('app').innerHTML.length, [...document.querySelectorAll('input, select, textarea')].map(e => e.value), [...document.querySelectorAll('.show')].map(e => e.id)]);
+    await reset(); let calm = now_(), from = H.cur; const bad = [], quiet = () => JSON.stringify([surface().innerHTML.replace(/\d{5,}/g, ''), S, cur, view, doc.id, project.id, objSel, playing, !!live, !!float, sel && [sel.x0, sel.y0, sel.x1, sel.y1], run && [run.hidden, run.api.paused, run.api.mode], tn && [tn.at, tn.track, tn.half, tn.view, tn.all, !!tn.deck], $('sheetTitle').textContent, $('app').innerHTML.length - $('toast').innerHTML.length * $('app').contains($('toast')) - $('hud').innerHTML.length, [...document.querySelectorAll('input, select, textarea')].map(e => e.value), [...document.querySelectorAll('.show')].map(e => e.id).filter(i => !['toast', 'hud'].includes(i))]);
     try { await PAGES[page](); } catch (e) { return { lost: 'cannot open: ' + (e.stack || e) }; } await rest(30); if (!box()) { calm = now_(); from = H.cur; }
     for (const q of path.slice(0, -1)) { const c = await find(q); if (!c) return { lost: 'nothing called ' + q[0] }; await press(c); await rest(45); if (!box()) { calm = now_(); from = H.cur; } }
-    let still = false; if (path.length) {
-      const c = await find(path.at(-1)), id = project.id, h = H, loose = !!live || !!float; if (!c) return { lost: 'nothing called ' + path.at(-1)[0] }; const was = quiet(), before = now_(), at = H.cur; said.length = happened = 0; await press(c); await rest(45);
+    let still = false, no = ''; if (path.length) {
+      const c = await find(path.at(-1)), id = project.id, h = H, loose = !!live || !!float; if (!c) return { lost: 'nothing called ' + path.at(-1)[0] }; const was = quiet(), before = now_(), at = H.cur; said.length = told.length = happened = 0; await press(c); await rest(45);
       const judge = () => project.id === id && H === h && !box() && !loose && !live && !float && !stroke; let d = judge() ? differ(calm, now_()) : [];
-      if (d.length && H.cur === from) { await rest(260); if (judge() && H.cur === from) bad.push('changed without a step: ' + (d = differ(calm, now_())).join(' · ')); } still = was === quiet() && !happened && !differ(before, now_()).length;
+      if (d.length && H.cur === from) { await rest(260); if (judge() && H.cur === from) bad.push('changed without a step: ' + (d = differ(calm, now_())).join(' · ')); } still = was === quiet() && !differ(before, now_()).length; if (still && happened) { still = false; if (happened === told.length) no = told.join(' · '); }
       const word = (surface().innerText || '').match(/.{0,24}(undefined|\bNaN\b|\[object|\bnull\b).{0,24}/); if (word) bad.push('strange words: ' + word[0].replace(/\s+/g, ' ')); if (scrollX || scrollY || document.body.scrollTop || $('app').scrollTop) bad.push('the page itself has scrolled');
       const back = n => { for (let q = hn(at); q; q = hn(q.parent)) if (q.id === n) return true; return false; };
       if (judge() && H.cur !== from && !back(H.cur)) { // the step it made, taken back and done again
         const is = now_(), end = H.cur, list = controls(surface()).map(c => [kind(c[1], names()), c[2]]), where_ = where(); if (tn) closeTune(); if (run) closePlay(); for (let k = 0; H.cur !== from && canUndo() && k < 20; k++) undo(); if (H.cur !== from) bad.push('undo does not lead back'); else { const a = differ(calm, now_()); if (a.length) bad.push('undo is not exact: ' + a.join(' · ')); for (let k = 0; H.cur !== end && canRedo() && k < 20; k++) redo(); const b = differ(is, now_()); if (b.length) bad.push('redo is not exact: ' + b.join(' · ')); }
-        return { bad: [...bad, ...well()], still, where: where_, list };
+        return { bad: [...bad, ...well()], still, no, where: where_, list };
       }
     }
-    const yes = box() && $('dlgBox').querySelector('.acts .pri:enabled'); return { bad: [...bad, ...well()], still, where: where(), list: controls(surface()).map(c => [kind(c[1], names()), c[2]]), yes: yes ? kind(label(yes), names()) : '' };
+    const yes = box() && $('dlgBox').querySelector('.acts .pri:enabled'); return { bad: [...bad, ...well()], still, no, where: where(), list: controls(surface()).map(c => [kind(c[1], names()), c[2]]), yes: yes ? kind(label(yes), names()) : '' };
   };
   const well = () => { const out = said.splice(0); if (!project.assets.includes(doc)) out.push('the open page is not in the project'); else if (!doc.layers[cur.layer] || !doc.frames[cur.frame]) out.push('no such layer or picture: ' + JSON.stringify(cur)); if (stroke) out.push('a stroke goes on'); if (held) out.push('a button is still held'); return out; };
   const where = () => { const s = surface(); return kind(s.id === 'sheet' ? `sheet ${sheetName} ${$('sheetTitle').textContent}` : s.id === 'dlgBox' ? 'box ' + (s.querySelector('h3') || {}).textContent : s.id === 'app' ? `${doc.kind} page` : s.id || s.className, names()); };
@@ -91,16 +91,16 @@ const SETUP = async starter => {
 
 process.on('SIGTERM', () => process.exit(143));
 (async () => {
-  const seen = new Set(), queue = [], bad = [], still = [], lost = []; let n = 0, busy = 0; const t0 = Date.now(), late = (q, ms) => Promise.race([q, new Promise(r => setTimeout(() => r({ lost: `no answer in ${ms / 1000} seconds`, hung: true }), ms))]);
+  const seen = new Set(), queue = [], bad = [], still = [], no = [], lost = []; let n = 0, busy = 0, begun = false; const t0 = Date.now(), late = (q, ms) => Promise.race([q, new Promise(r => setTimeout(() => r({ lost: `no answer in ${ms / 1000} seconds`, hung: true }), ms))]);
   const lane = async i => {
     let t, pages; const fresh = async () => { if (t) await late(t.browser.close().catch(() => {}), 3000); t = await phone(dev, { init: LISTEN }); const p = t.p; t.ctx.on('page', q => { if (q !== p) q.close().catch(() => {}); }); p.on('dialog', d => d.accept().catch(() => {})); await p.evaluate(ESSENCE); pages = await p.evaluate(SETUP, starter); }; await fresh();
-    if (!i) for (const k of pages) if (k.includes(only)) queue.push([k, []]);
-    while (queue.length || busy) {
+    if (!i) { for (const k of pages) if (k.includes(only)) queue.push([k, []]); begun = true; }
+    while (!begun || queue.length || busy) { // nobody goes home before the first one has said what there is to do
       const job = queue.shift(); if (!job) { await new Promise(r => setTimeout(r, 30)); continue; } busy++; const [page, path] = job, name = [page, ...path.map(q => q[0] + (q[1] === 'tap' ? '' : ` (${q[1]})`))].join(' › ');
       const r = await late(t.p.evaluate(([a, b]) => trip(a, b), [page, path]).catch(e => ({ lost: String(e).slice(0, 300), hung: true })), 20000); n++;
       if (r.lost) { lost.push(name + ': ' + r.lost); if (r.hung) await fresh(); } else {
         for (const [l] of r.list) if (/^no name/.test(l) && !seen.has(l + r.where)) { seen.add(l + r.where); r.bad.push(`on “${r.where}”, ${l}`); }
-        for (const b of r.bad) { bad.push(name); console.log(`\n${name}\n   ${b.slice(0, 900)}`); } if (r.still) still.push(name);
+        for (const b of r.bad) { bad.push(name); console.log(`\n${name}\n   ${b.slice(0, 900)}`); } if (r.still) still.push(name); if (r.no) no.push(`${name}: “${r.no}”`);
         // each kind of control once: on a page of its own, or anywhere in a menu, a box or a deeper page
         const nth = {}; r.list.forEach(([l, how]) => { const c = l + '|' + how, i = nth[c] = (nth[c] ?? -1) + 1, k = `${path.length || r.where.endsWith(' page') && !/^(draw|room|tiles): |^(selected|lifted|a line|a thing chosen|erasing|a single tile)$/.test(page) ? r.where : page}|${c}|${i}`; if (path.length < DEPTH && i < 3 && !seen.has(k)) { seen.add(k); queue.push([page, [...path, [l, how, i]]]); } });
         const last = path.at(-1); if (r.yes && last && path.length <= DEPTH) { const k = `${r.where}|${last.join()} and then yes`; if (!seen.has(k)) { seen.add(k); queue.push([page, [...path, [r.yes, 'tap', 0]]]); } }
@@ -111,6 +111,6 @@ process.on('SIGTERM', () => process.exit(143));
   };
   const tick = process.stderr.isTTY ? 0 : 1, clock = setInterval(() => { if (tick) console.error(`${Math.round((Date.now() - t0) / 1000)} s: ${n} pressed, ${queue.length} to go, ${bad.length} found`); }, 20000);
   await Promise.all(Array.from({ length: LANES }, (_, i) => lane(i))); clearInterval(clock);
-  if (process.argv.includes('--quiet')) console.log('\nSeemed to do nothing:\n   ' + still.join('\n   ')); if (lost.length) console.log(`\nNot reached again (${lost.length}):\n   ` + lost.slice(0, 30).join('\n   '));
+  if (process.argv.includes('--quiet')) console.log('\nSeemed to do nothing:\n   ' + still.join('\n   ') + '\n\nOnly said something:\n   ' + no.join('\n   ')); if (lost.length) console.log(`\nNot reached again (${lost.length}):\n   ` + lost.slice(0, 30).join('\n   '));
   console.log(`\n${dev}, ${starter}: ${n} presses in ${Math.round((Date.now() - t0) / 1000)} s, ${bad.length ? bad.length + ' found' : 'nothing broke, nothing changed unnoticed'}`); process.exit(bad.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

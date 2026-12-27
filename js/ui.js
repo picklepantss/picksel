@@ -100,7 +100,7 @@ function buildStatic() {
   $('bAnim').innerHTML = I('film'); $('bLayers').innerHTML = I('layers'); $('bMore').innerHTML = I('more');
   $('bOnion').innerHTML = I('onion'); $('bAddFrame').innerHTML = I('plus');
   stepsBtn($('bUndo'), -1, undo); stepsBtn($('bRedo'), 1, redo);
-  $('bFile').onclick = () => openSheet('file', 'Picksel  v' + VERSION, fileSheet);
+  $('bFile').onclick = openFiles;
   $('bLayers').onclick = () => openSheet('layers', 'Layers', layersSheet);
   $('bMore').onclick = () => openSheet('more', 'Canvas & settings', moreSheet);
   applyHand();
@@ -208,6 +208,7 @@ function updColors() {
   for (const [id, c, what] of [['fgc', S.fg, 'Color to draw with'], ['bgc', S.bg, 'Second color, tap to swap']]) { $(id).style.background = css(shown(c)); $(id).setAttribute('aria-label', `${what}, ${hex(c)}`); }
   const k = palIndex(S.fg);
   $('swatches').querySelectorAll('.sw[data-i]').forEach(el => el.classList.toggle('cur', +el.dataset.i === k && project.palette[k] === S.fg));
+  const had = project.palette.includes(S.fg), plus = $('swatches').querySelector('.add'); if (plus) plus.style.display = had ? 'none' : 'grid'; if ($('addColor')) $('addColor').disabled = had;
 }
 function palOp(label, fn) { projUndo(label, fn); }
 function swatchMenu(i) {
@@ -240,8 +241,8 @@ function buildPalette() {
     longPress(s, () => swatchMenu(i), () => setFG(c));
     w.append(s);
   });
-  const add = h('button', { class: 'sw', 'aria-label': 'Add this color to the palette', style: 'background:var(--panel2);display:grid;place-items:center;margin-left:7px', html: I('plus') });
-  add.onclick = () => { if (project.palette.includes(S.fg)) return toast('Already in palette'); palOp('Add color', () => { project.palette.push(S.fg); }); toast('Added to palette'); };
+  const add = h('button', { class: 'sw add', 'aria-label': 'Add this color to the palette', style: 'background:var(--panel2);place-items:center;margin-left:7px', html: I('plus') });
+  add.onclick = () => { palOp('Add color', () => { project.palette.push(S.fg); }); toast('Added to palette'); };
   w.append(add); w.scrollLeft = w.scrollTop = at; updColors(); updMoodPill();
 }
 
@@ -259,7 +260,7 @@ function markFrames() {
 }
 function buildTimeline() {
   const tl = $('timeline'); tl.classList.toggle('show', !!S.showTimeline); updTop();
-  $('bOnion').classList.toggle('on', !!S.onion); $('bPlay').innerHTML = I(playing ? 'pause' : 'play');
+  $('bOnion').classList.toggle('on', !!S.onion); $('bPlay').innerHTML = I(playing ? 'pause' : 'play'); for (const id of ['bOnion', 'bPlay']) rest($(id), doc.frames.length < 2);
   if (!S.showTimeline) return;
   const fr = $('frames'); fr.innerHTML = ''; const head = t => { const b = h('button', { type: 'button', class: 'frTag', 'aria-label': t ? t.name + ': animation' : 'Animations', onclick: () => openTag(t) }, h('span', {}, t ? t.name : 'Anima­tions')); b.tag = t; return b; };
   if (doc.kind === 'sprite' && !doc.tags.length) fr.append(head(null));
@@ -298,16 +299,16 @@ function moveFrame(i, d) {
   nextLabel = 'Move frame'; structural(() => { const sw = a => { [a[i], a[j]] = [a[j], a[i]]; }; sw(doc.frames); for (const l of doc.layers) sw(l.cels); cur.frame = j; });
 }
 async function frameMenu(i) {
-  setFrame(i);
-  menu(`Frame ${i + 1} · ${doc.frames[i].dur}ms`, [
-    { label: 'Edit animation range…', fn: openAnimation },
+  setFrame(i); const many = doc.frames.length > 1;
+  menu(`Frame ${i + 1}${many ? ` · ${doc.frames[i].dur} ms` : ''}`, [
+    many ? { label: 'Edit animation range…', fn: openAnimation } : null,
     { label: 'Duplicate frame', fn: () => addFrame(true, i) },
     { label: 'Insert empty frame after', fn: () => addFrame(false, i) },
-    { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }, 'Frame timing'); } },
-    { label: 'Move left', fn: () => moveFrame(i, -1) },
-    { label: 'Move right', fn: () => moveFrame(i, 1) },
+    many ? { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }, 'Frame timing'); } } : null,
+    i ? { label: 'Move left', fn: () => moveFrame(i, -1) } : null,
+    i < doc.frames.length - 1 ? { label: 'Move right', fn: () => moveFrame(i, 1) } : null,
     doc.kind === 'sprite' ? { label: 'Animations…', fn: () => openTag(null) } : null,
-    { label: 'Delete frame', danger: true, fn: () => deleteFrame(i) },
+    many ? { label: 'Delete frame', danger: true, fn: () => deleteFrame(i) } : null,
   ]);
 }
 function togglePlay() { playing ? stopPlay() : startPlay(); }
@@ -347,6 +348,7 @@ function previewTick() {
 }
 
 /* ---------------- sheets: layers ---------------- */
+const rest = (b, off) => { b.disabled = off; return b; }; // it keeps its place, but cannot be pressed
 function layersSheet(b) {
   const list = h('div', { class: 'list' });
   for (let i = doc.layers.length - 1; i >= 0; i--) {
@@ -371,8 +373,8 @@ function layersSheet(b) {
   b.append(h('h4', {}, `Opacity — ${L().name}`), op, h('div', { class: 'grid2', style: 'margin-top:8px;align-items:center' }, bl,
     chip(L().alphaLock ? '🔒 Transparency locked' : 'Lock transparency', !!L().alphaLock, () => { lookEdit('Lock transparency', () => { L().alphaLock = !L().alphaLock; }); renderSheet(); toast(L().alphaLock ? 'Painting only where pixels exist' : 'Transparency unlocked'); })));
   b.append(h('div', { class: 'row', style: 'margin-top:10px' },
-    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), ...(doc.layers.length < 2 ? [] : [btn('', () => moveLayer(1), '', 'up', 'Move the layer up'), btn('', () => moveLayer(-1), '', 'down', 'Move the layer down'),
-      btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash'), btn('Pick by touch', () => { pickLayerNext = true; if (!wide()) closeSheet(); toast('Tap the art to select its layer'); })])));
+    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), ...(doc.layers.length < 2 ? [] : [rest(btn('', () => moveLayer(1), '', 'up', 'Move the layer up'), cur.layer === doc.layers.length - 1), rest(btn('', () => moveLayer(-1), '', 'down', 'Move the layer down'), !cur.layer),
+      rest(btn('Merge down', mergeDown, '', 'merge'), !cur.layer), btn('Delete', deleteLayer, 'dan', 'trash'), btn('Pick by touch', () => { pickLayerNext = true; if (!wide()) closeSheet(); toast('Tap the art to select its layer'); })])));
 }
 function addLayer() { nextLabel = 'Add layer'; structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
 function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const { id, cels, ...look } = s, l = { ...mkLayer('', 0), ...look, name: s.name + ' copy', cels: cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
@@ -440,7 +442,8 @@ function colorSheet(b) {
   const palette_ = [ramps, h('p', { class: 'gHint' }, project.palette.length ? 'Tap a color to draw with it. Hold it to change it everywhere.' : 'The palette is empty. Mix a color and add it, or load one below.')];
   if (!swEdit) { b.append(...palette_); if (project.palette.length > 56) b.append(btn('Mix a color', () => $('svwrap').scrollIntoView({ behavior: 'smooth' }), 'full')); }
   b.append(h('div', { id: 'svwrap' }, sv), hue, al, h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:nowrap' }, prev, hexIn));
-  if (!swEdit) b.append(h('div', { class: 'row', style: 'margin-top:8px' }, btn('Add to palette', () => { if (project.palette.includes(S.fg)) return toast('Already in palette'); palOp('Add color', () => { project.palette.push(S.fg); }); }, 'pri', 'plus'), btn('New ramp…', rampBuilder), btn('Swap ⇄', swapColors)));
+  const add = rest(btn('Add to palette', () => palOp('Add color', () => { project.palette.push(S.fg); }), 'pri', 'plus'), project.palette.includes(S.fg)); add.id = 'addColor';
+  if (!swEdit) b.append(h('div', { class: 'row', style: 'margin-top:8px' }, add, btn('New ramp…', rampBuilder), btn('Swap ⇄', swapColors)));
   if (S.recent.length && !swEdit) b.append(h('h4', {}, 'Used lately'), h('div', { class: 'ramps' }, h('div', { class: 'ramp' }, ...S.recent.map(c => h('button', { class: 'sw', 'aria-label': hex(c), style: `background:${css(shown(c))}`, onclick: () => take(c) })))));
   if (swEdit) b.append(h('h4', {}, 'Palette'), ...palette_);
   b.append(h('h4', {}, 'This palette'), h('div', { class: 'row' },
@@ -452,7 +455,7 @@ function colorSheet(b) {
   mr.append(chip('Base', !project.activeMood, () => setMood(null)));
   for (const m of project.moods) { const c = chip(m.name, m.id === project.activeMood, () => {}); longPress(c, () => moodEditor(m), () => setMood(m.id)); mr.append(c); }
   mr.append(chip('+ Mood', false, addMood));
-  b.append(mr, h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, 'Draw normally while a mood is on. Long-press a mood to edit it. Exports can use any mood.'));
+  b.append(mr, h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, project.moods.length ? 'Draw normally while a mood is on. Hold a mood to edit it. A room can have its own, and exports can use any.' : 'Night, dusk or bright noon, and no pixel changes.'));
   b.append(toggleRow('Value check', 'Grayscale view to judge light and dark', () => S.valueView, v => { S.valueView = v; saveS(); moodVer++; refreshColorUI(); }));
   paint();
 }
