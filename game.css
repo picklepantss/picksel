@@ -193,3 +193,8 @@ small.gHint{display:block;margin-top:5px}
 .gRow.wrap{flex-wrap:wrap}
 .gSteps_{margin:0;padding-left:22px;line-height:1.5}
 .gSteps_ li{margin:5px 0}
+
+.anchor{display:grid;grid-template-columns:repeat(3,48px);gap:4px;justify-content:center;padding:8px;background:var(--bg);border-radius:12px}
+.anchor button{height:48px;border-radius:8px;background:var(--panel2);position:relative}
+.anchor button::after{content:'';position:absolute;inset:18px;border-radius:3px;background:var(--dim);opacity:.45}
+.anchor button.on{background:var(--acc)}.anchor button.on::after{inset:12px;background:#0d1406;opacity:1}

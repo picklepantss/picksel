@@ -1,7 +1,7 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
-const VERSION = '2.1.0';
-const WHATS_NEW = 'Build a street from the gamepad. Drag out houses, add streetlights and make a playable room. Landscape leaves more space for your art.';
+const VERSION = '2.2.0';
+const WHATS_NEW = 'Make whole games: rooms, people, enemies, rules, sounds and music. Tap play, pause, tap what you want to change and go on. Send the game as a link.';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);

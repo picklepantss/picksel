@@ -44,7 +44,6 @@ function playMenu() {
 }
 // The browser's back swipe steps out of what is open, one layer at a time.
 function backHook() {
-  if ($('dlg').classList.contains('show') || $('sheet').classList.contains('show')) return false;
   if (!inGame()) return false; if (run.api.mode === 'play' && !run.api.paused) run.api.pause(true); else closePlay(); return true;
 }
 

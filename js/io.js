@@ -25,9 +25,9 @@ const DB = {
     return new Promise((res, rej) => { const t = db.transaction(stores, mode); let out; const r = fn(t); if (r && 'onsuccess' in r) r.onsuccess = () => out = r.result; t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
   },
   get(id) { return this.run(['projects'], 'readonly', t => t.objectStore('projects').get(id)); },
-  put(d, thumb) {
+  put(d, thumb, when) {
     const a = d.assets ? (d.assets.find(x => x.id === d.active) || d.assets[0]) : d;
-    const meta = { id: d.id, name: d.name, w: a.w, h: a.h, frames: a.frames.length, assets: d.assets ? d.assets.length : 1, updated: Date.now(), thumb: thumb || '' };
+    const meta = { id: d.id, name: d.name, w: a.w, h: a.h, frames: a.frames.length, assets: d.assets ? d.assets.length : 1, updated: when || Date.now(), thumb: thumb || '' };
     return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').put(d); t.objectStore('meta').put(meta); });
   },
   del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); }); },
@@ -223,32 +223,37 @@ async function importFile(file, intoProject) {
 }
 
 async function importPicksel(file) {
-  const files = await Formats.unzip(await file.arrayBuffer()), pj = files['project.json'];
-  if (!pj) throw new Error('Not a Picksel project');
-  const p = JSON.parse(new TextDecoder().decode(pj));
-  const loadAsset = async (A) => {
+  const files = await Formats.unzip(await file.arrayBuffer()); if (!files['project.json']) return restoreBackup(files);
+  const d = await readPicksel(files, file.name.replace(/\.[^.]+$/, '')); d.id = nid(); delete d.updated; delete d.print;
+  if (!await saveBeforeSwitch()) return; doc = hydrate(d); setupDoc(); closeSheet(); toast(d.assets.length > 1 ? `Project opened · ${d.assets.length} assets` : 'Project opened');
+}
+// The files of a .picksel → a project as it is stored. Every id inside is made new, and whatever refers to one follows.
+async function readPicksel(files, name) {
+  const pj = files['project.json']; if (!pj) throw new Error('Not a Picksel project');
+  const p = JSON.parse(new TextDecoder().decode(pj)), layerOf = new Map();
+  const loadAsset = async (A, ai) => {
     const layers = [];
-    for (const l of A.layers) {
+    for (const [li, l] of A.layers.entries()) {
       const cels = [];
       for (const name of l.cels) {
-        if (!name || !files[name]) { cels.push(null); continue; }
-        const bmp = await createImageBitmap(new Blob([files[name]], { type: 'image/png' }));
-        const c = document.createElement('canvas'); c.width = A.w; c.height = A.h; c.getContext('2d').drawImage(bmp, 0, 0); cels.push(canvasToArr(c));
+        const u8 = name && files[name]; if (!u8) { cels.push(null); continue; }
+        if (name.endsWith('.rgba')) { cels.push(new Uint32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + A.w * A.h * 4))); continue; }
+        const bmp = await createImageBitmap(new Blob([u8], { type: 'image/png' })), c = document.createElement('canvas'); c.width = A.w; c.height = A.h; c.getContext('2d').drawImage(bmp, 0, 0); cels.push(canvasToArr(c));
       }
-      layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
+      const id = nid(); layerOf.set(ai + ':' + li, id); layers.push({ id, name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
     return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
       tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex, objects: A.objects };
   };
   const assets = [];
-  for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
+  for (const [i, A] of (p.assets || [p]).entries()) assets.push(await loadAsset(A, i));
   const ids = new Map(); // the game refers to things by id, so every new id has to reach it
   for (const a of assets) { if (a.was) ids.set(a.was, a.id); delete a.was; if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
     if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains']) if (!a[k]) delete a[k]; }
   for (const a of assets) { for (const k of ['role', 'rules', 'game']) if (a[k]) a[k] = remapIds(a[k], ids); for (const o of a.objects || []) { if (o.p) o.p = remapIds(o.p, ids); if (o.r) o.r = remapIds(o.r, ids); } }
-  if (!await saveBeforeSwitch()) return;
-  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id, game: remapIds(p.game, ids), sounds: p.sounds, songs: p.songs });
-  setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
+  const at = clamp(p.active | 0, 0, assets.length - 1), out = { id: p.id || nid(), updated: p.updated, print: p.print, name: p.name || name || 'Untitled', created: p.created || Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[at].id, game: remapIds(p.game, ids), sounds: p.sounds, songs: p.songs };
+  if (p.pending && layerOf.get(at + ':' + p.pending.layer)) { const f = p.pending; out.pending = { ...f, lid: layerOf.get(at + ':' + f.layer), data: Uint32Array.from(f.data), mask: Uint8Array.from(f.mask), before: f.before ? Uint32Array.from(f.before) : null }; delete out.pending.layer; }
+  return out;
 }
 
 /* ---------------- export ---------------- */
@@ -260,8 +265,8 @@ function deliver(blob, filename) {
     box.append(h('h3', {}, 'Export ready'), h('p', {}, `${filename} · ${kb}`));
     if (blob.type.startsWith('image/')) { const u = URL.createObjectURL(blob); box.append(h('img', { src: u, style: 'max-width:100%;max-height:200px;image-rendering:pixelated;display:block;margin:0 auto 6px;background:#0e0f12;border-radius:8px' })); }
     const acts = h('div', { class: 'acts', style: 'flex-direction:column' });
-    if (canShare) acts.append(h('button', { class: 'btn pri full', onclick: async () => { try { await navigator.share({ files: [file] }); close(); } catch (e) { if (e.name !== 'AbortError') toast('Share failed'); } } }, 'Share / Save to Files'));
-    acts.append(h('button', { class: 'btn full' + (canShare ? '' : ' pri'), onclick: () => { const u = URL.createObjectURL(blob), a = h('a', { href: u, download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); close(); } }, 'Download'),
+    if (canShare) acts.append(h('button', { class: 'btn pri full', onclick: async () => { try { await navigator.share({ files: [file] }); close(true); } catch (e) { if (e.name !== 'AbortError') toast('Share failed'); } } }, 'Share / Save to Files'));
+    acts.append(h('button', { class: 'btn full' + (canShare ? '' : ' pri'), onclick: () => { const u = URL.createObjectURL(blob), a = h('a', { href: u, download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 40000); close(true); } }, 'Download'),
       h('button', { class: 'btn full', onclick: () => close() }, 'Close'));
     box.append(acts);
   });
@@ -329,24 +334,35 @@ async function exportGIF() {
   const mf = moodFnById(r.mood), frames = doc.frames.map((f, i) => mapArr(composite(i), mf));
   deliver(Formats.gif(frames, doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + moodSuffix(r.mood) + '.gif');
 }
-async function exportProject() {
-  commitFloat(); const files = [], assets = [];
-  for (const [ai, A] of project.assets.entries()) {
+async function exportProject() { commitFloat(); await deliver(await packProject(serialize(), Date.now()), safeName(project.name) + '.picksel'); }
+// A number that changes when anything in the project does. Dates lie: they move every time the app saves.
+function printOf(d) {
+  let n = 7; const mix = v => { n = (Math.imul(n, 31) + v) >>> 0; }, te = new TextEncoder(), say = v => mix(Formats.crc32(te.encode(JSON.stringify(v, (k, x) => ArrayBuffer.isView(x) ? Array.from(x) : x))));
+  say([d.name, d.palette, d.rampStarts, d.moods, d.activeMood || null, d.game || null, d.sounds || [], d.songs || [], d.pending || null]);
+  for (const a of d.assets || [d]) { const { layers, palette, ...rest } = a; say(rest); for (const l of layers) { const { cels, ...m } = l; say(m); for (const c of cels) mix(c && !isEmpty(c) ? Formats.crc32(new Uint8Array(c.buffer, c.byteOffset, c.byteLength)) : 1); } } return n;
+}
+// Any stored project → a .picksel: a zip of plain PNGs and one readable project.json.
+async function packProject(d, updated) {
+  const print = printOf(d);
+  if (!d.assets) { const a = { ...d }; delete a.palette; d = { ...d, assets: [a], active: a.id }; } const files = [], assets = [], idx = id => d.assets.findIndex(x => x.id === id);
+  for (const [ai, A] of d.assets.entries()) {
     const layers = [];
     for (const [li, l] of A.layers.entries()) {
       const cels = [];
       for (let f = 0; f < A.frames.length; f++) {
         const c = l.cels[f]; if (!c || isEmpty(c)) { cels.push(null); continue; }
-        const name = `assets/${ai}/${li}_${f}.png`; files.push({ name, data: await blobBytes(await canvasBlob(arrToCanvas(c, A.w, A.h))) }); cels.push(name);
+        const soft = c.some(v => { const a = v >>> 24; return a && a < 255; }), name = `assets/${ai}/${li}_${f}.${soft ? 'rgba' : 'png'}`; // a PNG made by the browser rounds see-through colors, so those are kept raw
+        files.push({ name, data: soft ? new Uint8Array(c.slice().buffer) : await blobBytes(await canvasBlob(arrToCanvas(c, A.w, A.h))) }); cels.push(name);
       }
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    assets.push({ id: A.id, name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains,
-      ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: project.assets.findIndex(x => x.id === A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: project.assets.findIndex(x => x.id === o.src) })).filter(o => o.src >= 0) } : {}) });
+    assets.push({ id: A.id, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains,
+      ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: idx(A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: idx(o.src) })).filter(o => o.src >= 0) } : {}) });
   }
-  const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), rampStarts: project.rampStarts.map(k => hex(k)), moods: project.moods, activeMood: project.activeMood, active: project.assets.indexOf(doc), assets, game: gameOf(), sounds: soundsOf(), songs: songsOf() };
-  files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });
-  deliver(Formats.zip(files), safeName(project.name) + '.picksel');
+  const f = d.pending, act = Math.max(0, idx(d.active)), pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL(), lifted = f && d.assets[act].layers.findIndex(l => l.id === f.lid);
+  const proj = { format: 'picksel', version: 2, app: VERSION, id: d.id, created: d.created, updated, print, name: d.name, palette: pal.map(c => hex(c) + hex2(A(c))), rampStarts: d.rampStarts && d.rampStarts.map(k => hex(k)), moods: d.moods || [], activeMood: d.activeMood, active: act, assets, game: d.game, sounds: d.sounds || [], songs: d.songs || [],
+    pending: f && lifted >= 0 ? { ...f, lid: undefined, layer: lifted, data: Array.from(f.data), mask: Array.from(f.mask), before: f.before ? Array.from(f.before) : null } : undefined };
+  files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) }); return Formats.zip(files);
 }
 async function exportAse() {
   commitFloat();

@@ -113,10 +113,11 @@ function guardBack() {
   const arm = () => { try { if (!history.state || !history.state.pk) history.pushState({ pk: 1 }, ''); } catch {} };
   addEventListener('pointerup', arm, { once: true });
   addEventListener('popstate', () => {
-    if (typeof backHook === 'function' && backHook()) { /* a game or editor closed itself */ }
-    else if ($('dlg').classList.contains('show')) $('dlg').click();
+    if ($('dlg').classList.contains('show')) $('dlg').click(); // whatever lies on top goes first
+    else if (tn) closeTune();
+    else if ($('scene')) $('scene').leave();
     else if ($('sheet').classList.contains('show')) popSheet();
-    else toast('Still here · your work is saved');
+    else if (!backHook()) toast('Still here · your work is saved');
     arm();
   });
 }

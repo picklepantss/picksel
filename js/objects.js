@@ -16,13 +16,12 @@ function drawObjs(out, a, back) {
   for (const o of a.objects) {
     if (!!o.back !== back) continue;
     const A = objSrc(o); if (!A) continue;
-    const px = composite(0, { float: false }, A);
-    for (let y = 0; y < A.h; y++) {
-      const Y = o.y + y; if (Y < 0 || Y >= H) continue;
-      for (let x = 0; x < A.w; x++) {
-        const X = o.x + x; if (X < 0 || X >= W) continue;
-        const s = px[y * A.w + (o.flip ? A.w - 1 - x : x)]; if (s >>> 24) blendPx(out, Y * W + X, s, 255);
+    const px = composite(0, { float: false }, A), loop = roleOf(A).k === 'scenery' && paramsOf(A, o).loop; // hills that repeat in the game repeat here too
+    for (let left = loop ? o.x - Math.ceil(o.x / A.w) * A.w : o.x; left < W; left += A.w) {
+      for (let y = Math.max(0, -o.y), y1 = Math.min(A.h, H - o.y); y < y1; y++) for (let x = Math.max(0, -left), x1 = Math.min(A.w, W - left); x < x1; x++) {
+        const s = px[y * A.w + (o.flip ? A.w - 1 - x : x)]; if (s >>> 24) blendPx(out, (o.y + y) * W + left + x, s, 255);
       }
+      if (!loop) break;
     }
   }
 }
@@ -54,12 +53,12 @@ function objPlaceAt(o, A, x, y) {
 function objBegin(x, y) {
   const before = cloneObjs(doc.objects), hit = stampSource ? null : objHit(x, y);
   if (hit) {
-    objSel = hit.id;
-    stroke = { tool: 'objects', o: hit, before, dx: x - hit.x, dy: y - hit.y, t0: now(), moved: false, label: 'Move object' };
+    const was = objSel; objSel = hit.id;
+    stroke = { tool: 'objects', o: hit, before, dx: x - hit.x, dy: y - hit.y, t0: now(), moved: false, again: was === hit.id, label: 'Move object' };
     buildOpts(); req(); return;
   }
   const A = project.assets.find(a => a.id === stampSource && a.kind === 'sprite');
-  if (!A) { objSel = null; stroke = { tool: 'none' }; buildOpts(); req(); toast(partSources().length ? 'Pick a sprite in the bar, then tap the room' : 'Make a sprite first — Project → + Sprite, or Select → Make part'); return; }
+  if (!A) { objSel = null; stroke = { tool: 'none' }; buildOpts(); req(); if (!partSources().length) newThing(); return; }
   const o = { id: nid(), src: A.id, x: 0, y: 0, flip: false, back: false };
   objPlaceAt(o, A, x - A.w / 2, y - A.h / 2); objsOf(doc).push(o); objSel = o.id;
   stroke = { tool: 'objects', o, before, dx: A.w / 2, dy: A.h / 2, t0: now(), moved: true, label: 'Place ' + A.name };
@@ -70,7 +69,7 @@ function objMove(x, y) {
   const px = s.o.x, py = s.o.y; objPlaceAt(s.o, A, x - s.dx, y - s.dy);
   if (px !== s.o.x || py !== s.o.y) { s.moved = true; dirty(true); }
 }
-function objEnd(s) { objCommit(s.before, s.label); buildOpts(); }
+function objEnd(s) { objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) openBehavior(A, doc, s.o.id); } // tap once to select, once more to see what it does
 function objCancel(s) { doc.objects = s.before; req(); }
 function objCommit(before, label) {
   const after = cloneObjs(doc.objects);
@@ -87,7 +86,7 @@ function objDelete() {
 }
 function objDuplicate() {
   const o = objsOf(doc).find(o => o.id === objSel), A = o && objSrc(o); if (!A) return;
-  const before = cloneObjs(doc.objects), c = { ...o, id: nid(), x: o.x + (S.objGrid ? doc.tile.w : A.w + 2) };
+  const before = cloneObjs(doc.objects), c = { ...cloneObjs([o])[0], id: nid(), x: o.x + (S.objGrid ? doc.tile.w : A.w + 2) };
   objsOf(doc).push(c); objSel = c.id; objCommit(before, 'Duplicate object'); buildOpts(); req();
 }
 function objToFront() {
@@ -97,10 +96,10 @@ function objOpts(o) {
   const os = objsOf(doc), so = os.find(x => x.id === objSel), sep = () => h('div', { class: 'sep' });
   if (so) {
     const A = objSrc(so);
-    o.append(chip('Edit art', false, () => A && switchAsset(A.id)),
-      chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')), chip('Copy', false, objDuplicate), chip('Delete', false, objDelete),
+    if (A) o.append(chip('Behavior', false, () => openBehavior(A, doc, so.id), 'gear'), chip('Edit art', false, () => switchAsset(A.id)));
+    o.append(chip('Copy', false, objDuplicate), chip('Delete', false, objDelete), chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')),
       chip(so.back ? 'Behind tiles' : 'In front', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')), chip('To front', false, objToFront), sep());
-  } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap a thing to select · drag to move'));
+  } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap to select · tap again to set it up'));
   o.append(chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }),
     chip('Move backdrops', S.moveBackdrop, () => { S.moveBackdrop = !S.moveBackdrop; stampSource = objSel = null; saveS(); buildOpts(); buildPalette(); req(); }));
 }

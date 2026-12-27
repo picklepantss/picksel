@@ -3,15 +3,15 @@
 /* ---------------- sheets: canvas & settings ---------------- */
 function moreSheet(b) {
   b.append(btn('Edit animation range…', openAnimation, 'full', 'film'));
-  b.append(h('h4', {}, 'Canvas'), h('div', { class: 'row' }, btn('Resize…', resizeCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas), btn('Fit view', fit)));
-  b.append(h('h4', {}, 'Tile mode — for seamless walls & tilesets'));
-  if (doc.kind !== 'map') {
+  b.append(h('h4', {}, 'Canvas'), h('div', { class: 'row' }, doc.kind === 'map' ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), btn('Trim', trimCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)], btn('Fit view', fit)));
+  b.append(h('h4', {}, doc.kind === 'map' ? 'Tiles' : 'Tile mode — for seamless walls & tilesets'));
+  if (doc.kind === 'sprite') {
     const upd = () => { doc.tile = { w: Math.max(1, +tw.value || 16), h: Math.max(1, +th.value || 16) }; dirty(); };
     const tw = numField(doc.tile.w, { min: 1, max: 512, on: upd }), th = numField(doc.tile.h, { min: 1, max: 512, on: upd });
     b.append(h('div', { class: 'grid2' }, h('div', { class: 'f' }, h('span', {}, 'Tile width'), tw), h('div', { class: 'f' }, h('span', {}, 'Tile height'), th)));
   }
-  b.append(toggleRow('Tile grid', 'Shows tile boundaries', () => S.tileGrid, v => { S.tileGrid = v; saveS(); req(); }),
-    toggleRow('Seamless wrap', 'Strokes, fills & move wrap around the edges', () => S.wrap, v => { S.wrap = v; saveS(); req(); buildOpts(); }),
+  b.append(toggleRow('Tile grid', 'Shows tile boundaries', () => S.tileGrid, v => { S.tileGrid = v; saveS(); req(); }));
+  if (doc.kind !== 'map') b.append(toggleRow('Seamless wrap', 'Strokes, fills & move wrap around the edges', () => S.wrap, v => { S.wrap = v; saveS(); req(); buildOpts(); }),
     toggleRow('Tiled preview', 'Repeats the canvas 3×3 around itself', () => S.tiled, v => { S.tiled = v; saveS(); req(); }));
   b.append(h('h4', {}, 'View'),
     toggleRow('Pixel grid', 'When zoomed in', () => S.grid, v => { S.grid = v; saveS(); req(); }),
@@ -69,13 +69,27 @@ async function replaceColor() {
   nextLabel = 'Replace color'; structural(() => { for (const l of r.scope === 'all' ? doc.layers : [L()]) l.cels.forEach((c, f) => { if (!c || (r.scope === 'cel' && f !== cur.frame)) return; for (let i = 0; i < c.length; i++) if ((c[i] & 0xFFFFFF) === (a & 0xFFFFFF) && c[i] >>> 24) c[i] = ((b & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0; }); });
 }
 function mapCels(fn, nw = doc.w, nh = doc.h) { for (const l of doc.layers) l.cels = l.cels.map(c => c ? fn(c) : null); doc.w = nw; doc.h = nh; }
+// A new canvas around the same picture, which moves by dx,dy in it. Rooms where the sprite stands follow, so nothing jumps there.
+function reframe(nw, nh, dx, dy, label) {
+  commitFloat(); const W = doc.w, Hh = doc.h, before = snap(), entries = [], away = roomsOf().filter(r => (r.objects || []).some(o => o.src === doc.id));
+  mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = Math.max(0, -dy); y < Hh && y + dy < nh; y++) for (let x = Math.max(0, -dx); x < W && x + dx < nw; x++) o[(y + dy) * nw + x + dx] = c[y * W + x]; return o; }, nw, nh); sel = null;
+  entries.push({ type: 'doc', aid: doc.id, before, after: snap() });
+  for (const r of away) { const was = cloneObjs(r.objects); for (const o of r.objects) if (o.src === doc.id) { o.x -= o.flip ? nw - W - dx : dx; o.y -= dy; } entries.push({ type: 'objs', aid: r.id, stay: true, before: was, after: cloneObjs(r.objects) }); }
+  pushUndo({ type: 'multi', aid: doc.id, entries }, label); dirty(); refreshAll(); fit();
+}
 async function resizeCanvas() {
-  const anchors = [['tl', 'Top-left'], ['tc', 'Top-center'], ['tr', 'Top-right'], ['ml', 'Middle-left'], ['mc', 'Center'], ['mr', 'Middle-right'], ['bl', 'Bottom-left'], ['bc', 'Bottom-center'], ['br', 'Bottom-right']];
-  const r = await ask('Resize canvas', [{ key: 'w', label: 'Width', type: 'number', value: doc.w }, { key: 'h', label: 'Height', type: 'number', value: doc.h }, { key: 'a', label: 'Anchor', type: 'select', value: 'mc', options: anchors }]);
-  if (!r) return; const nw = clamp(Math.round(r.w), 1, 2048), nh = clamp(Math.round(r.h), 1, 2048);
-  const ax = { l: 0, c: .5, r: 1 }[r.a[1]], ay = { t: 0, m: .5, b: 1 }[r.a[0]], dx = Math.round((nw - doc.w) * ax), dy = Math.round((nh - doc.h) * ay);
-  nextLabel = 'Resize canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < H; y++) { const Y = y + dy; if (Y < 0 || Y >= nh) continue; for (let x = 0; x < W; x++) { const X = x + dx; if (X >= 0 && X < nw) o[Y * nw + X] = c[y * W + x]; } } return o; }, nw, nh); sel = null; });
-  fit();
+  const st = { w: doc.w, h: doc.h, a: 4 };
+  if (!await dialog((box, close) => {
+    const grid = h('div', { class: 'anchor', role: 'radiogroup', 'aria-label': 'Where the drawing stays' }), names = ['top left', 'top', 'top right', 'left', 'middle', 'right', 'bottom left', 'bottom', 'bottom right'];
+    const draw = () => grid.replaceChildren(...names.map((n, i) => h('button', { type: 'button', role: 'radio', class: i === st.a ? 'on' : '', 'aria-checked': i === st.a, 'aria-label': n, onclick: () => { st.a = i; draw(); } }))); draw();
+    box.append(h('h3', {}, 'Canvas size'), h('div', { class: 'grid2' }, h('div', { class: 'f' }, h('span', {}, 'Width'), numField(st.w, { min: 1, max: 2048, on: v => { st.w = v; } })), h('div', { class: 'f' }, h('span', {}, 'Height'), numField(st.h, { min: 1, max: 2048, on: v => { st.h = v; } }))),
+      h('div', { class: 'f' }, h('span', {}, 'The drawing stays at the'), grid), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => { if (document.activeElement) document.activeElement.blur(); close(true); } }, 'Resize')));
+  })) return;
+  if (st.w !== doc.w || st.h !== doc.h) reframe(st.w, st.h, Math.round((st.w - doc.w) * (st.a % 3) / 2), Math.round((st.h - doc.h) * Math.floor(st.a / 3) / 2), 'Resize canvas');
+}
+function trimCanvas() { // cut away the empty border around every frame
+  let x0 = doc.w, y0 = doc.h, x1 = -1, y1 = -1; for (const l of doc.layers) for (const c of l.cels) if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) { const x = i % doc.w, y = (i - x) / doc.w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return toast('Nothing is drawn yet'); if (!x0 && !y0 && x1 === doc.w - 1 && y1 === doc.h - 1) return toast('It already fits'); reframe(x1 - x0 + 1, y1 - y0 + 1, -x0, -y0, 'Trim');
 }
 async function scaleSprite() {
   const r = await ask('Scale sprite (nearest neighbor)', [{ key: 's', label: 'Scale', type: 'select', value: '2', options: [['0.25', '25%'], ['0.5', '50%'], ['2', '200%'], ['3', '300%'], ['4', '400%']] }]);
@@ -87,9 +101,9 @@ async function scaleSprite() {
 function flipCanvas(horiz) { nextLabel = 'Flip canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = horiz ? c[y * W + W - 1 - x] : c[(H - 1 - y) * W + x]; return o; }); }); }
 function rotateCanvas() { nextLabel = 'Rotate canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[x * H + (H - 1 - y)] = c[y * W + x]; return o; }, H, W); sel = null; }); fit(); }
 function cropToSel() {
-  if (!sel) return; const { x0, y0, x1, y1 } = sel, nw = x1 - x0 + 1, nh = y1 - y0 + 1;
-  nextLabel = 'Crop'; structural(() => { const W = doc.w; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[(y0 + y) * W + x0 + x]; return o; }, nw, nh); sel = null; });
-  fit(); buildOpts();
+  if (!sel) return; const { x0, y0, x1, y1 } = sel;
+  if (doc.kind === 'map') { const T = doc.tile, a = Math.floor(x0 / T.w), b = Math.floor(y0 / T.h), c = Math.ceil((x1 + 1) / T.w), d = Math.ceil((y1 + 1) / T.h); if (growRoom(doc, -a, -b, c - doc.cols, d - doc.rows)) homeView(); return buildOpts(); }
+  reframe(x1 - x0 + 1, y1 - y0 + 1, -x0, -y0, 'Crop'); buildOpts();
 }
 async function loadRef(file) {
   const img = await loadImage(file); const m = Math.min(1, 1024 / Math.max(img.width, img.height));
@@ -111,7 +125,7 @@ function fileSheet(b) {
     });
     if (!list.length) grid.append('No saved projects yet');
   }).catch(() => { grid.textContent = 'Storage unavailable'; });
-  b.append(h('div', { class: 'gList' }, roomsOf().length ? navRow('share', 'Share the game', 'A link that plays, itch.io, one file', openShare) : null, navRow('more', 'Export ' + doc.name, 'PNG, GIF, Aseprite, Godot', () => pushSheet('export', 'Export ' + doc.name, exportSheet)), navRow('layers', 'Save the project as a file', 'Everything in one .picksel, opens on any device', exportProject), navRow('undo', 'History', 'Every step, also the ones you undid', () => pushSheet('history', 'History', historySheet))));
+  b.append(h('div', { class: 'gList' }, roomsOf().length ? navRow('share', 'Share the game', 'A link that plays, itch.io, one file', openShare) : null, navRow('more', 'Export ' + doc.name, 'PNG, GIF, Aseprite, Godot', () => pushSheet('export', 'Export ' + doc.name, exportSheet)), navRow('layers', 'Save the project as a file', 'Everything in one .picksel, opens on any device', exportProject), navRow('undo', 'History', 'Every step, also the ones you undid', () => pushSheet('history', 'History', historySheet)), ...keepRows()));
   b.append(h('div', { class: 'item gGap' }, h('div', { class: 't', style: 'white-space:normal' }, 'Picksel ' + VERSION, h('small', {}, WHATS_NEW)), h('button', { class: 'btn', onclick: () => checkForUpdate(true) }, 'Check')));
 }
 function exportSheet(b) {

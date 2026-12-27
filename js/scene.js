@@ -152,6 +152,7 @@ function openScene(fresh = false) {
   for(const name of ['Terrace','Gable','Shop','Lamp','Move',...(motif?['Repeat']:[])])
     tools.append(button(name,()=>{mode=name;refresh();}));
   function done(){observer.disconnect();root.remove();refreshAll();}
+  root.leave=done;
   const finish=h('button',{onclick:done},'Done');finish.className='chosen';
   const play=h('button',{onclick:()=>{done();makeStage();}},'Make game');
   root.append(bar(undoBtn, h('strong',{},'Scene'),frame===0?play:null,finish),

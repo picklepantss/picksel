@@ -75,7 +75,8 @@ const toggleRow = (label, sub, get, set) => {
   const t = h('div', { class: 'sw-t' + (get() ? ' on' : '') });
   return h('div', { class: 'toggle', onclick: () => { set(!get()); t.classList.toggle('on', !!get()); } }, h('span', {}, label, sub ? h('small', {}, sub) : null), t);
 };
-const btn = (label, fn, cls = '', icon) => h('button', { class: 'btn ' + cls, onclick: fn, html: (icon ? I(icon) : '') + `<span>${label}</span>` });
+// Labels are text, never HTML: names people type or import end up in them.
+const btn = (label, fn, cls = '', icon) => { const b = h('button', { class: 'btn ' + cls, onclick: fn, html: icon ? I(icon) : '' }); b.append(h('span', {}, label)); return b; };
 
 /* ---------------- top bar & tools ---------------- */
 function buildStatic() {
@@ -126,7 +127,7 @@ function setTool(id, keepFloat) {
   buildOpts(); if (doc && project && ($('pal').classList.contains('tray') || id === 'objects' || id === 'tiles')) buildPalette(); req();
 }
 function setSize(n) { S.size = clamp(n, 1, 32); saveS(); if (live) liveDraw(); buildOpts(); req(); }
-function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip' + (on ? ' on' : ''), title, html: (icon ? I(icon) : '') + (label ? `<span>${label}</span>` : '') }); c.onclick = fn; return c; }
+function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip' + (on ? ' on' : ''), title, html: icon ? I(icon) : '' }); if (label) c.append(h('span', {}, label)); c.onclick = fn; return c; }
 function buildOpts() { const o = $('opts'), key = S.tool + doc.id, at = o.dataset.key === key ? o.scrollLeft : 0; fillOpts(o); o.dataset.key = key; o.scrollLeft = at; fadeOpts(); }
 function fillOpts(o) {
   o.innerHTML = ''; const t = S.tool;
@@ -172,7 +173,7 @@ function fillOpts(o) {
     if (sel || float) o.append(chip('Copy', false, () => copySel(false)), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
     if (clip) o.append(chip('Paste', false, paste));
     if (sel || float) o.append(chip('Make part', false, makePart, null, 'Save as a sprite you can place as linked copies in rooms'), chip('Make brush', false, makeBrush));
-    if (sel && !float && t === 'select') o.append(chip('Crop', false, cropToSel));
+    if (sel && !float && t === 'select' && doc.kind !== 'tileset') o.append(chip('Crop', false, cropToSel));
     if (sel && doc.kind === 'sprite') o.append(chip('Repeat…', false, () => openScene()));
     if (sel || float || clip) o.append(sep());
   }

@@ -1,12 +1,13 @@
-// Picksel service worker: network-first so updates arrive immediately; cached copies keep it working offline.
-const CACHE = 'picksel-v2.1.0';
-const FILES = ['./', 'index.html', 'js/core.js', 'js/render.js', 'js/tools.js', 'js/history.js', 'js/color.js', 'js/assist.js', 'js/worlds.js', 'js/objects.js', 'js/extra.js', 'js/snap.js', 'js/nav.js', 'js/input.js', 'js/ui.js', 'js/touch.js', 'js/panels.js', 'js/io.js', 'js/animation.js', 'js/street.js', 'js/play.js', 'js/light.js', 'js/studio.js', 'street.png', 'js/house.js', 'js/skyline.js', 'js/stage.js', 'js/scene.js', 'phone.css', 'scene.css', 'js/main.js', 'js/formats.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('picksel-') && k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
-// Network first (always the latest when online), cache as the offline fallback.
+// Picksel service worker. The app starts from its own saved copy, with a good network, a bad one or none.
+// A new version is fetched whole and beside the old one, so it is never half old and half new. It takes over when the page asks, or once the app was closed.
+const VERSION = '2.2.0', CACHE = 'picksel-v' + VERSION;
+const FILES = ['./', 'index.html', 'play.html', 'phone.css', 'scene.css', 'game.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'street.png',
+  ...'formats core render tools history color assist worlds terrain objects extra snap nav input ui touch panels io animation street synth engine codec game pack parts behavior hub audio share keep starters play light studio house skyline stage scene main'.split(' ').map(f => 'js/' + f + '.js')];
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => { if (!self.registration.active) return self.skipWaiting(); })));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('picksel-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('message', e => { if (e.data === 'now') self.skipWaiting(); if (e.data === 'version' && e.ports[0]) e.ports[0].postMessage(VERSION); });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  if (e.request.url.includes('version.json')) return;
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return r; })
-    .catch(() => caches.match(e.request, { ignoreSearch: true })));
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('version.json')) return;
+  const page = e.request.mode === 'navigate' ? (u.pathname.endsWith('play.html') ? 'play.html' : /(\/|index\.html)$/.test(u.pathname) ? 'index.html' : null) : null;
+  e.respondWith(caches.open(CACHE).then(c => c.match(page || e.request, { ignoreSearch: true })).then(r => r || fetch(e.request)));
 });

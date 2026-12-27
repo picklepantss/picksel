@@ -742,8 +742,8 @@ function pickselEngine() {
       if (menu) { menuDown(x, y); return; } if (paused) { if (opt.onPick) opt.onPick(pick(x, y), x, y); return; } if (mode !== 'play') return;
       if (w.say) { const o = optionAt(x, y); if (o >= 0) pickNow = o; else tapNow = true; return; }
       try { root.setPointerCapture(e.pointerId); } catch {}
+      if (oneTouch()) { if (!tapThing(x, y)) press(e.pointerId, 'a'); return; }
       if (e.pointerType === 'touch' && padsOn()) {
-        if (oneTouch()) { if (!tapThing(x, y)) press(e.pointerId, 'a'); return; }
         const low = portrait ? y > areaH - 6 : true;
         if (low && x < (portrait ? W * .5 : Math.max(W * .36, home.x + 90))) { if (!stick) { const inPad = Math.hypot(x - home.x, y - home.y) < 66; stick = { id: e.pointerId, x: inPad ? home.x : clamp(x, inset.l + 50, W), y: inPad ? home.y : Math.min(y, H - inset.b - 30), nx: x, ny: y, l: 0, r: 0, u: 0, d: 0 }; steer(x, y); } return; }
         const b = portrait && low ? nearest(x, y) : nearest(x, y, 34); if (b && low) { press(e.pointerId, b.k); return; }
@@ -780,10 +780,14 @@ function pickselEngine() {
       return list.filter(e => box(e, 0)).sort((a, b) => a.back - b.back || area(a) - area(b))[0] || list.filter(e => !e.back && box(e, slop))[0] || null;
     }
     function tapThing(x, y) { const e = pick(x, y, 12); if (!e || !w.tap(e.id)) return false; return true; }
+    // Held sideways, the thumbs lie on the picture. The view may look past the room's edges, where the ground just goes on, so the hero never stands under a thumb.
+    function rims() {
+      if (portrait || !touchy || !w.hero || oneTouch()) return [0, 0]; const k = dpr / s, a = (Math.max(inset.l, 10) + 158) * k, b = (Math.max(inset.r, 10) + (w.abil.attack || w.abil.dash || w.usables ? 186 : 112)) * k, q = clamp((vw - 7 * w.U) / (a + b), 0, 1); return [Math.round(a * q), Math.round(b * q)];
+    }
     function follow() {
-      const h = w.hero, R = w.R; let tx, ty;
-      if (h) { const look = w.side ? (h.flip ? -1 : 1) * vw * .07 : 0; cam.lx = cam.snap ? look : (cam.lx || 0) + (look - (cam.lx || 0)) * .05; tx = h.x + h.w / 2 + cam.lx - vw / 2; ty = h.y + h.h / 2 - vh / 2 - (w.side ? vh * .06 : 0); if (w.side && !cam.snap && !h.ground && Math.abs(ty - cam.y) < vh * .16) ty = cam.y; } else { tx = (R.w - vw) / 2; ty = (R.h - vh) / 2; }
-      const fit = (v, len, room) => room <= len ? (room - len) / 2 : clamp(v, 0, room - len); tx = fit(tx, vw, R.w); ty = fit(ty, vh, R.h);
+      const h = w.hero, R = w.R, [ra, rb] = rims(); let tx, ty;
+      if (h) { const look = w.side ? (h.flip ? -1 : 1) * (vw - ra - rb) * .07 : 0; cam.lx = cam.snap ? look : (cam.lx || 0) + (look - (cam.lx || 0)) * .05; tx = h.x + h.w / 2 + cam.lx - (vw + ra - rb) / 2; ty = h.y + h.h / 2 - vh / 2 - (w.side ? vh * .06 : 0); if (w.side && !cam.snap && !h.ground && Math.abs(ty - cam.y) < vh * .16) ty = cam.y; } else { tx = (R.w - vw) / 2; ty = (R.h - vh) / 2; }
+      const fit = (v, len, room, a, b) => room + a + b <= len ? (room - len + b - a) / 2 : clamp(v, -a, room - len + b); tx = fit(tx, vw, R.w, ra, rb); ty = fit(ty, vh, R.h, 0, 0); cam.ra = ra; cam.rb = rb;
       if (cam.snap) { cam.x = tx; cam.y = ty; cam.snap = false; } else { cam.x += (tx - cam.x) * .2; cam.y += (ty - cam.y) * (h && h.ground ? .12 : .2); if (Math.abs(tx - cam.x) < .5) cam.x = tx; if (Math.abs(ty - cam.y) < .5) cam.y = ty; }
     }
     function white(sp) { if (!sp.lit) { const q = picture(pack, sp), c = sp.lit = doc.createElement('canvas'); c.width = q.width; c.height = q.height; const g = c.getContext('2d'); g.drawImage(q, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } return sp.lit; }
@@ -804,9 +808,9 @@ function pickselEngine() {
     const moving = ts => { const all = ts.durs.reduce((a, b) => a + b, 0); let t = (w.t * 1000 / 60) % all; for (let i = 0; i < ts.durs.length; i++) if ((t -= ts.durs[i]) < 0) return i; return 0; };
     function paint() {
       const R = w.R, g = wg; if (!R || !vw) return; follow(); let cx = Math.round(cam.x), cy = Math.round(cam.y); if (w.shake > 0 && !paused) { const k = w.shake > 12 ? 3 : 2; cx += (w.t % 4 < 2 ? 1 : -1) * Math.min(k, w.shake >> 1); cy += (w.t % 3 ? 1 : -1) * Math.min(1, w.shake >> 2); } cam.rx = cx; cam.ry = cy;
-      g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(0, w.side && R.h >= vh ? -vh : 0, R.w, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(-cam.ra, w.side && R.h >= vh ? -vh : 0, R.w + cam.ra + cam.rb, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
       const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || e.k === 'door' ? 1 : 2, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
-      const ts = pack.tilesets[R.ts]; if (ts && ts.px && R.tiles) { const pic = picture(pack, ts, R.mood), { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(0, Math.floor(cx / tw)), x1 = Math.min(cols - 1, Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)); for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + x]; if (t >= 0 && t < m) g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); } }
+      const ts = pack.tilesets[R.ts]; if (ts && ts.px && R.tiles) { const pic = picture(pack, ts, R.mood), { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)); for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t >= 0 && t < m) g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); } }
       front.sort(w.side ? (a, b) => (flat(a) > 8) - (flat(b) > 8) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); for (const e of front) thing(g, e, cx, cy);
       const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
       for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
@@ -823,7 +827,7 @@ function pickselEngine() {
       if (pack.clock) text(g, clock(w.time), Math.round(uw / 2), px(inset.t + 12), '#fff', { edge: BLACK, mid: 1 });
       if (w.near && !w.say && !touchy) { const e = w.near, X = (e.x + e.w / 2 - cam.rx) * s / u, Y = (w.at(e)[1] - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, '↑ ' + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
       if (w.near && touchy && !w.say) { const e = w.near, X = Math.round((e.x + e.w / 2 - cam.rx) * s / u), Y = Math.round((w.at(e)[1] - cam.ry) * s / u) - 10 - (w.t >> 4) % 2; g.fillStyle = BLACK; g.fillRect(X - 6, Y - 5, 13, 9); g.fillRect(X - 2, Y + 4, 5, 3); g.fillStyle = ui.hi; g.fillRect(X - 5, Y - 4, 11, 7); g.fillRect(X - 1, Y + 3, 3, 2); g.fillStyle = BLACK; for (const i of [-3, 0, 3]) g.fillRect(X + i, Y - 1, 1, 1); }
-      if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const t = oneTouch() ? 'Tap to jump' : !touchy && w.time > 20 ? (w.side ? '← → move   Space jump' : 'Arrows move   Space ' + (w.abil.attack ? 'hit' : 'use')) : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
+      if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const t = oneTouch() ? (touchy ? 'Tap to jump' : 'Space or click to jump') : !touchy && w.time > 20 ? (w.side ? '← → move   Space jump' : 'Arrows move   Space ' + (w.abil.attack ? 'hit' : 'use')) : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
     }
     const clock = n => { const q = Math.floor(n / 60); return Math.floor(q / 60) + ':' + String(q % 60).padStart(2, '0'); };
     function sayBox() { const x = Math.max(4, px(portrait ? 6 : inset.l + 8)), full = uw - x - Math.max(4, px(portrait ? 6 : inset.r + 8)), a = Math.min(full, 280), bx = x + Math.round((full - a) / 2), face = 34; return { x: bx, w: a, tw: a - 16 - face, face, h: 48 }; }
