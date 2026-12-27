@@ -11,16 +11,16 @@ const only = process.argv.slice(2), PAGES = {
 const small = async (p, where, box, wrong) => { // the area that really answers, at every place one can scroll to
   let n = 0; for (let k = 0; k < 14; k++) {
     const got = await p.evaluate(box => {
-      const root = document.querySelector(box), sheet = $('sheetBody').getBoundingClientRect(), out = [];
+      const root = document.querySelector(box), sheet = $('sheetBody').getBoundingClientRect(), dlg = $('dlgBox').getBoundingClientRect(), acts = $('dlgBox').querySelector('.acts'), out = [];
       for (const el of root ? root.querySelectorAll('button, select, input:not([type=file]), textarea, [role=switch]') : []) {
         const r = el.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue; const x = r.left + r.width / 2, y = r.top + r.height / 2, bar = el.parentElement.getBoundingClientRect(), L = el.closest('label');
-        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight || (el.closest('#sheetBody') && (r.top < sheet.top || r.bottom > sheet.bottom)) || r.left < bar.left - 4 || r.right > bar.right + 4 || r.right > innerWidth || r.left < 0) continue; // partly scrolled away
+        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight || (el.closest('#sheetBody') && (r.top < sheet.top || r.bottom > sheet.bottom)) || (el.closest('#dlgBox') && (r.top < dlg.top || r.bottom > (acts && !acts.contains(el) ? Math.min(dlg.bottom, acts.getBoundingClientRect().top) : dlg.bottom))) || r.left < bar.left - 4 || r.right > bar.right + 4 || r.right > innerWidth || r.left < 0) continue; // partly scrolled away
         const hit = (x, y) => { const q = document.elementFromPoint(x, y); return !!q && (q === el || el.contains(q) || (L && L.contains(q))); }; if (!hit(x, y)) continue; const run = (dx, dy) => { let n = 0; while (n < 24 && hit(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
         const w = run(-1, 0) + run(1, 0) + 1, h = run(0, -1) + run(0, 1) + 1; if (r.top < 2 || r.bottom > innerHeight - 2) continue; out.push([el.getAttribute('aria-label') || el.title || (el.textContent || el.placeholder || el.type).trim().slice(0, 24), w, h]);
       } return out;
     }, box);
-    n += got.length; for (const [name, w, h] of got) if (w < 43 || h < 42) wrong.set(where + ': ' + name, w + '×' + h); if (box !== '#sheet') break;
-    if (!await p.evaluate(() => { const b = $('sheetBody'), a = b.scrollTop; b.scrollTop += b.clientHeight * .75; return b.scrollTop > a + 2; })) break; await p.waitForTimeout(20);
+    n += got.length; for (const [name, w, h] of got) if (w < 43 || h < 42) wrong.set(where + ': ' + name, w + '×' + h); if (box !== '#sheet' && box !== '#dlgBox') break;
+    if (!await p.evaluate(box => { const b = box === '#sheet' ? $('sheetBody') : $('dlgBox'), a = b.scrollTop; b.scrollTop += b.clientHeight * (box === '#sheet' ? .75 : .4); return b.scrollTop > a + 2; }, box)) break; await p.waitForTimeout(20);
   } return n;
 };
 async function sweep(name) {
@@ -30,7 +30,7 @@ async function sweep(name) {
     for (const k in PAGES) { await p.evaluate(() => closeSheet()); await wait(40); await p.evaluate(new Function('return (' + PAGES[k] + ')()')); if (k === 'check') await p.waitForFunction(() => checked.done && !document.querySelector('.gSpin')); await wait(280); const m = await small(p, k, '#sheet', wrong); assert(m, 'nothing on ' + k); n += m; }
     for (const part of ['hero', 'coin', 'slime', 'door', 'platform', 'gate', 'lever', 'spikes', 'trophy', 'spring', 'flag', 'zone', 'tree']) { await p.evaluate(part => { closeSheet(); const a = buildPart(part); addAssets([a]); openBehavior(a); }, part); await wait(280); n += await small(p, part, '#sheet', wrong); }
     await p.evaluate(() => { closeSheet(); openSong(songsOf()[0].id); }); await wait(300); n += await small(p, 'tune', '#tune', wrong); await p.evaluate(() => closeTune());
-    for (const [k, f] of [['new room', 'newRoomDialog()'], ['draw a thing', 'drawThing()'], ['new counter', 'newCounter()'], ['canvas', "switchAsset(project.assets.find(a => a.name === 'Hero').id); resizeCanvas()"]]) { await p.evaluate(f => { closeSheet(); (0, eval)(f); }, f); await wait(220); const m = await small(p, k, '#dlgBox', wrong); assert(m, 'nothing in ' + k); n += m; await p.evaluate(() => $('dlg').click()); await wait(60); }
+    for (const [k, f] of [['new room', 'newRoomDialog()'], ['draw a thing', 'drawThing()'], ['new counter', 'newCounter()'], ['words', "writeWords({ s: 'a\\nb' })"], ['canvas', "switchAsset(project.assets.find(a => a.name === 'Hero').id); resizeCanvas()"]]) { await p.evaluate(f => { closeSheet(); (0, eval)(f); }, f); await wait(220); const m = await small(p, k, '#dlgBox', wrong); assert(m, 'nothing in ' + k); n += m; await p.evaluate(() => $('dlg').click()); await wait(60); }
     await p.evaluate(() => { switchAsset(roomsOf()[0].id); openPlay(); }); await wait(500); await p.evaluate(() => { if (run.api.mode === 'title') run.api.restart(); run.api.pause(true); }); await wait(300); for (const box of ['#pkGame', '#pkEdit']) n += await small(p, 'paused', box, wrong);
     assert.deepEqual([...wrong].map(q => q.join(' ')), [], name); assert.deepEqual(t.errors, []); return n;
   } finally { await t.browser.close(); }

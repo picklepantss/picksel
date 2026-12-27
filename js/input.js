@@ -14,7 +14,7 @@ const touches = () => [...ptrs.values()].filter(p => p.type === 'touch');
    it is a stroke, drawn from the dot. Lifting drags the contact point one last time, so the final PEEL ms never move anything. */
 const SETTLE = 10, AIM = 220, PEEL = 50, STILL = 100;
 let settle = null;
-const SLOP_TOOLS = ['select', 'move', 'objects', 'line', 'rect', 'ellipse', 'gradient'];
+const SLOP_TOOLS = ['select', 'move', 'objects', 'line', 'rect', 'ellipse', 'gradient', 'text'];
 function settleBegin(e, dot) {
   settle = { x: e.clientX, y: e.clientY, t0: now(), rest: null, dx: 0, dy: 0, dot, aimed: false, cell: '', pts: [{ x: e.clientX, y: e.clientY, t: now() }] };
 }

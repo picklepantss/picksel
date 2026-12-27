@@ -121,6 +121,7 @@ function strokeBegin(x, y, e) {
     if (S.selMode === 'wand') { wandSelect(px, py, S.selAdd); stroke.done = true; }
     return;
   }
+  if (t === 'text') { commitFloat(); stroke = { tool: t, x, y, t0: now(), done: committedLive }; return; }
   if (t === 'move') {
     if (!canEdit()) { stroke = { tool: 'none' }; return; }
     if (sel || float) { liftSelection(); stroke = { tool: t, mode: 'float', sx: x, sy: y, fx: float.x, fy: float.y, t0: now() }; }
@@ -216,6 +217,7 @@ function strokeMove(x, y, e) {
       return;
     }
     case 'none': case 'fill': return;
+    case 'text': s.x = x; s.y = y; return;
     case 'tiles': tilesMove(x, y); return;
     case 'objects': objMove(x, y); return;
   }
@@ -239,13 +241,13 @@ function shiftCel(c, base, dx, dy, wrap) {
     c[y * W + x] = base[sy * W + sx];
   }
 }
-const TOOL_LABEL = { spray: 'Spray', gradient: 'Gradient', pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse' };
+const TOOL_LABEL = { spray: 'Spray', gradient: 'Gradient', pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Text' };
 function strokeEnd() {
   clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
   if (s.path && s.path.length > 1 && BRUSH_TOOLS.includes(s.tool)) addSnapPts([s.path[0], s.path.at(-1)].map(p => [Math.floor(p[0]), Math.floor(p[1])]));
   if (s.sprayT) clearInterval(s.sprayT);
   switch (s.tool) {
-    case 'liveh': if (!s.moved && live && live.kind === 'repeat' && live.X.n * live.Y.n === 1) { live = null; startRepeat(); } buildOpts(); req(); return; // only tapped: a second one to begin with
+    case 'liveh': if (!s.moved && live && live.kind === 'repeat' && live.X.n * live.Y.n === 1) { live = null; startRepeat(); } buildOpts(); req(); if (!s.moved && live && live.kind === 'text') textAgain(); return; // only tapped: a second one to begin with, or other words
     case 'livepend': if (!s.armed) commitLive(); return;
     case 'select':
       if (s.lasso) { if (s.moved && s.lasso.length > 2) applyMaskSel(polyMask(s.lasso), S.selAdd); else if (!S.selAdd) sel = null; buildOpts(); req(); return; }
@@ -253,6 +255,7 @@ function strokeEnd() {
       buildOpts(); req(); return;
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
     case 'picker': case 'none': case 'selmove': return;
+    case 'text': if (!s.done) textAt(s.x, s.y); return;
     case 'tiles': tilesEnd(s); return;
     case 'objects': objEnd(s); return;
   }

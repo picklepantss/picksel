@@ -1,0 +1,46 @@
+// Words as pixels, by thumb: typed, seen at once, dragged, resized, colored, changed and accepted; and in a room, a thing of their own.
+const assert = require('node:assert/strict');
+const { phone } = require('./phone.cjs');
+(async () => {
+  const t = await phone(process.argv[2] || 'iphone15'), { p, wait } = t, shot = n => p.screenshot({ path: (process.env.SHOTS || '/tmp') + '/text-' + n + '.png' });
+  const press = async (sel, ms = 200) => { const l = (typeof sel === 'string' ? p.locator(sel) : sel).first(); await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(); assert(b, 'on screen: ' + sel); await t.tap(b.x + b.width / 2, b.y + b.height / 2); await wait(ms); };
+  const chip_ = (s, ms) => press(p.locator('#opts button', { hasText: s }), ms), choose = s => press(p.locator('#dlgBox button', { hasText: s })), now_ = () => p.evaluate(() => live && { k: live.t.k, s: live.t.s, a: live.a, b: live.b }), art = () => p.evaluate(() => [...cel()]);
+  try {
+    // no letter loses a stroke, closes a hole or falls apart when it grows
+    const bad = await p.evaluate(() => {
+      const parts = (px, w, hh, ink) => { let n = 0; const seen = new Uint8Array(w * hh), way = ink ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]]; for (let i = 0; i < px.length; i++) { if (seen[i] || !!px[i] !== ink) continue; n++; const st = [i]; seen[i] = 1; while (st.length) { const q = st.pop(), x = q % w, y = q / w | 0; for (const [a, b] of way) { const X = x + a, Y = y + b, k = Y * w + X; if (X < 0 || Y < 0 || X >= w || Y >= hh || seen[k] || !!px[k] !== ink) continue; seen[k] = 1; st.push(k); } } } return n; };
+      const framed = a => { const w = a.w + 2, px = new Uint32Array(w * (a.h + 2)); for (let y = 0; y < a.h; y++) px.set(a.px.subarray(y * a.w, (y + 1) * a.w), (y + 1) * w + 1); return [px, w, a.h + 2]; }, count = a => { const f = framed(a); return parts(...f, true) + ' ' + parts(...f, false); };
+      const out = []; for (const face of ['tiny', 'normal', 'bold']) for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?&%#@$€ÄÖÜéñç♥★→←') { const at = k => textArt({ ...TEXT_LOOK, s: ch, face, k }, 0xffffffff, 0xff000000), one = count(at(1)); for (const k of [2, 3, 4, 5, 6, 8]) if (count(at(k)) !== one) out.push(face + ' ' + ch + ' ' + k + ': ' + one + ' → ' + count(at(k))); } return out;
+    }); assert.deepEqual(bad, [], 'shapes that changed');
+    assert.deepEqual(await p.evaluate(() => { const a = textArt({ ...TEXT_LOOK, s: 'Hi', edge: 'line', k: 1 }, 0xffffffff, 0xff0000ff), b = textArt({ ...TEXT_LOOK, s: 'Hi', k: 1 }, 0xffffffff, 0xff0000ff); return [a.w - b.w, a.h - b.h, a.px[0] !== 0, textArt({ ...TEXT_LOOK, s: '  \n ' }), textArt({ ...TEXT_LOOK, s: 'a\nb', k: 16 }).h < 16 * 26]; }), [2, 2, true, null, true]);
+
+    await p.evaluate(() => { closeSheet(); doc = newDoc(96, 64, 'Sign'); setupDoc(); closeSheet(); setTool('line'); S.fg = project.palette[19]; updColors(); fit(); }); await wait(250);
+    await press('#tool-line'); await press(p.locator('#flyout button', { hasText: 'Text' })); const empty = await art();
+    const place = async (x, y, words) => { await t.tap(...await t.at(x, y)); await wait(250); assert.equal(await p.evaluate(() => document.activeElement.tagName), 'TEXTAREA', 'ready to type'); await p.keyboard.type(words); await wait(60); };
+    await place(48, 24, 'Open'); await shot('page'); await choose('Outline'); await choose('Tiny'); await press('#dlgBox [aria-label="More"]'); await press('#dlgBox .btn.pri', 300); await shot('live');
+    let q = await now_(); assert.equal(q.k, 2); assert(Math.abs((q.a[0] + q.b[0]) / 2 - 48) < 2 && Math.abs((q.a[1] + q.b[1]) / 2 - 24) < 2, 'where the finger was: ' + JSON.stringify(q));
+    await t.drag([await t.at(48, 24), await t.at(40, 40)], { steps: 12 }); await wait(100); let r = await now_(); assert.deepEqual([r.a[0] - q.a[0], r.a[1] - q.a[1]], [-8, 16], 'dragged with the finger');
+    await press('#opts [aria-label="Bigger letters"]'); r = await now_(); assert.equal(r.k, 3); assert(Math.abs((r.a[0] + r.b[0]) / 2 - 40) <= 1, 'grows around its middle');
+    await press(p.locator('#swatches .sw').nth(2)); assert(await p.evaluate(() => live && live.art.px.includes(S.fg) && live.col === S.fg && cel().includes(S.fg)), 'wears the color that was tapped');
+    await t.tap(...await t.at(40, 40)); await wait(250); await p.locator('#dlgBox textarea').fill('Bar'); await press('#dlgBox .btn.pri', 250); r = await now_(); assert.equal(r.s, 'Bar', 'a tap on them changes them'); assert.equal(r.k, 3);
+    const seen_ = await art(); await t.tap(...await t.at(86, 6)); await wait(200); assert.equal(await now_(), null, 'a tap elsewhere accepts them'); assert.equal(await p.evaluate(() => $('dlg').classList.contains('show')), false, 'and only that'); assert.deepEqual(await art(), seen_);
+    await press('#bUndo'); assert.deepEqual(await art(), empty, 'one step back'); await press('#bRedo'); assert.deepEqual(await art(), seen_); await press('#bUndo');
+    await place(48, 30, 'No'); await press('#dlgBox .btn.pri', 250); await chip_('Cancel'); assert.deepEqual(await art(), empty, 'cancelled words leave nothing'); await place(48, 30, 'x'); await press(p.locator('#dlgBox .btn', { hasText: 'Cancel' })); assert.equal(await now_(), null);
+
+    // in a room
+    await p.evaluate(async () => { await openStarter('side'); closePlay(); closeSheet(); switchAsset(roomsOf()[0].id); setTool('text'); }); await wait(300); const n = await p.evaluate(() => [project.assets.length, doc.objects.length]), mid = await p.evaluate(() => { const r = stageRect(), d = screenToDoc(r.left + r.width / 2, r.top + r.height / 3); return [d.x, d.y]; });
+    await place(...mid, 'Way out →'); await press('#dlgBox .btn.pri', 350); await shot('room'); const o = await p.evaluate(() => { const o = doc.objects.find(o => o.id === objSel), a = assetById(o.src); return { name: a.name, x: o.x + a.w / 2, y: o.y + a.h / 2, tool: S.tool, count: [project.assets.length, doc.objects.length] }; });
+    assert.equal(o.name, 'Way out →'); assert.equal(o.tool, 'objects'); assert.deepEqual(o.count, [n[0] + 1, n[1] + 1]); assert(Math.abs(o.x - mid[0]) < 2 && Math.abs(o.y - mid[1]) < 2);
+    await t.drag([await t.at(o.x, o.y), await t.at(o.x + 20, o.y)], { steps: 10 }); await wait(120); const far = await p.evaluate(was => { const o = doc.objects.find(o => o.id === objSel); return [o.x + assetById(o.src).w / 2 - was, SETTLE / view.zoom + 1]; }, o.x); assert(far[0] > 20 - far[1] && far[0] <= 21, 'dragged in the room: ' + far); await press('#bUndo'); await press('#bUndo'); assert.deepEqual(await p.evaluate(() => [project.assets.length, doc.objects.length]), n, 'one step takes the thing and its picture away');
+
+    // the name of the game as a logo on its title screen
+    await p.evaluate(() => { closeSheet(); openGame(); }); await wait(350); const had = await p.evaluate(() => [project.assets.length, gameOf().art || null]); await press(p.locator('#sheet button', { hasText: 'as a logo' }), 300); assert.equal(await p.evaluate(() => document.querySelector('#dlgBox textarea').value.replace(/\s+/g, ' ')), await p.evaluate(() => gameOf().title || project.name)); await press('#dlgBox .btn.pri', 400);
+    const logo = await p.evaluate(() => { const a = assetById(gameOf().art), on = [...document.querySelectorAll('#sheet .gStrip .gPick.on')].find(b => b.title === 'Logo').getBoundingClientRect(); return { name: a.name, w: a.w, colors: new Set(a.layers[0].cels[0]).size, seen: on.left >= 0 && on.right <= innerWidth }; }); assert.equal(logo.name, 'Logo'); assert(logo.w > 60 && logo.colors >= 4, 'letters in three tones with an edge: ' + JSON.stringify(logo)); assert(logo.seen, 'what is chosen is in sight');
+    await p.evaluate(() => { closeSheet(); openPlay('start'); }); await wait(700); await shot('title'); assert.deepEqual(await p.evaluate(() => [run.api.mode, run.pack.art.length, run.pack.sprites[run.pack.art[0]].w]), ['title', 1, logo.w]); await p.evaluate(() => closePlay()); await press('#bUndo'); assert.deepEqual(await p.evaluate(() => [project.assets.length, gameOf().art || null]), had, 'one step back');
+
+    // rows of pictures stay where they were left while the page changes around them
+    await p.evaluate(() => { const a = project.assets.find(a => a.name === 'Slime'); openBehavior(a); }); await wait(350); const row = () => p.evaluate(() => { const s = [...document.querySelectorAll('#sheet .gStrip')].find(s => (s.previousElementSibling || {}).textContent === 'Leaves behind'); return s && [Math.round(s.scrollLeft), s.scrollWidth - s.clientWidth]; }); const leave = await row(); assert(leave && leave[1] > 100, 'a row to scroll: ' + leave);
+    await p.evaluate(() => { const s = [...document.querySelectorAll('#sheet .gStrip')].find(s => (s.previousElementSibling || {}).textContent === 'Leaves behind'); s.scrollLeft = 260; renderSheet(); }); assert.equal((await row())[0], 260);
+    assert.deepEqual(t.errors, []); console.log('Words typed, dragged, grown, painted, changed and accepted by thumb; in a room they are a thing, on the title screen a logo');
+  } catch (e) { await shot('stopped'); throw e; } finally { await t.browser.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

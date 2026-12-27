@@ -76,6 +76,7 @@ const ICONS = {
   spray: '<path d="M7 11h6v9H7z"/><path d="M9 11V8h2v3"/><path d="M15.5 6.5h0M18 4.5h0M18 8.5h0M20.5 6.5h0M16 10.5h0" stroke-width="2.6"/>',
   objects: '<path d="M4 20h16"/><rect x="6" y="9" width="7" height="11" rx="1"/><path d="M15 20v-7l3-3 3 3v7" fill="currentColor" stroke="none" opacity=".8"/><path d="M9.5 9V5"/>',
   tiles: '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1" fill="currentColor"/>',
+  text: '<path d="M5 8V5h14v3M12 5v14M9 19h6"/>',
   zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M10.5 8v5M8 10.5h5"/>',
   cursor: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
 };
@@ -84,7 +85,7 @@ const I = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const TOOLS = [
   ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['dither', 'Dither brush', 'd'], ['shade', 'Shade (palette ramp)', 's'],
   ['fill', 'Fill', 'g'], ['line', 'Line', 'l'], ['rect', 'Rectangle', 'u'], ['ellipse', 'Ellipse', 'o'],
-  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'], ['objects', 'Objects (rooms)', 'k'], ['spray', 'Spray', 'a'], ['gradient', 'Gradient', 'j'],
+  ['picker', 'Eyedropper', 'i'], ['select', 'Select', 'm'], ['move', 'Move', 'v'], ['tiles', 'Tiles (rooms)', 't'], ['objects', 'Objects (rooms)', 'k'], ['spray', 'Spray', 'a'], ['gradient', 'Gradient', 'j'], ['text', 'Text', 'w'],
 ];
 const BRUSH_TOOLS = ['pencil', 'eraser', 'dither', 'shade'];
 const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];

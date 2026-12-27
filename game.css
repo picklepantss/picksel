@@ -236,3 +236,10 @@ small.gHint{display:block;margin-top:5px}
 .anchor button{height:48px;border-radius:8px;background:var(--panel2);position:relative}
 .anchor button::after{content:'';position:absolute;inset:18px;border-radius:3px;background:var(--dim);opacity:.45}
 .anchor button.on{background:var(--acc)}.anchor button.on::after{inset:12px;background:#0d1406;opacity:1}
+.gWords{height:clamp(52px,calc(var(--vh,100vh)*.15),104px);margin-bottom:4px}
+#dlg textarea[aria-label="Your words"]{min-height:46px;margin-top:6px}
+.gWords.pale{background:repeating-conic-gradient(#a3a6ad 0 25%,#92959c 0 50%) 0 0/16px 16px}
+.gStrip .sw{flex:none;width:44px;height:44px;margin:0}
+.gWords canvas{max-width:94%;max-height:90%;object-fit:contain}
+#dlg .gChoose{scroll-padding:8px 0 78px}
+.btn:disabled{opacity:.4}

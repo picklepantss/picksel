@@ -70,6 +70,7 @@ if (window.visualViewport) {
   const place = () => {
     root.setProperty('--vh', Math.round(vv.height) + 'px'); root.setProperty('--vt', Math.round(vv.offsetTop) + 'px');
     root.setProperty('--kb', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
+    const a = document.activeElement; if (a && a.matches('#dlgBox input,#dlgBox textarea,#sheet input,#sheet textarea')) a.scrollIntoView({ block: 'nearest' }); // what is typed stays in sight
   };
   vv.addEventListener('resize', place); vv.addEventListener('scroll', place); place();
   // Safari can leave the whole page scrolled after the keyboard goes away.

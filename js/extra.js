@@ -3,8 +3,8 @@
    free transform (RotSprite), gradient, spray, lock transparency, blend modes, color adjust. */
 
 /* ---------- grouped toolbar: related tools share one button; tap the active one to switch ---------- */
-const ART_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line', 'rect', 'ellipse'], ['picker'], ['select'], ['move']];
-const ROOM_GROUPS = [['objects'], ['tiles'], ['pencil', 'spray', 'dither', 'shade'], ['eraser'], ['fill', 'gradient', 'picker'], ['line', 'rect', 'ellipse'], ['select', 'move']];
+const ART_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line', 'rect', 'ellipse', 'text'], ['picker'], ['select'], ['move']];
+const ROOM_GROUPS = [['objects'], ['tiles'], ['pencil', 'spray', 'dither', 'shade'], ['eraser'], ['fill', 'gradient', 'picker'], ['line', 'rect', 'ellipse', 'text'], ['select', 'move']];
 const toolGroups = () => doc && doc.kind === 'map' ? ROOM_GROUPS : ART_GROUPS;
 const toolName = t => (TOOLS.find(x => x[0] === t) || [t, t])[1];
 const groupTool = g => g.includes(S.tool) ? S.tool : g.includes((S.groupSel || {})[g[0]]) ? S.groupSel[g[0]] : g[0];
@@ -80,7 +80,7 @@ function makeLive(s) {
   buildOpts(); req();
 }
 function liveDraw() {
-  const k = live; k.c.set(k.before); if (k.kind === 'repeat') { repDraw(k); return dirty(true); } const col = k.col, fn = () => col;
+  const k = live; k.c.set(k.before); if (k.kind === 'repeat' || k.kind === 'text') { k.kind === 'text' ? textDraw(k) : repDraw(k); return dirty(true); } const col = k.col, fn = () => col;
   if (k.kind === 'line' && k.bend) { let pts = curvePts([cenP(k.a), k.bend[0], k.bend[1], cenP(k.b)]); if (S.size === 1) pts = ppFilter(pts); for (const [x, y] of pts) stamp(k.c, x, y, fn, S.size); }
   else rasterShape(k.c, k.kind, k.a[0], k.a[1], k.b[0], k.b[1], fn, k.filled);
   dirty(true);
@@ -99,6 +99,7 @@ function liveHandles() {
 }
 // A corner answers mostly on its outside: inside begins the next shape, like the pane in a window frame.
 function liveHit(x, y) {
+  if (live.kind === 'text') return textOver(x, y) ? liveHandles().at(-1) : null;
   const z = view.zoom, box = live.kind !== 'line' && live.kind !== 'repeat'; let best = null, bd = 30;
   for (const q of liveHandles()) { const out = box && !q.kind, ox = out ? (q.id[1] === 'l' ? -10 : 10) / z : 0, oy = out ? (q.id[0] === 't' ? -10 : 10) / z : 0, d = Math.hypot(q.p[0] + ox - x, q.p[1] + oy - y) * z * (out ? 30 / 26 : q.kind === 'mid' ? 1.1 : 1); if (d < bd) { bd = d; best = q; } }
   return best;
@@ -146,7 +147,7 @@ function commitLive() {
 }
 function cancelLive() { if (!live) return; live.c.set(live.before); if (live.wasNull) live.l.cels[live.f] = null; live = null; dirty(); buildOpts(); }
 function liveOpts(o) {
-  if (live.kind === 'repeat') return repOpts(o);
+  if (live.kind === 'repeat') return repOpts(o); if (live.kind === 'text') return textOpts(o);
   o.append(chip('✓ Apply', true, commitLive), chip('Cancel', false, cancelLive));
   if (live.kind !== 'line') o.append(chip('Filled', live.filled, () => { live.filled = !live.filled; liveDraw(); buildOpts(); }));
   o.append(h('span', { class: 'chip note' }, live.kind === 'line' ? 'Drag ends · drag middle to bend · tap away to accept' : 'Drag corners or center · tap away to accept'), h('div', { class: 'sep' }));
@@ -313,7 +314,7 @@ function drawExtras(ctx) {
     if (live.bend) { const A = q(cenP(live.a)), Bq = q(cenP(live.b)), c1 = q(live.bend[0]), c2 = q(live.bend[1]); ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; ctx.beginPath(); ctx.moveTo(...A); ctx.lineTo(...c1); ctx.moveTo(...Bq); ctx.lineTo(...c2); ctx.stroke(); ctx.restore(); }
     else if (live.kind !== 'line') { const t = hs; ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; const a = q(t[0].p), d = q(t[3].p); ctx.strokeRect(a[0], a[1], d[0] - a[0], d[1] - a[1]); ctx.restore(); }
     const armed = stroke && (stroke.tool === 'liveh' || (stroke.tool === 'livepend' && stroke.armed)) ? stroke.hit.id : null;
-    for (const hh of hs) { const p = q(hh.p); ctx.beginPath(); ctx.arc(p[0], p[1], hh.id === armed ? 13 : hh.kind === 'ctl' ? 6 : hh.kind === 'mid' ? 8 : 9, 0, 7); ctx.fillStyle = hh.kind ? '#9bd35a' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; }
+    if (live.kind !== 'text') for (const hh of hs) { const p = q(hh.p); ctx.beginPath(); ctx.arc(p[0], p[1], hh.id === armed ? 13 : hh.kind === 'ctl' ? 6 : hh.kind === 'mid' ? 8 : 9, 0, 7); ctx.fillStyle = hh.kind ? '#9bd35a' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; }
   }
   if (polySel && polySel.length) {
     const q = polySel.map(P); ctx.save(); ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(...q[0]); for (const p of q.slice(1)) ctx.lineTo(...p); ctx.stroke(); ctx.restore();

@@ -129,7 +129,7 @@ function openGame() { pushSheet('game', 'Game settings', gameSheet); }
 function gameSheet(b) {
   const g = gameOf(), set = (k, v) => gameEdit(g => { g[k] = v; }, 'Game settings'), redo = (k, v) => { set(k, v); renderSheet(); }, rooms = roomsOf();
   b.append(field('Title', lineField(g.title, v => set('title', v), project.name)), field('Line below it', lineField(g.sub, v => set('sub', v), 'A short sentence, or your name')));
-  b.append(field('Picture on the title screen', thingPick(g.art || '', v => redo('art', v || null), [['', 'Only the title', 'close']]), 'It comes instead of the title, so draw the name into it.'));
+  b.append(field('Picture on the title screen', thingPick(g.art || '', v => redo('art', v || null), [['', 'Only the title', 'close']]), 'It comes instead of the title, so draw the name into it.'), btn('Write the name as a logo', writeLogo, 'full', 'text'));
   if (rooms.length > 1) b.append(field('Starts in', roomPick((startRoom() || {}).id, v => redo('start', v))));
   b.append(field('How close', segField([['near', 'Close'], ['', 'By itself'], ['far', 'Far']], g.zoom || '', v => set('zoom', v))));
   b.append(h('div', { class: 'gDial' }, h('span', {}, 'Lives', h('small', {}, g.lives ? 'Then it is game over' : '0: as many tries as you like')), numField(g.lives || 0, { min: 0, max: 99, on: v => { const was = gameOf().lives; set('lives', v); if (!was !== !v) renderSheet(); } })), toggleRow('Show the time', 'For races', () => !!gameOf().clock, v => set('clock', v ? 1 : 0)));

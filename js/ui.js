@@ -17,7 +17,7 @@ function dialog(build) {
   return new Promise(res => {
     const d = $('dlg'), box = $('dlgBox'); box.innerHTML = ''; box.className = 'box';
     const close = v => { d.classList.remove('show'); d.onclick = null; res(v); };
-    build(box, close); d.classList.add('show');
+    build(box, close); d.classList.add('show'); placeRows(box);
     d.onclick = e => { if (e.target === d) close(null); };
   });
 }
@@ -60,14 +60,22 @@ function openSheet(name, title, build) {
 // A page deeper in the same sheet, with a way back.
 function pushSheet(name, title, build) {
   if (!$('sheet').classList.contains('show')) return openSheet(name, title, build);
-  sheetPages.push({ name: sheetName, title: $('sheetTitle').textContent, build: sheetBuild, at: $('sheetBody').scrollTop }); showPage(name, title, build);
+  sheetPages.push({ name: sheetName, title: $('sheetTitle').textContent, build: sheetBuild, at: $('sheetBody').scrollTop, rows: rowsAt($('sheetBody')) }); showPage(name, title, build);
 }
-function popSheet() { const s = sheetPages.pop(); if (!s) return closeSheet(); showPage(s.name, s.title, s.build); $('sheetBody').scrollTop = s.at; }
-function showPage(name, title, build) {
-  sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; $('sheetBack').style.display = sheetPages.length ? '' : 'none'; $('sheet').classList.toggle('deep', !!sheetPages.length); renderSheet();
-  $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show');
+function popSheet() { const s = sheetPages.pop(); if (!s) return closeSheet(); showPage(s.name, s.title, s.build, s.rows); $('sheetBody').scrollTop = s.at; }
+function showPage(name, title, build, rows = {}) {
+  sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; $('sheetBack').style.display = sheetPages.length ? '' : 'none'; $('sheet').classList.toggle('deep', !!sheetPages.length); $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show'); renderSheet(rows);
 }
-function renderSheet() { if (held) { held.late = true; return; } colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; updSheetUndo(); }
+function renderSheet(rows) { if (held) { held.late = true; return; } colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; rows = rows || rowsAt(b); b.innerHTML = ''; sheetBuild(b); placeRows(b, rows); b.scrollTop = st; updSheetUndo(); }
+// Rows of pictures scroll sideways. They stay where they were left, and what was just chosen in them is in sight.
+function rowsIn(b) { const seen = {}; return [...b.querySelectorAll('.gStrip')].map(s => { const l = (s.previousElementSibling || s.parentElement).textContent.slice(0, 40); seen[l] = (seen[l] || 0) + 1; return [l + seen[l], s, [...s.children].findIndex(c => c.matches('.on,.cur'))]; }); }
+const rowsAt = b => Object.fromEntries(rowsIn(b).map(([k, s, on]) => [k, [s.scrollLeft, on]]));
+function placeRows(b, was = {}) {
+  for (const [k, s, on] of rowsIn(b)) {
+    const w = was[k]; if (w && w[0]) s.scrollLeft = w[0]; if (on < 0 || (w && w[1] === on)) continue;
+    const a = s.children[on].getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += a.right > q.right ? a.right - q.right + 40 : a.left < q.left ? a.left - q.left - 40 : 0;
+  }
+}
 function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset', 'area'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
 function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had && typeof sheetGone === 'function') sheetGone(); }
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
@@ -140,7 +148,8 @@ function fillOpts(o) {
     if (cb && t === 'pencil') o.append(chip('Brush colors', S.brushColor, () => { S.brushColor = !S.brushColor; saveS(); buildOpts(); }));
     o.append(h('div', { class: 'sep' }));
   }
-  if (live) liveOpts(o); if (live && live.kind === 'repeat') return;
+  if (live) liveOpts(o); if (live && ['repeat', 'text'].includes(live.kind)) return;
+  if (t === 'text') o.append(h('span', { class: 'chip note' }, doc.kind === 'map' ? 'Tap where the words go · they become a thing' : 'Tap where the words go'));
   if (SHAPE_TOOLS.includes(t)) o.append(chip('Snap', S.snap !== false, () => { S.snap = S.snap === false; saveS(); buildOpts(); }, null, 'Lock onto ends and clean pixel angles'));
   if (t === 'line') o.append(chip('Chain', S.chain, () => { S.chain = !S.chain; saveS(); buildOpts(); }, null, 'Each new line starts where the last one ended'));
   if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
@@ -189,10 +198,11 @@ function fillOpts(o) {
 
 /* ---------------- colors & palette bar ---------------- */
 let colorSync = null;
-function setFG(c) { if (live && live.kind !== 'repeat' && c >>> 0 !== S.fg) commitLive(); S.fg = c >>> 0; // another color is for the next shape
+function setFG(c) { if (live && !['repeat', 'text'].includes(live.kind) && c >>> 0 !== S.fg) commitLive(); S.fg = c >>> 0; // another color is for the next shape
   saveS(); updColors(); if (colorSync) colorSync(); }
 function swapColors() { const t = S.fg; S.fg = S.bg; S.bg = t; saveS(); updColors(); if (colorSync) colorSync(); }
 function updColors() {
+  if (live && live.kind === 'text') textFit(); // words wear the colors as they are
   $('fgc').style.background = css(shown(S.fg)); $('bgc').style.background = css(shown(S.bg));
   const k = palIndex(S.fg);
   $('swatches').querySelectorAll('.sw[data-i]').forEach(el => el.classList.toggle('cur', +el.dataset.i === k && project.palette[k] === S.fg));
@@ -407,7 +417,7 @@ function colorSheet(b) {
     prev.style.background = css(S.fg);
     if (document.activeElement !== hexIn) hexIn.value = hex(S.fg) + (aa < 255 ? hex2(aa) : '');
   };
-  const apply = () => { if (live) commitLive(); const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); if (swEdit) req(); };
+  const apply = () => { if (live && live.kind !== 'text') commitLive(); const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); if (swEdit) req(); };
   const drag = (el, fn) => {
     el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); fn(e); });
     el.addEventListener('pointermove', e => { if (el.hasPointerCapture(e.pointerId)) fn(e); });
