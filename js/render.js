@@ -4,7 +4,7 @@
 const stage = $('stage'), cv = $('cv'), ctx = cv.getContext('2d');
 const view = { zoom: 8, ox: 0, oy: 0 };
 const compC = document.createElement('canvas'), dispC = document.createElement('canvas');
-let compArr = null, compDirty = true, needRender = false;
+let compArr = null, compDirty = true, needRender = false, shownOf = [];
 let hover = null, cursorPos = { x: 0, y: 0 }, drawHeld = false;
 let checkerPat = null;
 { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d');
@@ -49,7 +49,7 @@ function render() {
   ctx.fillStyle = '#121418'; ctx.fillRect(0, 0, W, H);
   if (!doc) return;
   ensureComp();
-  const mapFn = displayFn(), shownC = mapFn ? arrToCanvas(mapArr(compArr, mapFn), doc.w, doc.h, dispC) : compC;
+  const mapFn = displayFn(), shownC = !mapFn ? compC : shownOf[0] === compArr && shownOf[1] === mapFn ? dispC : (shownOf = [compArr, mapFn], arrToCanvas(mapArr(compArr, mapFn), doc.w, doc.h, dispC));
   const z = view.zoom, ox = view.ox, oy = view.oy, dw = doc.w * z, dh = doc.h * z;
   if (doc.seam) { // a picture that repeats, with its neighbors
     ctx.globalAlpha = 0.6; const v = doc.seam > 1 ? 1 : 0;

@@ -25,7 +25,7 @@ function doorwayIn(a) {
 /* ---------- on the page of a thing ---------- */
 function shadeRest(x, q, w, hh, k = 1) { x.fillStyle = 'rgba(14,16,20,.72)'; const [l, t, b, d] = q; x.fillRect(0, 0, w * k, t * k); x.fillRect(0, (t + d) * k, w * k, (hh - t - d) * k); x.fillRect(0, t * k, l * k, d * k); x.fillRect((l + b) * k, t * k, (w - l - b) * k, d * k); }
 function areaRow(a, p, get, set) {
-  const c = assetThumb(a, 46), q = p.area; if (q) { const x = c.getContext('2d'), k = c.width / a.w; shadeRest(x, q, a.w, a.h, k); x.lineWidth = Math.max(1, c.width / 46); x.strokeStyle = '#9bd35a'; x.strokeRect(q[0] * k, q[1] * k, q[2] * k, q[3] * k); }
+  const c = assetThumb(a, 46, undefined, true), q = p.area; if (q) { const x = c.getContext('2d'), k = c.width / a.w; shadeRest(x, q, a.w, a.h, k); x.lineWidth = Math.max(1, c.width / 46); x.strokeStyle = '#9bd35a'; x.strokeRect(q[0] * k, q[1] * k, q[2] * k, q[3] * k); }
   return h('button', { type: 'button', class: 'gWhat', onclick: () => openArea(a, p.k, get, set) }, h('span', { class: 'gStage sm' }, c), h('span', {}, h('b', {}, areaWords(p.k)[0]), h('small', {}, q ? `${q[2]} × ${q[3]} pixels of the picture` : 'All of the picture')), h('em', {}, 'Change'));
 }
 function openArea(a, k, get, set) { pushSheet('area', areaWords(k)[0], b => areaSheet(b, a, k, get, set)); }

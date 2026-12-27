@@ -10,35 +10,44 @@ const objSrc = o => project.assets.find(a => a.id === o.src && a.kind === 'sprit
 const cloneObjs = os => (os || []).map(o => { const c = { ...o }; if (o.p) c.p = clone(o.p); if (o.r) c.r = clone(o.r); return c; });
 const partSources = () => project.assets.filter(a => a.kind === 'sprite');
 
-function drawObjs(out, a, back) {
-  if (!a.objects || !a.objects.length) return;
-  const W = a.w, H = a.h;
-  for (const o of a.objects) {
-    if (!!o.back !== back) continue;
-    const A = objSrc(o); if (!A) continue;
-    const px = composite(0, { float: false }, A), loop = objLoops(o, A); // hills that repeat in the game repeat here too
-    for (let left = loop ? o.x - Math.ceil(o.x / A.w) * A.w : o.x; left < W; left += A.w) {
-      for (let y = Math.max(0, -o.y), y1 = Math.min(A.h, H - o.y); y < y1; y++) for (let x = Math.max(0, -left), x1 = Math.min(A.w, W - left); x < x1; x++) {
-        const s = px[y * A.w + (o.flip ? A.w - 1 - x : x)]; if (s >>> 24) blendPx(out, (o.y + y) * W + left + x, s, 255);
-      }
-      if (!loop) break;
+/* ---------- a room as one picture ----------
+   Back things, tiles over them, then front things. A room can be large and full: what was drawn last is kept, and while something in the open room
+   is dragged or painted only the places that have changed are drawn again. */
+const roomThings = a => (a.objects || []).map(o => { const A = objSrc(o); return A && { A, x: o.x, y: o.y, flip: !!o.flip, back: !!o.back, loop: objLoops(o, A) }; }).filter(Boolean); // hills that repeat in the game repeat here too
+function drawThings(out, W, list, back, [X0, Y0, X1, Y1], pics = new Map()) {
+  for (const t of list) {
+    const { A, flip } = t, w = A.w, y0 = Math.max(Y0, t.y), y1 = Math.min(Y1, t.y + A.h); if (t.back !== back || y0 >= y1 || (!t.loop && (t.x >= X1 || t.x + w <= X0))) continue;
+    let px = pics.get(A); if (!px) pics.set(A, px = composite(0, { float: false }, A));
+    for (let left = t.loop ? t.x - Math.ceil((t.x - X0) / w) * w : t.x; left < X1; left += w) {
+      const x0 = Math.max(X0, left), x1 = Math.min(X1, left + w);
+      for (let y = y0; y < y1; y++) { const row = (y - t.y) * w, to = y * W; for (let x = x0; x < x1; x++) { const s = px[row + (flip ? w - 1 - x + left : x - left)]; if (s >= 0xFF000000) out[to + x] = s; else if (s >>> 24) blendPx(out, to + x, s, 255); } }
+      if (!t.loop) break;
     }
   }
 }
-// Room pixels: back objects, tiles over them, then front objects.
+let roomKept = null;
 function roomArr(a) {
-  const t = tilesArr(a);
-  if (!a.objects || !a.objects.length) return t;
-  const out = new Uint32Array(a.w * a.h);
-  drawObjs(out, a, true);
-  for (let i = 0; i < t.length; i++) if (t[i] >>> 24) blendPx(out, i, t[i], 255);
-  drawObjs(out, a, false);
-  return out;
+  const { w: W, h: H } = a, ts = tsOf(a), src = ts && a.tiles ? composite(0, { float: false }, ts) : new Uint32Array(0), things = roomThings(a), open = a === doc, was = open && roomKept && roomKept.a === a && roomKept.ver === docVer && roomKept.W === W && roomKept.H === H && eqArr(roomKept.src, src) ? roomKept : null;
+  const cells = a.tiles || new Int16Array(0), T = was && eqArr(was.cells, cells) ? was.T : tilesArr(a), out = was ? was.out : new Uint32Array(W * H), pics = was ? was.pics : new Map(); let parts = was ? changedParts(was, things, cells, a) : null;
+  if (!parts || parts.reduce((n, [x0, y0, x1, y1]) => n + (x1 - x0) * (y1 - y0), 0) > W * H * .7) parts = [[0, 0, W, H]];
+  for (const p of parts) {
+    const [x0, y0, x1, y1] = p; if (was) for (let y = y0; y < y1; y++) out.fill(0, y * W + x0, y * W + x1); drawThings(out, W, things, true, p, pics);
+    for (let y = y0; y < y1; y++) for (let i = y * W + x0, e = y * W + x1; i < e; i++) { const s = T[i]; if (s >= 0xFF000000) out[i] = s; else if (s >>> 24) blendPx(out, i, s, 255); } drawThings(out, W, things, false, p, pics);
+  }
+  if (!open) return out; roomKept = { a, ver: docVer, W, H, src, things, cells: cells.slice(), T, out, pics }; return out.slice();
+}
+// Where the room looks different now: the places things have left and reached, and the tiles that are others.
+function changedParts(was, things, cells, a) {
+  const { W, H, things: old } = was, parts = [], same_ = (p, q) => p.A === q.A && p.x === q.x && p.y === q.y && p.flip === q.flip && p.back === q.back && p.loop === q.loop, add = (x0, y0, x1, y1) => { x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1); if (x0 >= x1 || y0 >= y1) return; const area = p => (p[2] - p[0]) * (p[3] - p[1]); for (const p of parts) { const u = [Math.min(p[0], x0), Math.min(p[1], y0), Math.max(p[2], x1), Math.max(p[3], y1)]; if (area(u) <= area(p) + (x1 - x0) * (y1 - y0)) { p.splice(0, 4, ...u); return; } } parts.push([x0, y0, x1, y1]); };
+  let i = 0, j = 0; const n = Math.min(old.length, things.length); while (i < n && same_(old[i], things[i])) i++; while (j < n - i && same_(old[old.length - 1 - j], things[things.length - 1 - j])) j++;
+  for (const l of [old, things]) for (const t of l.slice(i, l.length - j)) if (t.loop) add(0, t.y, W, t.y + t.A.h); else add(t.x, t.y, t.x + t.A.w, t.y + t.A.h);
+  if (!eqArr(was.cells, cells)) { if (was.cells.length !== cells.length) return null; const { cols, tile: q } = a; let c0 = 1e9, r0 = 1e9, c1 = -1, r1 = -1; for (let k = 0; k < cells.length; k++) if (cells[k] !== was.cells[k]) { const c = k % cols, r = (k / cols) | 0; c0 = Math.min(c0, c); c1 = Math.max(c1, c); r0 = Math.min(r0, r); r1 = Math.max(r1, r); } add((c0 - 1) * q.w, (r0 - 1) * q.h, (c1 + 2) * q.w, (r1 + 2) * q.h); } // ground looks at its neighbors for its edges
+  return parts;
 }
 
 // The same for other programs, one layer for each: what stands behind, the tiles, what stands in front, and what is drawn over the room.
 function roomLayers(a) {
-  const layer = (name, px) => ({ ...mkLayer(name, a.frames.length), cels: a.frames.map(() => px) }), some = back => { const px = new Uint32Array(a.w * a.h); drawObjs(px, a, back); return px; };
+  const layer = (name, px) => ({ ...mkLayer(name, a.frames.length), cels: a.frames.map(() => px) }), some = back => { const px = new Uint32Array(a.w * a.h); drawThings(px, a.w, roomThings(a), back, [0, 0, a.w, a.h]); return px; };
   return [layer('Behind', some(true)), layer('Tiles', tilesArr(a)), layer('In front', some(false))].filter(l => !isEmpty(l.cels[0])).concat(a.layers);
 }
 
@@ -140,12 +149,18 @@ function objTray(w) {
 }
 // A flag is shown raised, although it starts lowered: that is how one knows it.
 const faceOf = a => { const t = (a.role || {}).k === 'check' && (a.tags || []).find(t => t.name === 'On'); return t && t.from < a.frames.length ? t.from : 0; };
-function assetThumb(A, size, f = faceOf(A)) {
-  const c = document.createElement('canvas'), src = arrToCanvas(mapArr(composite(f, { float: false }, A), displayFn()), A.w, A.h), s = Math.min(size / A.w, size / A.h);
-  if (s >= 1) { c.width = A.w; c.height = A.h; } else { c.width = Math.max(1, Math.round(A.w * s * 2)); c.height = Math.max(1, Math.round(A.h * s * 2)); }
-  const x = c.getContext('2d'); x.imageSmoothingEnabled = s < 1; x.drawImage(src, 0, 0, c.width, c.height);
+function assetThumb(A, size, f = faceOf(A), now_ = false) {
+  const c = document.createElement('canvas'), s = Math.min(size / A.w, size / A.h), [w, hh] = s >= 1 ? [A.w, A.h] : [Math.max(1, Math.round(A.w * s * 2)), Math.max(1, Math.round(A.h * s * 2))]; c.width = w; c.height = hh;
+  const draw = () => { const x = c.getContext('2d'); x.imageSmoothingEnabled = s < 1; x.drawImage(arrToCanvas(mapArr(composite(f, { float: false }, A), displayFn()), A.w, A.h), 0, 0, w, hh); }; if (now_ || A.w * A.h * A.layers.length < 8192) draw(); else whenSeen(c, draw);
   const k = s >= 1 ? Math.max(1, Math.floor(s)) : s; c.style.cssText = `width:${Math.max(3, Math.round(A.w * k))}px;height:${Math.max(3, Math.round(A.h * k))}px`; return c;
 }
+// Large pictures are drawn when they come into sight, a few at a time, so that a page full of them opens at once.
+const lateJobs = new WeakMap(), lateNow = []; let lateEye = null;
+function whenSeen(el, fn) {
+  if (!window.IntersectionObserver) return fn(); lateJobs.set(el, fn);
+  lateEye = lateEye || new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting && lateJobs.has(e.target)) { lateEye.unobserve(e.target); if (lateNow.push(e.target) === 1) requestAnimationFrame(lateRun); } }, { rootMargin: '160px' }); lateEye.observe(el);
+}
+function lateRun() { const t = performance.now(); while (lateNow.length && performance.now() - t < 10) { const el = lateNow.shift(), fn = lateJobs.get(el); lateJobs.delete(el); if (fn) fn(); } if (lateNow.length) requestAnimationFrame(lateRun); }
 function drawObjSel(ctx) {
   if (doc.kind !== 'map' || S.tool !== 'objects') return;
   const z = view.zoom;
