@@ -10,9 +10,12 @@ const h = (tag, attrs = {}, ...kids) => {
     if (k === 'class') e.className = v; else if (k === 'html') e.innerHTML = v; else if (k === 'style') e.style.cssText = v;
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
   }
+  if ((tag === 'textarea' || tag === 'input' && e.type === 'text') && !e.dir) e.dir = 'auto'; // Arabic is typed from the right
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 };
+// A name next to numbers and other words: one that is read from the right would otherwise pull them along.
+const alone = s => /[\u0590-\u08ff]/.test(s) ? '\u2068' + s + '\u2069' : s;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const now = () => performance.now();
 // What is dragged keeps its touches to itself. Saying so in the stylesheet is not enough: after a fast flick, some browsers would swallow the next tap.

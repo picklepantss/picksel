@@ -224,7 +224,7 @@ async function importFile(file, intoProject) {
     const asNew = async () => { if (!await saveBeforeSwitch()) return; doc = hydrate({ ...sprite, palette: a.palette.length ? a.palette : DEFAULT_PAL(), created: Date.now() }); setupDoc(); closeSheet(); toast('Opened ' + msg); };
     const addIn = () => { const more = bringIn(hydrateAsset(sprite), a.palette); closeSheet(); toast(`Added ${name}${more}`); };
     if (intoProject) return addIn();
-    return menu(`${file.name} · ${msg}`, [{ label: 'Open as new project', fn: asNew }, { label: `Add to "${project.name}"`, fn: addIn }]);
+    return menu(`${alone(file.name)} · ${msg}`, [{ label: 'Open as new project', fn: asNew }, { label: `Add to "${project.name}"`, fn: addIn }]);
   }
   if (['gpl', 'hex', 'pal', 'txt'].includes(ext)) return importPaletteFile(file);
   if (ext === 'picksel' || ext === 'zip') return importPicksel(file);
@@ -233,7 +233,7 @@ async function importFile(file, intoProject) {
   const fill = a => { a.frames = frames.map(f => ({ dur: f.dur })); a.layers[0].cels = frames.map(f => f.px); return a; }, more = () => { if (many && !S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } };
   const addSprite = () => { const c = bringIn(fill(mkAsset(w, hh, name)), cols); closeSheet(); more(); toast(`Added ${name}${c}`); };
   if (intoProject) return addSprite();
-  menu(`${file.name} · ${w}×${hh}${many ? ` · ${frames.length} frames` : ''}`, [
+  menu(`${alone(file.name)} · ${w}×${hh}${many ? ` · ${frames.length} frames` : ''}`, [
     { label: 'Open as new project', fn: async () => { if (!await saveBeforeSwitch()) return; doc = fill(newDoc(w, hh, name, cols.length > 1 ? cols : null)); setupDoc(); closeSheet(); more(); } },
     { label: `Add as new sprite in "${project.name}"`, fn: addSprite },
     many ? null : { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length), c = new Uint32Array(doc.w * doc.h), k = Math.min(w, doc.w); for (let y = 0; y < Math.min(hh, doc.h); y++) c.set(px.subarray(y * w, y * w + k), y * doc.w); l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
@@ -292,7 +292,7 @@ function deliver(blob, filename) {
   const kb = blob.size < 1024 * 1024 ? (blob.size / 1024).toFixed(1) + ' KB' : (blob.size / 1048576).toFixed(2) + ' MB';
   return dialog((box, close) => {
     const canShare = navigator.canShare && navigator.canShare({ files: [file] });
-    box.append(h('h3', {}, 'Export ready'), h('p', {}, `${filename} · ${kb}`));
+    box.append(h('h3', {}, 'Export ready'), h('p', {}, `${alone(filename)} · ${kb}`));
     if (blob.type.startsWith('image/')) { const u = URL.createObjectURL(blob); box.append(h('img', { src: u, style: 'max-width:100%;max-height:200px;image-rendering:pixelated;display:block;margin:0 auto 6px;background:#0e0f12;border-radius:8px' })); }
     const acts = h('div', { class: 'acts', style: 'flex-direction:column' });
     if (canShare) acts.append(h('button', { class: 'btn pri full', onclick: async () => { try { await navigator.share({ files: [file] }); close(true); } catch (e) { if (e.name !== 'AbortError') toast('Share failed'); } } }, 'Share / Save to Files'));

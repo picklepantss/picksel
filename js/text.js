@@ -16,9 +16,16 @@ function tinyLetter(ch) {
   let c = base; for (const m of all.slice(1)) { c = c.slice(); if (m === '\u0327') { c[c.length >> 1] |= 3 << 8; continue; } while (c.length < 3) c = [0, ...c, 0].slice(0, 3); const x = (c.length - 3) >> 1; TINY_MARKS[m].forEach((b, i) => { c[x + i] |= b << 1; }); }
   return { w: c.length, c };
 }
-function textLetter(ch, face) {
-  if (face === 'tiny') return tinyLetter(ch); const g = PK.letter(ch); if (face !== 'bold' || g.img || !g.c.length) return g;
-  const c = []; for (let i = 0; i <= g.c.length; i++) c.push((g.c[i] || 0) | (g.c[i - 1] || 0)); return { w: g.w + 1, c };
+// A line as it is drawn, from left to right → { c: its columns of bits, img: [[a colored sign, where it goes]] }. Arabic letters are joined, and words of both kinds stand in their order, as in the game.
+function textLine(s, face) {
+  const ch = [...s], c = [], img = [], gaps = new Set(); let x = 0; for (const [g, i, as = ch[i]] of PK.signs(s).l) { const q = as && face === 'tiny' ? tinyLetter(as) : g; while (c.length < x + q.w) c.push(0); if (q.img) img.push([q, x]); q.c.forEach((v, j) => { c[x + j] |= v; }); x += q.w; if (q.c.length <= q.w) gaps.add(x); x++; }
+  while (c.length < x - 1) c.push(0); return face === 'bold' ? textBold(c, img, gaps) : { c, img };
+}
+// Every stroke one pixel thicker. Where only one pixel of air is left, in a hole, an opening or between two letters, there is one more first, so that nothing closes.
+function textBold(c, img, gaps) {
+  const n = c.length, runs = y => { const l = []; for (let x = 0, a = 0; x <= n; x++) if (x === n || c[x] >> y & 1) { if (x > a || x === n) l.push([a || -9, x === n ? n + 9 : x - 1]); a = x + 1; } return l; }, twice = new Set([...gaps].filter(x => x < n)); let above = [];
+  for (let y = 0; y < 13; y++) { const here = runs(y); for (const [a, b] of here) { if (a === b) twice.add(a); for (const [i, j] of above) if (Math.max(a, i) === Math.min(b, j)) twice.add(Math.max(a, i)); } above = here; }
+  const wide = [], at = []; c.forEach((v, i) => { at.push(wide.length); wide.push(v); if (twice.has(i)) wide.push(v); }); const out = []; for (let i = 0; i <= wide.length; i++) out.push((wide[i] || 0) | (wide[i - 1] || 0)); return { c: out, img: img.map(([g, x]) => [g, at[x]]) };
 }
 
 /* ---------- words to pixels ---------- */
@@ -33,14 +40,12 @@ function bends(px, w, hh, x, y) { // how much of each corner changes, as a part 
 }
 function inBend(c, v, x, y) { for (let i = 0; i < 4; i++) { const q = (CORNERS[i][0] < 0 ? x : 1 - x) + (CORNERS[i][1] < 0 ? y : 1 - y); if (c[i] && (c[i] === 1 ? q < .999 : q <= c[i] + .001)) return !v; } return !!v; }
 function textArt(t, ink = S.fg, around = textEdge(S.fg)) { // → {w, h, px}, cut to what there is, or null
-  const lines = String(t.s).replace(/\s+$/, '').split('\n').slice(0, 12).map(s => [...s.slice(0, 120)].map(ch => textLetter(ch, t.face))), wide = l => l.reduce((n, g) => n + g.w + 1, 0) - 1, bw = Math.max(1, ...lines.map(wide));
-  const span = lines.map(l => { let all = 0; for (const g of l) { if (g.img) all |= 8191; for (const v of g.c) all |= v; } return all ? [Math.log2(all & -all), 31 - Math.clz32(all)] : null; }), cap = t.face === 'tiny' ? 5 : 7;
+  const lines = String(t.s).replace(/\s+$/, '').split('\n').slice(0, 12).map(s => textLine(s.slice(0, 120), t.face)), wide = l => l.c.length, bw = Math.max(1, ...lines.map(wide));
+  const span = lines.map(l => { let all = l.img.length ? 8191 : 0; for (const v of l.c) all |= v; return all ? [Math.log2(all & -all), 31 - Math.clz32(all)] : null; }), cap = t.face === 'tiny' ? 5 : 7;
   let pitch = cap + 2; span.forEach((s, i) => { const n = span[i + 1]; if (s && n) pitch = Math.max(pitch, s[1] - n[0] + 2); }); const bh = (lines.length - 1) * pitch + 13;
   const small = new Uint32Array(bw * bh); lines.forEach((l, i) => {
-    let x = t.align === 'l' ? 0 : t.align === 'r' ? bw - wide(l) : (bw - wide(l)) >> 1; for (const g of l) {
-      if (g.img) { const d = new Uint32Array(g.img.getContext('2d').getImageData(0, 0, g.w, 13).data.buffer); for (let y = 0; y < 13; y++) for (let j = 0; j < g.w; j++) if (d[y * g.w + j] >>> 24 > 100) small[(i * pitch + y) * bw + x + j] = d[y * g.w + j] | 0xFF000000; }
-      g.c.forEach((v, j) => { for (let y = 0; v; y++, v >>= 1) if (v & 1 && i * pitch + y < bh) small[(i * pitch + y) * bw + x + j] = 1; }); x += g.w + 1;
-    }
+    const x = t.align === 'l' ? 0 : t.align === 'r' ? bw - wide(l) : (bw - wide(l)) >> 1; l.c.forEach((v, j) => { for (let y = 0; v; y++, v >>= 1) if (v & 1 && i * pitch + y < bh) small[(i * pitch + y) * bw + x + j] = 1; });
+    for (const [g, at] of l.img) { const d = new Uint32Array(g.img.getContext('2d').getImageData(0, 0, g.w, 13).data.buffer); for (let y = 0; y < 13; y++) for (let j = 0; j < g.w; j++) if (d[y * g.w + j] >>> 24 > 100) small[(i * pitch + y) * bw + x + at + j] = d[y * g.w + j] | 0xFF000000; }
   });
   let k = clamp(Math.round(t.k) || 1, 1, 16); while (k > 1 && bw * bh * k * k > 2e6) k--;
   const thick = Math.max(1, Math.round(k / 3)), deep = Math.max(1, Math.round(k * .7)), pad = thick + deep, w = bw * k + pad * 2, hh = bh * k + pad * 2, ink_ = new Uint32Array(w * hh), lit = (t.shade && shadeStep(ink, -1)) || ink, dim = (t.shade && shadeStep(ink, 1)) || ink;
