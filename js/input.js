@@ -220,7 +220,7 @@ window.addEventListener('blur', () => {
 
 // keyboard
 window.addEventListener('keydown', e => {
-  if ($('pkGame') || $('dlg').classList.contains('show')) return;
+  if ($('scene') || $('pkGame') || $('dlg').classList.contains('show')) return;
   if (e.target.closest && e.target.closest('input,textarea,select')) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }

@@ -13,7 +13,9 @@ function navVisible() {
 function navBox() {
   const W = stage.clientWidth, H = stage.clientHeight;
   const max = navBig ? Math.min(W - 40, H - 40) : (wide() ? 190 : 128);
-  const s = Math.min(max / doc.w, max / doc.h);
+  // Keep the navigator clear of DRAW and leave drawing space on short screens.
+  const height = navBig ? max : Math.min(max, H * .34, H - (S.cursorMode ? 110 : 16));
+  const s = Math.min(max / doc.w, Math.max(28, height) / doc.h);
   return [Math.max(28, Math.round(doc.w * s)), Math.max(28, Math.round(doc.h * s))];
 }
 function drawNav(src) {
@@ -25,7 +27,11 @@ function drawNav(src) {
   const [cw, ch] = navBox(), dpr = window.devicePixelRatio || 1, W = stage.clientWidth, H = stage.clientHeight;
   n.style.display = 'block'; n.style.width = cw + 'px'; n.style.height = ch + 'px';
   if (navBig) { n.style.left = Math.round((W - cw) / 2) + 'px'; n.style.top = Math.round((H - ch) / 2) + 'px'; n.style.right = 'auto'; }
-  else { n.style.left = 'auto'; n.style.right = '8px'; n.style.top = '8px'; }
+  else {
+    n.style.left = 'auto';
+    n.style.right = S.cursorMode && H < ch + 110 ? '104px' : '8px';
+    n.style.top = '8px';
+  }
   n.classList.toggle('big', navBig);
   const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
   if (n.width !== pw) n.width = pw; if (n.height !== ph) n.height = ph;

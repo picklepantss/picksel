@@ -4,6 +4,21 @@ A touch-first pixel art & animation editor for iPhone and iPad (works on desktop
 
 **Open:** https://picklepantss.github.io/picksel/ → Share → *Add to Home Screen*. Works offline, autosaves on the device.
 
+## Scene builder · 2.1
+
+[Read the North Star](NORTH_STAR.md)
+
+Tap the gamepad and **Build a street**. Your existing work stays in Files. The new project starts with a 320 × 180 skyline.
+
+- Tap Night, Dusk or Dawn to change the background. Tap again for another skyline.
+- Pick Terrace, Gable or Shop. Drag from a roof corner to the curb, or tap at roof height for an automatic width. Each building gets a separate pixel layer.
+- Pick Lamp and drag from the bulb toward the ground. Move drags an entire layer. Pixels moved beyond the canvas are clipped. Undo reverses the move.
+- Choose **Done** to edit individual pixels. To repeat your own pattern, select it and tap **Repeat…**. Drag over the area where copies should go. The two-pixel gap is fixed.
+- **Make game** links the first frame as a backdrop. Choose a runner with six pickups or a room for your own sprites. The solid floor begins at 80% of the image height. Buildings are scenery. Use Tiles → Collision for other obstacles.
+- On another sprite, open **Game studio → Scene tools**. New skies sit under your drawing. A fully opaque drawing can hide them. Use Layers to manage visibility.
+
+To run the mobile smoke tests with Playwright installed, run `node tests/scene.cjs` and `node tests/studio.cjs`. Set CHROMIUM to the browser executable if needed.
+
 ## Game studio · 2.0
 
 Tap the gamepad at the top. **Lantern Lane** makes a new project with an animated hero, six coins, a pickup, layered city art and a collision tileset. Your other projects stay in Files.

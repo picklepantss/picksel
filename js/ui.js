@@ -138,7 +138,8 @@ function buildOpts() {
   if (t === 'pencil' && !cb) o.append(chip('Pixel-perfect', S.pp, () => { S.pp = !S.pp; saveS(); buildOpts(); }));
   if (t === 'dither') for (const p of [25, 50, 75]) o.append(chip(p + '%', S.dither === p, () => { S.dither = p; saveS(); buildOpts(); }));
   if (t === 'shade') { o.append(chip('Darker', S.shadeDir === 1, () => { S.shadeDir = 1; saveS(); buildOpts(); }), chip('Lighter', S.shadeDir === -1, () => { S.shadeDir = -1; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Steps along palette order')); }
-  if (t === 'rect' || t === 'ellipse') o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
+  if (!live && (t === 'rect' || t === 'ellipse')) o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
+  if (t === 'fill' && doc.kind==='tileset') o.append(chip('This tile',S.tileFill!==false,()=>{S.tileFill=S.tileFill===false;saveS();buildOpts();}));
   if (t === 'fill') o.append(chip('Contiguous', S.contiguous, () => { S.contiguous = !S.contiguous; saveS(); buildOpts(); }), chip('Dither fill', !!S.ditherFill, () => { S.ditherFill = !S.ditherFill; saveS(); buildOpts(); }));
   if ([...BRUSH_TOOLS, ...SHAPE_TOOLS, 'spray'].includes(t)) {
     o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
@@ -149,6 +150,7 @@ function buildOpts() {
   if (doc.kind === 'map' && [...BRUSH_TOOLS, ...SHAPE_TOOLS, 'fill', 'spray', 'gradient'].includes(t)) o.append(chip(S.paintTiles !== false ? 'Drawing on: tiles (all copies)' : 'Drawing on: room layer', S.paintTiles !== false, () => { S.paintTiles = S.paintTiles === false; saveS(); buildOpts(); }), h('div', { class: 'sep' }));
   if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tip: long-press with any brush'));
   if (t === 'select') {
+    if (sel && doc.kind==='sprite') o.append(chip('Repeat…',false,()=>openScene()));
     for (const [m, lbl] of [['rect', 'Rect'], ['lasso', 'Lasso'], ['poly', 'Polygon'], ['wand', 'Wand']]) o.append(chip(lbl, S.selMode === m, () => { S.selMode = m; polySel = null; saveS(); buildOpts(); req(); }));
     if (polySel) o.append(chip('✓ Close shape', true, closePoly), chip('Cancel', false, () => { polySel = null; buildOpts(); req(); }));
     else if (S.selMode === 'poly') o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'Tap corners · tap the first to close'));
