@@ -72,8 +72,8 @@ function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild =
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
 $('sheetBack').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>`; $('sheetBack').onclick = popSheet; $('sheetUndo').innerHTML = I('undo'); $('sheetUndo').onclick = () => { undo(); renderSheet(); };
 const toggleRow = (label, sub, get, set) => {
-  const t = h('div', { class: 'sw-t' + (get() ? ' on' : '') });
-  return h('div', { class: 'toggle', onclick: () => { set(!get()); t.classList.toggle('on', !!get()); } }, h('span', {}, label, sub ? h('small', {}, sub) : null), t);
+  const t = h('div', { class: 'sw-t' + (get() ? ' on' : '') }), flip = () => { set(!get()); const on = !!get(); t.classList.toggle('on', on); el.setAttribute('aria-checked', on); };
+  const el = h('div', { class: 'toggle', role: 'switch', tabindex: '0', 'aria-checked': get() ? 'true' : 'false', onclick: flip, onkeydown: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } } }, h('span', {}, label, sub ? h('small', {}, sub) : null), t); return el;
 };
 // Labels are text, never HTML: names people type or import end up in them.
 const btn = (label, fn, cls = '', icon) => { const b = h('button', { class: 'btn ' + cls, onclick: fn, html: icon ? I(icon) : '' }); b.append(h('span', {}, label)); return b; };

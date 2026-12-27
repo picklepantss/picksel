@@ -183,7 +183,11 @@ function homeView() {
   const p = roomFocus(), at = (len, room, c) => room * z <= len ? Math.round((len - room * z) / 2) : Math.round(clamp(len / 2 - c * z, len - room * z - 12, 12));
   view.zoom = z; view.ox = at(W, doc.w, p.x); view.oy = at(H, doc.h, p.y); cursorPos = { x: p.x, y: p.y }; showZoom(); req();
 }
-function roomFocus() { const o = (doc.objects || []).find(o => !o.back) || null, A = o && objSrc(o); return A ? { x: o.x + A.w / 2, y: o.y + A.h / 2 } : { x: Math.min(doc.w / 2, 160), y: doc.h - 80 }; }
+// Where to look first: at the player, else where one would begin.
+function roomFocus() {
+  const os = (doc.objects || []).map(o => [o, objSrc(o)]).filter(q => q[1]), q = os.find(([o, A]) => paramsOf(A, o).k === 'player') || os.find(([o]) => !o.back);
+  return q ? { x: q[0].x + q[1].w / 2, y: q[0].y + q[1].h / 2 } : seenFrom(doc) === 'side' ? { x: Math.min(40, doc.w / 2), y: doc.h - Math.min(40, doc.h / 2) } : { x: doc.w / 2, y: doc.h / 2 };
+}
 function fit() {
   const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return;
   let z = Math.min((W - 40) / doc.w, (H - 40) / doc.h); z = z >= 1 ? Math.floor(z) : Math.max(0.25, z);

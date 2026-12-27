@@ -5,7 +5,12 @@ const DB = {
   db: null,
   open() {
     if (this.db) return Promise.resolve(this.db);
+    // Safari sometimes never answers the first request after a start. Ask once more before giving up.
+    return this.ask(3000).catch(e => e.late ? this.ask(7000) : Promise.reject(e));
+  },
+  ask(ms) {
     return new Promise((res, rej) => {
+      setTimeout(() => rej(Object.assign(Error('Storage does not answer'), { late: true })), ms);
       const r = indexedDB.open('picksel', 2);
       r.onupgradeneeded = () => { const db = r.result; for (const n of ['projects', 'meta']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); if (!db.objectStoreNames.contains('history')) db.createObjectStore('history'); };
       r.onsuccess = () => {
@@ -142,12 +147,12 @@ function setupDoc(keepHistory) {
 async function openProject(id) {
   if (!await saveBeforeSwitch()) return;
   const source = project;
-  let d;
-  try { d = await DB.get(id); }
+  let d, hist;
+  try { d = await DB.get(id); hist = await readHistory(id); }
   catch (e) { console.error(e); return toast('Could not read project'); }
   if (source !== project || !d || saveT || stroke) return toast('Could not open · Try again');
   stopPlay();
-  doc = hydrate(d); await loadHistory(project.id); setupDoc(true); closeSheet();
+  doc = hydrate(d); takeHistory(hist); setupDoc(true); closeSheet();
 }
 // Switch the active asset inside the project. fromHistory = called while walking history (no save/refresh).
 function switchAsset(id, fromHistory) {
@@ -165,7 +170,7 @@ function switchAsset(id, fromHistory) {
   if (!fromHistory) { refreshAll(); scheduleSave(); toast(doc.name); }
   return true;
 }
-function addAsset(a) { project.assets.push(a); switchAsset(a.id); scheduleSave(); }
+const addAsset = (a, label) => addAssets([a], a, label);
 function mergePalette(cols) {
   const have = new Set(project.palette); let n = 0;
   for (const c of cols) if (!have.has(c)) { project.palette.push(c); have.add(c); n++; }

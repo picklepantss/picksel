@@ -147,24 +147,8 @@ function projectMenu(m) {
   ]);
 }
 async function renameDoc() { const r = await ask('Project name', [{ key: 'n', label: 'Name', value: project.name }]); if (r && r.n.trim()) { const old = project.name; project.name = r.n.trim(); if (project.assets.length === 1 && doc.name === old) doc.name = project.name; dirty(); updTop(); renderSheet(); } }
-async function renameAsset(a) { const r = await ask('Rename asset', [{ key: 'n', label: 'Name', value: a.name }]); if (r && r.n.trim()) { a.name = r.n.trim(); dirty(); updTop(); renderSheet(); } }
+async function renameAsset(a) { const r = await ask('Rename asset', [{ key: 'n', label: 'Name', value: a.name }]); if (r && r.n.trim()) { assetEdit(a, () => { a.name = r.n.trim(); }, 'Rename'); dirty(); updTop(); renderSheet(); } }
 
-/* ---------------- a sprite or tileset by numbers ---------------- */
-async function newAssetDialog(kind) {
-  const n = project.assets.filter(a => a.kind === kind).length + 1;
-  const fields = kind === 'tileset'
-    ? [{ key: 'name', label: 'Name', value: 'Tileset ' + n }, { key: 'tw', label: 'Tile width', type: 'number', value: doc.tile.w || 16 }, { key: 'th', label: 'Tile height', type: 'number', value: doc.tile.h || 16 }, { key: 'cols', label: 'Columns', type: 'number', value: 8 }, { key: 'rows', label: 'Rows', type: 'number', value: 4 }]
-    : [{ key: 'name', label: 'Name', value: 'Sprite ' + n }, { key: 'w', label: 'Width', type: 'number', value: doc.w }, { key: 'h', label: 'Height', type: 'number', value: doc.h }];
-  const r = await ask(kind === 'tileset' ? 'New tileset' : 'New sprite', fields, 'Create', 'Uses the project palette.');
-  if (!r) return;
-  let a;
-  if (kind === 'tileset') {
-    const tw = clamp(Math.round(r.tw) || 16, 1, 512), th = clamp(Math.round(r.th) || 16, 1, 512);
-    const w = clamp(tw * (Math.round(r.cols) || 8), 1, 2048), hh = clamp(th * (Math.round(r.rows) || 4), 1, 2048);
-    a = mkAsset(w, hh, r.name.trim() || 'Tileset', 'tileset'); a.tile = { w: tw, h: th };
-  } else a = mkAsset(clamp(Math.round(r.w) || 32, 1, 2048), clamp(Math.round(r.h) || 32, 1, 2048), r.name.trim() || 'Sprite');
-  addAsset(a); closeSheet();
-}
 function newProjectDialog() {
   return dialog((box, close) => {
     const wI = h('input', { type: 'number', value: 32, inputmode: 'numeric' }), hI = h('input', { type: 'number', value: 32, inputmode: 'numeric' }), nI = h('input', { type: 'text', value: 'Untitled' });

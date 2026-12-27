@@ -58,7 +58,8 @@ function pausePanel(v) {
   view_.addEventListener('pointermove', e => { if (!d || d.id !== e.pointerId) return; const [x, y] = at(e); if (!d.moved && Math.hypot(x - d.x, y - d.y) < 7) return; if (!d.moved) { d.moved = true; d.x0 = x; d.y0 = y; } if (!d.ent || (objOf(d.ent) == null && d.ent !== run.api.world.hero)) return; const k = run.api.scale; d.ent.x = d.X + Math.round((x - d.x0) / k); d.ent.y = d.Y + Math.round((y - d.y0) / k); });
   const up = e => {
     if (!d || d.id !== e.pointerId) return; const q = d; d = null; const w = run.api.world; if (e.type === 'pointercancel') { if (q.ent) { q.ent.x = q.X; q.ent.y = q.Y; } return; }
-    if (q.ent && q.moved) { const dx = q.ent.x - q.X, dy = q.ent.y - q.Y; if (!dx && !dy) return; if (q.ent === w.hero) { w.unstick(q.ent); q.ent.vx = q.ent.vy = 0; q.ent.safe = [q.ent.x, q.ent.y]; peCard(); return; } const id = q.ent.id; if (run.test) { const o = run.test.room.objects.find(o => o.id === id); if (o) { o.x += dx; o.y += dy; } } else objChange(hereRoom(), id, o => { o.x += dx; o.y += dy; }, 'Move ' + (assetById(objOf(q.ent).src) || { name: 'object' }).name); repack(); const again = run.api.world.ents.find(x => x.id === id); select(again ? { ent: again } : null); return; }
+    if (q.ent && q.moved) { const dx = q.ent.x - q.X, dy = q.ent.y - q.Y; if (!dx && !dy) return; if (q.ent === w.hero) { w.unstick(q.ent); q.ent.vx = q.ent.vy = 0; q.ent.safe = [q.ent.x, q.ent.y]; peCard(); return; } const id = q.ent.id, W = run.pack.sprites[q.ent.s].w, drop = o => { o.x = q.ent.x - (o.flip ? W - q.ent.bx - q.ent.w : q.ent.bx); o.y = q.ent.y - q.ent.by; }; // it may have walked off since the start: where you drop it is where it begins
+      if (run.test) { const o = run.test.room.objects.find(o => o.id === id); if (o) drop(o); } else objChange(hereRoom(), id, drop, 'Move ' + (assetById(objOf(q.ent).src) || { name: 'object' }).name); repack(); const again = run.api.world.ents.find(x => x.id === id); select(again ? { ent: again } : null); return; }
     if (!q.ent && !q.moved) { const [X, Y] = run.api.point(q.x, q.y), r = hereRoom(), cx = Math.floor(X / r.tile.w), cy = Math.floor(Y / r.tile.h), t = cx >= 0 && cy >= 0 && cx < r.cols && cy < r.rows ? r.tiles[cy * r.cols + cx] : -1; select(t >= 0 && !run.test ? { tile: t, cx, cy } : null); }
   };
   view_.addEventListener('pointerup', up); view_.addEventListener('pointercancel', up);
@@ -104,7 +105,7 @@ function testRoom(a) {
   if (k === 'player') put(t * 2.5, foot); else if (k === 'pickup') { put(t * 7.5, foot - t * .5); put(t * 10, foot - t * 3.5); put(t * 21, foot - t * 4.5); } else put(t * 12.5, foot); return { room, extra: [room, kit], main: a };
 }
 function keepTest() {
-  const { room, extra } = run.test, ts = extra[1]; closePlay(); project.assets.push(ts); addAsset(room); homeView(); setTool('tiles'); toast('Room added to your project');
+  const { room, extra } = run.test, ts = extra[1]; closePlay(); addAssets([ts, room], room); homeView(); setTool('tiles'); toast('Room added to your project');
 }
 function newPlayer() {
   const r = roomsOf().find(r => r === doc) || startRoom(), t = r ? r.tile.h : 16, a = mkAsset(16, clamp(Math.round(t * 1.25), 16, 48), 'Hero'); a.role = { k: 'player' }; const b = botSprite(), src = b.layers[0].cels[0], c = new Uint32Array(a.w * a.h);

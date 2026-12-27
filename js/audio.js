@@ -153,7 +153,7 @@ function partMenu() {
 
 /* ---------- the grid ---------- */
 function gridSize() {
-  const w = tn.box.clientWidth, hh = tn.box.clientHeight, s = tuneSong(), all = pitchRows(s, tn.track).length, cols = w >= 480 ? 16 : 8, key = tn.track === 3 ? 41 : 33, rows = tn.track % 2 ? all : clamp(Math.floor(hh / 30), 5, Math.min(all, 15)); tn.rows = rows; tn.cols = cols;
+  const w = tn.box.clientWidth, hh = tn.box.clientHeight, s = tuneSong(), all = pitchRows(s, tn.track).length, cols = w >= 450 ? 16 : 8, key = tn.track === 3 ? 41 : 33, rows = tn.track % 2 ? all : clamp(Math.floor(hh / 30), 5, Math.min(all, 15)); tn.rows = rows; tn.cols = cols;
   if (tn.view[tn.track] == null) { const list = readTrack(s, s.pats[tunePart(s)][tn.track], tn.track), lo = list.length ? Math.min(...list.map(n => n.r)) : tn.track === 2 ? 7 : 7; tn.view[tn.track] = clamp(lo - 1, 0, Math.max(0, all - rows)); }
   tn.view[tn.track] = tn.track % 2 ? 0 : clamp(tn.view[tn.track], 0, Math.max(0, all - rows)); return { w, h: hh, cols, rows, key, cw: (w - key) / cols, rh: hh / rows, low: tn.view[tn.track], from: cols === 16 ? 0 : tn.half * 8 };
 }
@@ -189,7 +189,7 @@ function gridTouch(box) {
   });
   const up = e => {
     const g = tn && tn.g; if (!g || g.id !== e.pointerId) return; tn.g = null; if (e.type === 'pointercancel') return tuneGrid(); const t = tn.track; let list = g.list, label = 'Notes'; if (t !== 3) { if (g.hit && !g.moved) { list = g.base.filter(n => n !== g.n); label = 'Remove note'; } else tn.len = g.n.l; }
-    const s0 = tuneSong(), pi = tunePart(s0); gameEdit(() => { const s = tuneSong(); s.pats[pi][t] = writeTrack(s, list, t); }, label); const u = tn.el.querySelector('.tTop .dis[aria-label="Undo"]'); if (u) u.classList.remove('dis'); tuneGrid(); tuneChanged();
+    const s0 = tuneSong(), pi = tunePart(s0); lastEdit = null; gameEdit(() => { const s = tuneSong(); s.pats[pi][t] = writeTrack(s, list, t); }, label); const u = tn.el.querySelector('.tTop .dis[aria-label="Undo"]'); if (u) u.classList.remove('dis'); tuneGrid(); tuneChanged();
   };
   box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
 }

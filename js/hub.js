@@ -31,13 +31,9 @@ function assetMenu(a) {
     a.kind === 'sprite' ? { label: 'Behavior…', fn: () => openBehavior(a) } : a.kind === 'map' ? { label: 'Room settings…', fn: () => openRoomSet(a) } : { label: 'Add ground…', fn: () => { closeSheet(); newTerrain(a); } },
     a.kind === 'sprite' && doc.kind === 'map' ? { label: 'Place it in ' + doc.name, fn: () => { closeSheet(); stampSource = S.objSrc = a.id; objSel = null; saveS(); setTool('objects'); toast('Tap the room to place ' + a.name); } } : null,
     { label: 'Rename…', fn: () => renameAsset(a) },
-    { label: 'Duplicate', fn: () => { const c = copyAsset(a); addAsset(c); renderSheet(); } },
-    a.kind !== 'map' && !users ? { label: a.kind === 'tileset' ? 'Treat as a thing' : 'Treat as tiles', fn: () => { a.kind = a.kind === 'tileset' ? 'sprite' : 'tileset'; dirty(); updTop(); renderSheet(); } } : null,
-    { label: 'Delete', danger: true, fn: async () => {
-      if (project.assets.length < 2) return toast('A project needs at least one thing in it'); commitFloat();
-      if (!await confirmBox('Delete ' + a.name + '?', users ? (a.kind === 'tileset' ? `${users} room${users > 1 ? 's' : ''} built from it will go blank.` : `It stands in rooms ${users} time${users > 1 ? 's' : ''} and will disappear from them.`) + ' This cannot be undone.' : 'This cannot be undone.', 'Delete', true)) return;
-      project.assets = project.assets.filter(x => x !== a); assetViews.delete(a.id); if (gameOf().start === a.id) gameOf().start = null; if (a === doc) { doc = null; switchAsset(project.assets[0].id); } scheduleSave(); renderSheet();
-    } },
+    { label: 'Duplicate', fn: () => { const c = copyAsset(a); addAsset(c, 'Duplicate ' + a.name); renderSheet(); } },
+    a.kind !== 'map' && !users ? { label: a.kind === 'tileset' ? 'Treat as a thing' : 'Treat as tiles', fn: () => { assetEdit(a, () => { a.kind = a.kind === 'tileset' ? 'sprite' : 'tileset'; }, 'Treat as ' + (a.kind === 'tileset' ? 'a thing' : 'tiles')); dirty(); refreshAll(); renderSheet(); } } : null,
+    { label: 'Delete', danger: true, fn: () => { deleteAsset(a); renderSheet(); } },
   ]);
 }
 
@@ -49,7 +45,7 @@ function shelfSheet(b) {
   b.append(h('div', { class: 'gGap' }, btn('From a picture or file…', () => pickFile('', f => importFile(f, true)), 'full')));
 }
 function usePart(id) {
-  const a = buildPart(id); project.assets.push(a); S.objSrc = a.id; saveS(); scheduleSave(); closeSheet();
+  const a = buildPart(id); addAssets([a]); S.objSrc = a.id; saveS(); scheduleSave(); closeSheet();
   if (doc.kind === 'map' && a.kind === 'sprite') { stampSource = a.id; objSel = null; setTool('objects'); toast('Tap the room to place ' + a.name); } else { switchAsset(a.id); setTool('pencil'); }
 }
 function drawThing() {
@@ -75,19 +71,20 @@ function newTilesDialog() {
     box.append(h('h3', {}, 'New tiles'), field('Name', name), field('Tile size', segField([[8, '8'], [16, '16'], [24, '24'], [32, '32']], 16, v => { st.t = v; })), field('Start with ground (or draw everything yourself)', list), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => { const a = mkTileset(name.value.trim() || 'Tiles', +st.t, [...st.on]); close(a); addAsset(a); closeSheet(); setTool('pencil'); } }, 'Create')));
   });
 }
-const ROOM_SIZES = { side: [['16x20', 'Screen'], ['32x20', 'Wide'], ['64x20', 'Long'], ['16x40', 'Tall']], top: [['16x20', 'Screen'], ['24x24', 'Medium'], ['40x40', 'Large']] };
+// 12 × 16 tiles is what an upright phone shows, here and in the game.
+const ROOM_SIZES = { side: [['12x16', 'Screen'], ['24x16', 'Wide'], ['60x16', 'Long'], ['12x40', 'Tall']], top: [['12x16', 'Screen'], ['24x24', 'Medium'], ['40x40', 'Large']] };
 function newRoomDialog(fresh = false) {
   fresh = fresh === true;
   return dialog((box, close) => {
-    const sets = fresh ? [] : project.assets.filter(a => a.kind === 'tileset'), last = fresh ? null : roomsOf().at(-1), st = { view: last ? roomSet(last).view || gameOf().view || 'side' : 'side', tiles: sets.length ? (last && last.tilesetId) || sets[0].id : 'Grass', size: last ? 'same' : '16x20', cols: 20, rows: 12 }, name = h('input', { type: 'text', value: fresh ? 'First room' : 'Room ' + (roomsOf().length + 1), enterkeyhint: 'done' }), more = h('div', {});
+    const sets = fresh ? [] : project.assets.filter(a => a.kind === 'tileset'), last = fresh ? null : roomsOf().at(-1), st = { view: last ? seenFrom(last) : 'side', tiles: sets.length ? (last && last.tilesetId) || sets[0].id : 'Grass', size: last ? 'same' : '12x16', cols: 20, rows: 12 }, name = h('input', { type: 'text', value: fresh ? 'First room' : 'Room ' + (roomsOf().length + 1), enterkeyhint: 'done' }), more = h('div', {});
     const setPic = s => { const g = terrainsOf(s)[0]; return g ? terrainThumb(s, g.t, ['###', '###']) : assetThumb(s, 40); };
     const draw = () => { more.innerHTML = ''; const own = h('div', { class: 'grid2', style: st.size === 'own' ? '' : 'display:none' }, field('Tiles across', numField(st.cols, { min: 2, max: 256, on: v => { st.cols = v; } })), field('Tiles down', numField(st.rows, { min: 2, max: 256, on: v => { st.rows = v; } })));
-      more.append(field('Seen from', segField([['side', 'The side'], ['top', 'Above']], st.view, v => { st.view = v; if (st.size !== 'same' && st.size !== 'own') st.size = '16x20'; draw(); })), field('Built from', h('div', { class: 'gStrip' }, sets.map(s => pickBtn(st.tiles === s.id, () => { st.tiles = s.id; draw(); }, setPic(s), s.name)), Object.keys(GROUNDS).filter(g => GROUNDS[g].solid).map(g => pickBtn(st.tiles === g, () => { st.tiles = g; draw(); }, groundThumb(g), sets.length ? 'New: ' + g : g)))),
+      more.append(field('Seen from', segField([['side', 'The side'], ['top', 'Above']], st.view, v => { st.view = v; if (st.size !== 'same' && st.size !== 'own') st.size = '12x16'; draw(); })), field('Built from', h('div', { class: 'gStrip' }, sets.map(s => pickBtn(st.tiles === s.id, () => { st.tiles = s.id; draw(); }, setPic(s), s.name)), Object.keys(GROUNDS).filter(g => GROUNDS[g].solid).map(g => pickBtn(st.tiles === g, () => { st.tiles = g; draw(); }, groundThumb(g), sets.length ? 'New: ' + g : g)))),
         field('Size', segField([...(last ? [['same', 'Like ' + last.name]] : []), ...ROOM_SIZES[st.view], ['own', 'Other']], st.size, v => { st.size = v; own.style.display = v === 'own' ? '' : 'none'; })), own); }; draw();
     const ok = async () => {
       const [c, r] = st.size === 'same' ? [last.cols, last.rows] : st.size === 'own' ? [st.cols, st.rows] : st.size.split('x').map(Number), had = assetById(st.tiles), t = had ? had.tile.w : last ? last.tile.w : 16; if (c * t > 4096 || r * t > 4096) return toast('Too large (max 4096 px)');
       if (fresh) { if (!await saveBeforeSwitch()) return; if (run) closePlay(); blankProject('My game', st.view); } let ts = fresh ? null : had; if (!ts) { ts = mkTileset(sets.some(s => s.name === 'Ground') ? st.tiles + ' tiles' : 'Ground', t, [...new Set(st.view === 'top' ? [st.tiles, 'Path', 'Water'] : [st.tiles])]); project.assets.push(ts); }
-      const a = mkRoom(name.value.trim() || 'Room', ts, c, r, st.view), g = terrainsOf(ts)[0]; close(a); if (fresh) { project.assets.unshift(a); project.active = a.id; doc = a; setupDoc(); scheduleSave(); } else addAsset(a);
+      const a = mkRoom(name.value.trim() || 'Room', ts, c, r, st.view), g = terrainsOf(ts)[0]; close(a); if (fresh) { project.assets.unshift(a); project.active = a.id; doc = a; setupDoc(); scheduleSave(); } else addAssets(had ? [a] : [ts, a], a);
       closeSheet(); S.tileMode = 'paint'; S.tileIdx = g ? TERR + g.t : 0; setTool('tiles'); homeView(); toast(g ? 'Drag to paint ground · ▶ to walk on it' : 'Pick a tile below and paint the room');
     };
     box.append(h('h3', {}, 'New room'), field('Name', name), more, h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn pri', onclick: ok }, 'Create')));
@@ -122,8 +119,8 @@ function setExit(r, k, to, back) {
   if (old && old !== r && (roomSet(old).exits || {})[back] === r.id) put(old, back, null); put(r, k, to); const t = assetById(to); if (t && t !== r && !(roomSet(t).exits || {})[back]) put(t, back, r.id); renderSheet();
 }
 function roomBeside(r, k, back) { // the next room, with the ground continuing at the same height
-  const a = mkRoom(r.name.replace(/\s*\d*$/, '') + ' ' + (roomsOf().length + 1), tsOf(r), r.cols, r.rows, roomSet(r).view || gameOf().view || 'side'); a.objects = []; if (k === 'l' || k === 'r') { const x = k === 'r' ? r.cols - 1 : 0; for (let y = 0; y < r.rows; y++) { const v = r.tiles[y * r.cols + x]; for (let i = 0; i < r.cols; i++) a.tiles[y * r.cols + i] = v; } } const g = clone(roomSet(r)); delete g.exits; delete g.rules; if (Object.keys(g).length) a.game = g;
-  project.assets.push(a); setExit(r, k, a.id, back); scheduleSave(); closeSheet(); switchAsset(a.id); setTool('tiles'); homeView(); toast(`${a.name} is next to ${r.name}`);
+  const a = mkRoom(r.name.replace(/\s*\d*$/, '') + ' ' + (roomsOf().length + 1), tsOf(r), r.cols, r.rows, seenFrom(r)); a.objects = []; if (k === 'l' || k === 'r') { const x = k === 'r' ? r.cols - 1 : 0; for (let y = 0; y < r.rows; y++) { const v = r.tiles[y * r.cols + x]; for (let i = 0; i < r.cols; i++) a.tiles[y * r.cols + i] = v; } } const g = clone(roomSet(r)); delete g.exits; delete g.rules; if (Object.keys(g).length) a.game = g;
+  together('New ' + a.name, () => { addAssets([a]); setExit(r, k, a.id, back); }); closeSheet(); switchAsset(a.id); setTool('tiles'); homeView(); toast(`${a.name} is next to ${r.name}`);
 }
 function colorPick(v, on, none) { const pal = project.palette.filter(c => A(c) === 255); return h('div', { class: 'swRow' }, h('button', { type: 'button', class: 'chip' + (v ? '' : ' on'), onclick: () => on(undefined) }, none), pal.map(p => { const b = h('button', { type: 'button', class: 'sw' + (v === hex(p) ? ' cur' : ''), style: `background:${css(p)}`, 'aria-label': hex(p) }); b.onclick = () => on(hex(p)); return b; })); }
 

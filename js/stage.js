@@ -37,6 +37,7 @@ async function makeStage() {
   });
   stage.layers[0].name = 'Details';
   S.tileIdx = 0; S.tileMode = 'paint'; S.objSrc = null; S.moveBackdrop = false;
+  let actors=[];
   if(preset==='runner'){
     const {hero,coin}=createStreetProject(true);
     const place=(sprite,x,y)=>stage.objects.push({id:nid(),src:sprite.id,x,y,back:false,flip:false});
@@ -45,10 +46,9 @@ async function makeStage() {
       const rise=i%2 ? Math.min(tw*2, floor-coin.h-5) : 0;
       place(coin,Math.round((w-28)*(i+1)/6)+4,floor-coin.h-3-rise);
     }
-    project.assets.push(hero,coin);
+    actors=[hero,coin];
   }
-  project.assets.push(kit);
-  addAsset(stage);
+  addAssets([...actors,kit,stage],stage);
   setTool('objects');
   fit();
   await openPlay();

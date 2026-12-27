@@ -166,17 +166,18 @@ small.gHint{display:block;margin-top:5px}
   #tune{grid-template-columns:96px minmax(0,1fr) 104px;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"top grid bar" "tabs grid bar" "tabs parts mid"}
   .tTop{padding:0;flex-wrap:wrap}
   .tTop .tName{display:none}
-  .tTop .ib{width:48px;height:40px}
-  .tTop .ib[aria-label=Redo]{display:none}
+  .tTop .ib{width:48px;height:44px}
+  .tTop .ib[aria-label=More]{order:2}
   .tTop .ib[aria-label=Undo]{order:3}
-  .tTop .ib[aria-label=More]{order:4}
+  .tTop .ib[aria-label=Redo]{order:4}
   .tTabs{flex-direction:column;padding:4px}
   .tTabs button{min-height:44px;flex:0 1 50px}
   .tBar{flex-direction:column;align-items:stretch;padding:4px;justify-content:center}
   .tBar .seg{flex:none;flex-direction:column}
   .tPlay{width:100%}
-  .tBar .stepper{justify-content:space-between}
-  .tBar .stepper button{width:32px}
+  .tBar .stepper{height:auto;flex-wrap:wrap}
+  .tBar .stepper b{order:-1;width:100%;padding-top:6px}
+  .tBar .stepper button{flex:1;height:44px}
   .tMap{display:none}
   .tMid{padding:4px}
   .tMid .tOct{width:100%;justify-content:space-around}

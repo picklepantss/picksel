@@ -83,7 +83,7 @@ function openBehavior(a, room = null, oid = null) {
   pushSheet('behavior', a.name, b => behaviorSheet(b, st));
 }
 function behaviorSheet(b, st) {
-  const { a, room, oid } = st, o = room && (room.objects || []).find(o => o.id === oid) || null, one = st.one && o, p = paramsOf(a, one ? o : null), k = p.k, near = room || roomFor(a) || startRoom(); inSide = !near || (roomSet(near).view || gameOf().view || 'side') === 'side'; if (!project.assets.includes(a)) return popSheet();
+  const { a, room, oid } = st, o = room && (room.objects || []).find(o => o.id === oid) || null, one = st.one && o, p = paramsOf(a, one ? o : null), k = p.k, near = room || roomFor(a) || startRoom(); inSide = !near || (seenFrom(near)) === 'side'; if (!project.assets.includes(a)) return popSheet();
   const set = (key, v) => one ? objChange(room, oid, x => {
     const own = roleOf(a), d = (PK.ROLES[k] || {})[key], base = key in own ? own[key] : d, want = v === undefined ? d ?? '' : v; x.p = { ...x.p }; if (same(want, base ?? '')) delete x.p[key]; else x.p[key] = want; if (x.p.k === own.k) delete x.p.k;
   }, a.name + ' behavior') : roleEdit(a, r => { r[key] = v; }, a.name + ' behavior');
@@ -112,7 +112,7 @@ function backDoor(room, o, p) {
 // A free place on the ground, near where the room begins.
 function floorSpot(r, a) {
   const ts = tsOf(r), T = r.tile, solid = (x, y) => { if (x < 0 || x >= r.cols || y < 0) return true; if (y >= r.rows) return true; const v = r.tiles[y * r.cols + x]; const k = v >= 0 && ts ? (ts.tileProps || {})[tileBase(ts, v)] : null; return k === 'solid' || k === 'oneway'; }, w = Math.max(1, Math.ceil(a.w / T.w)), hh = Math.max(1, Math.ceil(a.h / T.h));
-  const side = (roomSet(r).view || gameOf().view || 'side') === 'side', taken = (x, y) => (r.objects || []).some(o => { const A_ = assetById(o.src); if (!A_ || (A_.w > r.w * .6 && A_.h > r.h * .5) || paramsOf(A_, o).k === 'scenery') return false; return x * T.w < o.x + A_.w && (x + w) * T.w > o.x && y * T.h < o.y + A_.h && (y + hh) * T.h > o.y; });
+  const side = seenFrom(r) === 'side', taken = (x, y) => (r.objects || []).some(o => { const A_ = assetById(o.src); if (!A_ || (A_.w > r.w * .6 && A_.h > r.h * .5) || paramsOf(A_, o).k === 'scenery') return false; return x * T.w < o.x + A_.w && (x + w) * T.w > o.x && y * T.h < o.y + A_.h && (y + hh) * T.h > o.y; });
   for (let x = 1; x + w < r.cols; x++) for (let y = r.rows - hh; y >= 0; y--) { let free = !taken(x, y); for (let i = 0; i < w && free; i++) for (let j = 0; j < hh && free; j++) if (solid(x + i, y + j)) free = false; if (free && (!side || solid(x, y + hh))) return [Math.round(x * T.w + (w * T.w - a.w) / 2), (y + hh) * T.h - a.h]; }
   return [T.w, Math.max(0, r.h - T.h - a.h)];
 }

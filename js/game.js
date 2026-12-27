@@ -13,6 +13,7 @@ const songsOf = () => project.songs || (project.songs = []);
 const roomsOf = () => project.assets.filter(a => a.kind === 'map');
 const assetById = id => project.assets.find(a => a.id === id) || null;
 const roomSet = a => a.game || {};
+const seenFrom = r => roomSet(r).view || gameOf().view || 'side';
 const SWITCHES = [[1, 'Red', '#e8455f'], [2, 'Blue', '#4aa3ff'], [3, 'Green', '#63c74d'], [4, 'Yellow', '#ffcf40'], [5, 'Pink', '#ff7ac0'], [6, 'White', '#f2f4f8']];
 
 /* ---------- roles ----------
@@ -45,11 +46,11 @@ async function newCounter() {
 let lastEdit = null; // turning a dial is one step, not fifty
 function pushMeta(entry, label) {
   const n = H && hn(H.cur), e = n && n.entry, key = entry.type + (entry.aid || '') + label;
-  if (e && lastEdit && lastEdit.key === key && lastEdit.node === H.cur && now() - lastEdit.t < 1500 && e.type === entry.type && !n.children.length) { e.after = entry.after; n.t = Date.now(); lastEdit.t = now(); scheduleHistSave(); }
-  else { pushUndo(entry, label); lastEdit = { key, node: H.cur, t: now() }; }
+  if (!bundle && e && lastEdit && lastEdit.key === key && lastEdit.node === H.cur && now() - lastEdit.t < 1500 && e.type === entry.type && !n.children.length) { e.after = entry.after; n.t = Date.now(); lastEdit.t = now(); scheduleHistSave(); }
+  else { pushUndo(entry, label); lastEdit = bundle ? null : { key, node: H.cur, t: now() }; }
   scheduleSave(); updTop();
 }
-const grabMeta = a => clone({ role: a.role, rules: a.rules, game: a.game }), putMeta = (a, m) => { for (const k of ['role', 'rules', 'game']) if (m[k] == null) delete a[k]; else a[k] = clone(m[k]); };
+const grabMeta = a => clone({ name: a.name, kind: a.kind, role: a.role, rules: a.rules, game: a.game }), putMeta = (a, m) => { if (m.name) a.name = m.name; if (m.kind) a.kind = m.kind; for (const k of ['role', 'rules', 'game']) if (m[k] == null) delete a[k]; else a[k] = clone(m[k]); };
 function assetEdit(a, fn, label) { const before = grabMeta(a); fn(a); const after = grabMeta(a); if (!same(before, after)) pushMeta({ type: 'meta', aid: a.id, stay: true, before, after }, label); }
 const roleEdit = (a, fn, label = 'Behavior') => assetEdit(a, () => { const r = clone(roleOf(a)); fn(r); const d = PK.ROLES[r.k] || {}; for (const k of Object.keys(r)) if (k !== 'k' && (r[k] === undefined || (k in d && same(r[k], d[k])))) delete r[k]; a.role = r; }, label);
 const grabGame = () => clone({ game: gameOf(), sounds: soundsOf(), songs: songsOf() });

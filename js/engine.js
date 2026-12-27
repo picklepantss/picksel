@@ -165,7 +165,7 @@ function pickselEngine() {
 
     /* ---------- rooms ---------- */
     function enter(i, at, edge) {
-      const from = w.room, old = w.hero, R = pack.rooms[i]; w.room = i; w.R = R; w.rt = 0; w.near = null; w.fx = []; hard = [];
+      const from = w.room, old = w.hero, R = pack.rooms[i]; w.room = i; w.R = R; w.rt = 0; w.near = null; w.ending = null; w.fx = []; hard = [];
       side = R.view !== 'top'; w.side = side; ({ tw, th, cols, rows, w: RW, h: RH } = R); T = Math.max(tw, th);
       const ts = pack.tilesets[R.ts], props = ts ? ts.props || [] : []; walls = R.tiles ? Array.from(R.tiles, t => t < 0 ? 0 : props[t] || 0) : new Array(cols * rows).fill(0); w.walls = walls;
       { const last = walls.slice((rows - 1) * cols), solid = last.filter(t => t === 1 || t === 2).length; pit = R.floor === 'pit' || (R.floor !== 'floor' && solid > 0 && solid < cols); }
@@ -385,6 +385,8 @@ function pickselEngine() {
       const c = w.check, i = c.room, gone = goneIn(i); for (const o of pack.rooms[i].objs) if (kindOf(o) === 'enemy') delete gone[o.id];
       w.fade = { n: 14, to: null }; w.hearts = w.max; w.hero = null; w.room = i; enter(i, c.at || ''); w.hearts = w.max; cast('died');
     }
+    // The last coin or the goal may still have something to say: the ending waits for its rules.
+    const soon = e => { if (!w.ending) w.ending = { by: e, n: 0 }; }, ending = () => { const q = w.ending; if (q && !w.say && !w.fade && (!w.scripts.some(s => s.self === q.by) || ++q.n > 600)) win(); };
     function win() { if (w.state !== 'play') return; w.state = 'won'; w.end = 0; sfx('win'); w.out.push(['m', -1], ['won']); }
     function lose() { if (w.state !== 'play') return; w.state = 'lost'; w.end = 0; sfx('lose'); w.out.push(['m', -1], ['lost']); }
 
@@ -394,7 +396,7 @@ function pickselEngine() {
       puff(midX(e), midY(e), 7, S[e.s].c); fire('gone', e);
       if (p.back) { e.hid = 1; e.tim = Math.round(p.back * 60); } else { forGood(e); drop(e); }
       if (p.gives === 'count') setVar(p.v, w.vars[p.v] + p.n);
-      if (w.collect && !left()) { w.stop = 10; win(); }
+      if (w.collect && !left()) soon(e);
     }
     const left = () => reach.some(i => pack.rooms[i].objs.some(o => { const p = roleOf(o); return kindOf(o) === 'pickup' && p.gives === 'count' && p.v >= 0 && !p.back && !goneIn(i)[o.id]; }));
     function strike(e, n, d) { // hit by the player: a stomp, a swing or a shot
@@ -465,7 +467,7 @@ function pickselEngine() {
         else if (e.k === 'spring') { if (side ? h.vy >= 0 && h.y + h.h <= e.y + e.h : first) { if (side) { h.vy = -leap(p.power); h.y = Math.min(h.y, e.y - h.h + 1); h.rise = 0; h.air = 9; h.ground = false; h.climb = 0; h.left = w.abil.jumps - 1; h.dashes = 1; } else { h.dash = 14; } e.play = 'on'; e.at = 0; e.bump = 10; sfx('spring'); } }
         else if (e.k === 'check') { if (!e.on) { w.ents.forEach(o => { if (o.k === 'check') o.on = 0; }); e.on = 1; e.at = 0; const at = [h.x, h.y]; checkpoint(); w.check.at = at; w.check.id = e.id; w.hearts = Math.max(w.hearts, w.max); sfx('check'); puff(midX(e), e.y, 8, S[e.s].c); } }
         else if (e.k === 'block') { if (first && p.does === 'gate' && p.v >= 0 && !p.ch && !e.on && !met(p)) needs(p); }
-        else if (e.k === 'goal') { if (first && !met(p)) needs(p); else if (met(p)) win(); }
+        else if (e.k === 'goal') { if (first && !met(p)) needs(p); else if (met(p)) soon(e); }
         else if (e.k === 'switch' && p.how === 'step' && first) flip(p.ch, 2);
       }
     }
@@ -516,7 +518,7 @@ function pickselEngine() {
         const X = w.R.exits || {}, mx = midX(h), my = midY(h);
         if (!w.fade && w.state === 'play') { if (mx < 0 && X.l != null) go(X.l, '', 'l'); else if (mx > RW && X.r != null) go(X.r, '', 'r'); else if (my < 0 && X.u != null) go(X.u, '', 'u'); else if (my > RH && X.d != null) go(X.d, '', 'd'); else if (h.y > RH + 8) { h.inv = 0; const s = h.safe; hurt(1, null); if (!h.dead && s) { h.x = s[0]; h.y = s[1]; h.vx = h.vy = 0; h.lock = 0; w.fade = { n: 14 }; } else if (h.dead) h.dead = 20; } }
       }
-      cast('timer'); pump();
+      cast('timer'); pump(); ending();
     }
     w.tap = id => { const e = w.ents.find(o => o.id === id); if (!e || w.say || w.fade || w.state !== 'play') return false; if (fire('tap', e)) return true; if (w.hero) return false; // with nobody to walk around, a tap is the player
       if (usable(e)) use(e); else if (e.k === 'pickup') take(e); else if (e.k === 'enemy' || e.k === 'block') strike(e, 1, 0); else return false; return true; };

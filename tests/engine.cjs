@@ -37,6 +37,15 @@ test('stands, runs, stops at walls, jumps as high as promised', () => {
   play(w, 'l', 40); play(w, '', 20); const y0 = h.y; let top = y0; for (let i = 0; i < 60; i++) { play(w, 'a'); top = Math.min(top, h.y); } const tiles = (y0 - top) / 16; assert(tiles > 3.15 && tiles < 3.45, 'jump of ' + tiles);
   play(w, '', 30); top = h.y; for (let i = 0; i < 40; i++) { play(w, i < 4 ? 'a' : ''); top = Math.min(top, h.y); } assert((y0 - top) / 16 < 1.8, 'a short press is a short jump');
 });
+test('the ending waits for the last words', () => {
+  const map = `
+    ........
+    P..o..G.
+    ########`, speak = [{ on: { e: 'touch' }, do: [{ a: 'say', t: 'Well done!' }, { a: 'wait', n: .2 }] }];
+  let w = PK.world(game([{ map }], { G: { rules: speak } })); play(w, '', 20); until(w, 'r', w => w.say); assert.equal(w.state, 'play'); play(w, 'r', 90); assert.equal(w.state, 'play', 'while it speaks, nothing ends'); play(w, 'a'); play(w, '', 5); assert(!w.say); until(w, '', w => w.state === 'won', 60);
+  w = PK.world(game([{ map: map.replace('G', '.') }], { o: { role: { v: 0 }, rules: [{ on: { e: 'gone' }, do: [{ a: 'say', t: 'All of them!' }] }] } })); play(w, '', 20); until(w, 'r', w => w.say); assert.equal(w.state, 'play'); play(w, '', 60); play(w, 'a'); until(w, '', w => w.state === 'won', 60);
+  w = PK.world(game([{ map }, { map: map.replace('G', '.') }], { G: { rules: [{ on: { e: 'touch' }, do: [{ a: 'go', r: 1 }] }] } })); play(w, '', 20); until(w, 'r', w => w.room === 1); play(w, '', 60); assert.equal(w.state, 'play', 'a goal that leads on is the end of a level, not of the game');
+});
 test('forgives a late jump and an early one', () => {
   const m = [{ map: `
     ............

@@ -12,8 +12,10 @@ function newHistory() {
 function eqArr(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 function isEmpty(a) { for (let i = 0; i < a.length; i++) if (a[i] >>> 24) return false; return true; }
 const hn = id => H.nodes.get(id);
+let bundle = null; // edits gathered into one step
 function pushUndo(e, label) {
   if (e && e.aid === undefined) e.aid = doc.id;
+  if (bundle) { bundle.push(e); return; }
   const p = hn(H.cur), id = H.seq++;
   H.nodes.set(id, { id, parent: H.cur, children: [], entry: e, label: label || nextLabel || 'Edit', t: Date.now(), redo: -1, name: '' });
   nextLabel = null;
@@ -45,9 +47,34 @@ function structural(fn, label) {
   if (fn() === false) return;
   pushUndo({ type: 'doc', before: b, after: snap() }, lbl); dirty(); refreshAll();
 }
+// Several changes, one step back.
+function together(label, fn) {
+  if (bundle) return fn(); const list = bundle = []; let r; try { r = fn(); } finally { bundle = null; }
+  if (list.length) pushUndo(list.length > 1 ? { type: 'multi', aid: null, entries: list } : list[0], label); return r;
+}
+// Adding or deleting a whole thing is a step like any other. While it is gone, its entry holds it, with everything in it.
+function putAsset(e, there) {
+  const i = project.assets.findIndex(a => a.id === e.id);
+  if (there) { if (i < 0 && e.a) { project.assets.splice(Math.min(e.at, project.assets.length), 0, hydrateAsset(e.a)); e.a = null; } if (e.open) switchAsset(e.id, true); }
+  else if (i >= 0 && project.assets.length > 1) {
+    const a = e.a = project.assets[i]; e.at = i; if (playing) stopPlay(); project.assets.splice(i, 1); if (stampSource === a.id) stampSource = null;
+    if (doc === a) { doc = null; if (!switchAsset(e.from, true)) switchAsset(project.assets[Math.min(i, project.assets.length - 1)].id, true); } assetViews.delete(a.id);
+  }
+  compDirty = true; docVer++;
+}
+function addAssets(list, open, label) { // open: the one to show
+  if (doc) commitFloat(); const from = doc && doc.id;
+  together(label || 'New ' + (open || list.at(-1)).name, () => { for (const a of list) { if (!project.assets.includes(a)) project.assets.push(a); pushUndo({ type: 'asset', aid: null, id: a.id, add: 1, at: project.assets.indexOf(a), a: null, from, open: a === open ? 1 : 0 }); } });
+  if (open) switchAsset(open.id); scheduleSave();
+}
+function deleteAsset(a) {
+  if (project.assets.length < 2) return toast('A project needs at least one thing in it'); commitFloat();
+  const e = { type: 'asset', aid: null, id: a.id, add: 0, from: doc === a ? null : doc.id, open: doc === a ? 1 : 0 }; putAsset(e, false); pushUndo(e, 'Delete ' + a.name); dirty(); refreshAll(); toast(a.name + ' deleted · ↶ brings it back');
+}
 function applyEntry(e, dir) {
   if (!e) return;
   if (e.type === 'proj') { applyProjEntry(e, dir); compDirty = true; docVer++; return; }
+  if (e.type === 'asset') return putAsset(e, (dir > 0) === !!e.add);
   if (e.type === 'game') { putGame(dir < 0 ? e.before : e.after); return; }
   if (e.type === 'multi') { for (const q of dir < 0 ? [...e.entries].reverse() : e.entries) applyEntry(q, dir); return; }
   if (e.stay) { // change to another asset made from here (e.g. drawing through a room into its tileset): apply without switching
@@ -55,6 +82,7 @@ function applyEntry(e, dir) {
     if (e.type === 'tprops') A.tileProps = { ...(dir < 0 ? e.before : e.after) };
     else if (e.type === 'meta') putMeta(A, dir < 0 ? e.before : e.after);
     else if (e.type === 'ts') putTsState(A, dir < 0 ? e.before : e.after);
+    else if (e.type === 'objs') A.objects = cloneObjs(dir < 0 ? e.before : e.after);
     else if (e.type === 'rtiles') A.tiles = (dir < 0 ? e.before : e.after).slice();
     else { const l = A.layers.find(x => x.id === e.lid); if (l) { const v = dir < 0 ? e.before : e.after; l.cels[e.f] = v ? v.slice() : null; } }
     compDirty = true; docVer++; return;
@@ -135,16 +163,14 @@ async function saveHistory() {
   clearTimeout(histSaveT); if (!H || !doc) return;
   try { await DB.putHist(project.id, { root: H.root, cur: H.cur, seq: H.seq, nodes: [...H.nodes.values()] }); } catch (e) { console.warn('history save', e); }
 }
-async function loadHistory(id) {
+// Read first, switch afterwards: a drawing is never on screen without the history it belongs to.
+async function readHistory(id) {
   try {
-    const d = await DB.getHist(id);
-    if (d && d.nodes && d.nodes.length) {
-      H = { nodes: new Map(d.nodes.map(n => [n.id, n])), root: d.root, cur: d.cur, seq: d.seq };
-      if (H.nodes.has(H.cur) && H.nodes.has(H.root)) return;
-    }
-  } catch (e) { console.warn('history load', e); }
-  newHistory();
+    const d = await DB.getHist(id), q = d && d.nodes && d.nodes.length ? { nodes: new Map(d.nodes.map(n => [n.id, n])), root: d.root, cur: d.cur, seq: d.seq } : null;
+    return q && q.nodes.has(q.cur) && q.nodes.has(q.root) ? q : null;
+  } catch (e) { console.warn('history load', e); return null; }
 }
+const takeHistory = q => { if (q) H = q; else newHistory(); };
 
 /* history HUD + 3-finger scrub */
 let hudT = 0;
