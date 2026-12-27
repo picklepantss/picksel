@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { phone } = require('./phone.cjs');
 const only = process.argv.slice(2), PAGES = {
   hub: () => openHub(), check: () => openCheck(), game: () => openGame(), room: () => openRoomSet(roomsOf()[0]), sounds: () => openSounds(), share: () => openShare(), 'new thing': () => newThing(), files: () => openSheet('file', 'Picksel', fileSheet), color: () => openSheet('color', 'Color', colorSheet), layers: () => $('bLayers').click(), more: () => $('bMore').click(),
+  animations: () => { const a = buildPart('hero'); addAssets([a]); a.tags = a.tags.slice(0, 2); openMoves(a); }, movement: () => { const a = project.assets.at(-1); openMove(a, movesFor(a, paramsOf(a), true).at(-1)); }, 'own movement': () => { const a = project.assets.at(-1); openMove(a, movesFor(a, paramsOf(a), true)[1]); }, 'some pictures': async () => { const a = project.assets.at(-1); openMove(a, movesFor(a, paramsOf(a), true)[1]); [...document.querySelectorAll('#sheet button')].at(-1).click(); },
   sound: () => openSound(newSound('Zap', Synth.PRESETS.Shoot).id),
   rule: () => { const a = buildPart('villager'), c = counters()[0].id; addAssets([a]); a.rules = [{ on: { e: 'use' }, if: [{ c: 'var', v: c, op: '>=', n: 2 }], do: [{ a: 'say', t: 'x' }, { a: 'ask', t: 'q', o: [{ t: 'Yes', do: [] }, { t: 'No', do: [] }] }, { a: 'add', v: c, n: 1 }, { a: 'go', r: roomsOf()[0].id }, { a: 'sound', i: '!Coin' }], el: [{ a: 'win' }] }]; openBehavior(a); openRule(spriteRules(a), 0); },
 };

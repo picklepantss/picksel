@@ -72,8 +72,9 @@ function render() {
   if (S.onion && doc.frames.length > 1 && !playing) {
     for (let k = S.onionN; k >= 1; k--) {
       const a = 0.42 / k;
-      if (cur.frame - k >= 0) { ctx.globalAlpha = a; ctx.drawImage(onionCanvas(cur.frame - k, 'rgba(255,70,90,.55)'), ox, oy, dw, dh); }
-      if (cur.frame + k < doc.frames.length) { ctx.globalAlpha = a; ctx.drawImage(onionCanvas(cur.frame + k, 'rgba(70,150,255,.55)'), ox, oy, dw, dh); }
+      const back = neighborAt(cur.frame, -k), next = neighborAt(cur.frame, k); // within one animation, and around its end when it repeats
+      if (back >= 0) { ctx.globalAlpha = a; ctx.drawImage(onionCanvas(back, 'rgba(255,70,90,.55)'), ox, oy, dw, dh); }
+      if (next >= 0) { ctx.globalAlpha = a; ctx.drawImage(onionCanvas(next, 'rgba(70,150,255,.55)'), ox, oy, dw, dh); }
     }
     ctx.globalAlpha = 1;
   }

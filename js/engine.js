@@ -21,17 +21,35 @@ function pickselEngine() {
     switch: { ch: 1, how: 'step' },
     zone: {},
   };
-  // Clip names people use, in the order they are tried.
-  const SAY = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall', 'jump'], climb: ['climb', 'run', 'walk'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide', 'fall', 'jump'], push: ['push', 'run', 'walk'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead', 'hurt'], on: ['on', 'open', 'active'], off: ['off', 'closed', 'idle'], talk: ['talk', 'idle'] };
-  const ONCE = { attack: 1, hurt: 1, die: 1, on: 1 };
+  // Clip names people use for what a thing does, and what stands in while there is none.
+  const CLIPS = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall'], climb: ['climb'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide'], push: ['push'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead'], on: ['on', 'open', 'active'], off: ['off', 'closed'], talk: ['talk'] };
+  const ALSO = { fall: ['jump'], climb: ['run', 'walk'], wall: ['fall', 'jump'], push: ['run', 'walk'], die: ['hurt'], off: ['idle'], talk: ['idle'] };
+  const SAY = {}; for (const m in CLIPS) SAY[m] = CLIPS[m].concat(ALSO[m] || []);
+  const ONCE = { attack: 1, hurt: 1, die: 1, on: 1 }, WAYS = { u: ['up', 'back', 'north'], d: ['down', 'front', 'south'], s: ['side', 'right', 'east'] };
   const key = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  // The named stretches of a sprite's frames, and the stretch that has no name.
+  function clipsOf(tags, n) {
+    const clip = {}, free = new Array(n).fill(1); let first = null; for (const [name, a, b] of tags || []) if (b >= a && a >= 0 && b < n) { clip[key(name)] = [a, b]; if (!first || a < first[0]) first = [a, b]; for (let i = a; i <= b; i++) free[i] = 0; }
+    const a = free.indexOf(1); let b = a; while (a >= 0 && free[b + 1]) b++; return { clip, rest: a < 0 ? first || [0, n - 1] : [a, b], free: a < 0 ? 0 : b - a + 1, looks: {} };
+  }
+  /* Which pictures show it: the way it faces first, then the movement alone, then what comes closest. The editor asks the same question.
+     → [clip name, or '*' for all the unnamed and '.' for the first of them · only its first picture · found under its own name] */
+  function clipFor(s, m, side, face) {
+    const k = m + (side ? '' : ' ' + face), had = s.looks[k]; if (had) return had; const c = s.clip, dir = side ? [] : WAYS[face] || WAYS.s, moving = m === 'run' || m === 'climb' || m === 'push';
+    const turned = (l, ways = dir) => { for (const n of l) for (const d of ways) { if (c[n + '-' + d]) return n + '-' + d; if (c[d + '-' + n]) return d + '-' + n; } return null; }, other = l => side ? null : turned(l, WAYS.d) || turned(l, WAYS.s) || turned(l, WAYS.u); // legs that move the wrong way beat legs that do not move
+    const own = m => { const l = SAY[m] || [m]; return turned(l) || (m === 'idle' ? turned(SAY.run) : null) || l.find(n => c[n]) || (m === 'run' || m === 'idle' || m === 'push' ? dir.find(d => c[d]) : null) || null; };
+    let tag = own(m), as = m; const mine = !!tag; if (!tag) tag = other(SAY[m] || [m]); if (!tag && !(moving && s.free > 1)) { tag = own('idle') || other(SAY.idle) || other(SAY.run); as = 'idle'; }
+    const still = as === 'idle' && !!tag && dir.length > 0 && !SAY.idle.includes(tag.split('-')[0]) && !SAY.idle.includes(tag.split('-')[1]); // standing still is the first picture of the walk
+    return s.looks[k] = [tag || (moving ? '*' : '.'), still, mine];
+  }
 
   /* ================= the world: no screen, no clock, no DOM ================= */
   function world(pack, opt = {}) {
     let U = 16, G = .16, T = 16, walls = [], cols = 0, rows = 0, tw = 16, th = 16, RW = 0, RH = 0, side = true, pit = false, hard = [], seed = opt.seed || 20077, uid = 0;
     const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
     const S = pack.sprites, V = pack.vars || [], N = pack.rooms.length;
-    for (const s of S) if (!s.clip) { s.clip = {}; for (const [n, a, b] of s.tags || []) if (b >= a && a >= 0 && b < s.durs.length) s.clip[key(n)] = [a, b]; }
+    for (const s of S) if (!s.clip) Object.assign(s, clipsOf(s.tags, s.durs.length));
     const w = {
       pack, t: 0, rt: 0, time: 0, room: -1, R: null, ents: [], fx: [], out: [], hero: null, near: null, say: null, fade: null, shake: 0, stop: 0, state: 'play', deaths: 0,
       vars: V.map(v => v.start || 0), sw: [0, 0, 0, 0, 0, 0, 0], gone: {}, turned: {}, once: {}, got: {}, open: {}, abil: { ...ROLES.player }, hearts: 3, max: 3, lives: pack.lives || 0, check: null, scripts: [], heroS: -1, sayW: 190, U: 16,
@@ -528,23 +546,20 @@ function pickselEngine() {
     /* ---------- which picture ---------- */
     function pose(e) {
       e.at += 1000 / 60; const sp = S[e.s]; if (!sp) return; const c = sp.clip;
-      let m = 'idle';
+      let m = 'idle'; if (e.play && !clipFor(sp, e.play, side, e.face)[2]) e.play = null;
       if (e.play) m = e.play;
       else if (e.dead) m = 'die'; else if (e.pain > 0) m = 'hurt';
       else if (e.k === 'player' && side) m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.climb ? 'climb' : e.grip ? 'wall' : e.air > 3 ? (e.vy < 0 ? 'jump' : 'fall') : e.pushing > 0 ? 'push' : Math.abs(e.vx) > .2 ? 'run' : 'idle';
       else if (e.k === 'player' || e.k === 'enemy' || e.k === 'hazard') m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.k === 'enemy' && side && e.p.move === 'hop' && !e.ground ? 'jump' : e.pushing > 0 ? 'push' : e.going ? 'run' : 'idle';
       else if (e.k === 'check' || e.k === 'switch' || (e.k === 'block' && (e.p.does === 'gate' || e.p.does === 'crumble'))) m = e.on ? 'on' : 'off'; else if (w.say && w.say.id === e.id && !(w.say.n >= (w.say.pages[w.say.p] || '').length)) m = 'talk';
-      let still = false; const names = SAY[m] || [m], dir = side ? [] : e.face === 'u' ? ['up', 'back', 'north'] : e.face === 'd' ? ['down', 'front', 'south'] : ['side', 'right', 'east'], turned = l => { for (const n of l) for (const d of dir) { if (c[n + '-' + d]) return n + '-' + d; if (c[d + '-' + n]) return d + '-' + n; } return null; };
-      let tag = turned(names) || (m === 'idle' ? turned(SAY.run) : null) || names.find(n => c[n]) || (m === 'run' || m === 'idle' || m === 'push' ? dir.find(d => c[d]) : null) || null; // the way it faces first, then the movement alone
-      if (m === 'idle' && tag && dir.length && !SAY.idle.includes(tag.split('-')[0]) && !SAY.idle.includes(tag.split('-')[1])) still = true; if (m === 'climb' && !e.going) still = true; // standing still is the first picture of the walk
-      const t = tag || (m === 'run' || m === 'climb' || m === 'push' ? '*' : '.'); e.still = still;
+      const [t, first] = clipFor(sp, m, side, e.face); e.still = first || (m === 'climb' && !e.going);
       if (t !== e.tag) { e.tag = t; e.at = 0; } e.mode = m;
-      if (e.play && (!c[t] || (!e.loop && e.at > span(sp, c[t])))) e.play = null;
+      if (e.play && !e.loop && e.at > span(sp, c[t])) e.play = null;
     }
     const span = (sp, [a, b]) => { let n = 0; for (let i = a; i <= b; i++) n += sp.durs[i]; return n; };
     w.frame = e => {
       const sp = S[e.s], last = sp.durs.length - 1; if (last <= 0) return 0; const c = sp.clip[e.tag], actor = e.k === 'player' || e.k === 'block' || e.k === 'switch' || e.k === 'check';
-      const r = c || (e.tag === '*' || !actor ? [0, last] : [0, 0]); if (e.still) return r[0];
+      const r = c || (e.tag === '*' || !actor ? sp.rest : [sp.rest[0], sp.rest[0]]); if (e.still) return r[0];
       let t = e.at; const all = span(sp, r); if (ONCE[e.mode] && c && e.k !== 'check' && t >= all) return r[1]; t %= all;
       for (let i = r[0]; i <= r[1]; i++) if ((t -= sp.durs[i]) < 0) return i; return r[1];
     };
@@ -890,6 +905,6 @@ function pickselEngine() {
     };
     prep(); layout(); if (opt.title) title(); else { mode = 'play'; flush(); layout(); } raf = requestAnimationFrame(frame); root.focus({ preventScroll: true }); return api;
   }
-  return { ROLES, world, mount, picture, measure, wrap, pages, letter, text, sound, EV };
+  return { ROLES, CLIPS, ONCE, clipsOf, clipFor, world, mount, picture, measure, wrap, pages, letter, text, sound, EV };
 }
 const PK = pickselEngine();

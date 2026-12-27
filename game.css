@@ -78,13 +78,34 @@ small.gHint{display:block;margin-top:5px}
 .gAnswer{border-left:3px solid var(--line);padding-left:10px;margin:12px 0}
 .gAnswer .gSteps{margin-top:6px}
 .gAnswer .gStep{background:#1f232b}
-.btn.small{min-height:44px;padding:0 12px;font-size:14px}
+.btn.small{min-height:44px;min-width:50px;padding:0 12px;font-size:14px}
 #dlg .gChoose{max-width:420px}
 .gGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
 .gOpt{display:flex;align-items:center;gap:9px;text-align:left;background:var(--panel2);border-radius:12px;padding:7px 9px;min-height:50px;border:2px solid transparent;font-weight:500}
 .gOpt.on{border-color:var(--acc);background:#33402a}
 .gOpt small{display:block;color:var(--dim);font-weight:400;font-size:12px}
 #dlg .gChoose .acts{position:sticky;bottom:-16px;background:var(--panel);margin:10px -16px -16px;padding:10px 16px 16px}
+
+/* ---------- animations ---------- */
+.gHead4{display:flex;align-items:flex-end;justify-content:space-between;margin-top:6px}
+.gHead4 .btn{margin-bottom:4px}
+.gMoves{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:7px}
+.gMove{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;background:var(--panel2);border-radius:12px;padding:6px 6px 8px;border:2px solid transparent;min-width:0;text-align:center}
+.gMove b{font-size:13px;font-weight:600;margin-top:4px;max-width:100%}
+.gMove small{color:var(--dim);font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gMove.lent{background:none;border:2px dashed var(--line)}
+.gMove.lent canvas{opacity:.45}
+.gMove>i{position:absolute;right:5px;top:5px;width:22px;height:22px;border-radius:7px;background:var(--acc);color:#1b2412}
+.gMove>i svg{width:22px;height:22px}
+.gStrip .gMove{flex:none;width:92px}
+.gStage{display:grid;place-items:center;width:100%;height:72px;border-radius:9px;background:#14171d;overflow:hidden}
+.gStage.sm{width:56px;height:56px}
+.gFilm{display:grid;place-items:center;height:min(26vh,190px);border-radius:14px;background:repeating-conic-gradient(#242931 0 25%,#2b303a 0 50%) 0 0/16px 16px;overflow:hidden}
+.gMid{text-align:center}
+.gFrames{display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:6px;margin-top:10px}
+.gFrame{display:grid;place-items:center;gap:2px;background:#14171d;border:2px solid transparent;border-radius:10px;padding:6px 2px 3px;min-height:72px}
+.gFrame.on{border-color:var(--acc);background:#33402a}
+.gFrame small{color:var(--dim);font-size:11px}
 
 /* ---------- hub ---------- */
 .gNow{display:flex;align-items:center;gap:10px;background:var(--panel2);border-radius:14px;padding:8px}

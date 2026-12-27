@@ -74,8 +74,15 @@ const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; co
     await p.evaluate(() => { document.documentElement.style.setProperty('--vh', '420px'); ask('Rename', [{ key: 'n', label: 'Name', value: 'x' }]); });
     const box = await p.locator('#dlgBox').boundingBox(); assert(box.y >= 0 && box.y + box.height <= 420, 'the dialog fits above the keyboard');
     await p.evaluate(() => { document.documentElement.style.removeProperty('--vh'); $('dlg').click(); });
+
+    // 11. A tap on + is one step, also when the page changes under the finger; holding counts on and ends with the finger; a swipe that begins on it only scrolls.
+    await p.evaluate(async () => { await openStarter('side'); closePlay(); const a = buildPart('coin'); addAssets([a]); openBehavior(a); }); await t.wait(300);
+    const dial = async () => { const get = () => p.evaluate(() => { const d = [...document.querySelectorAll('#sheet .gDial')].find(d => d.textContent.startsWith('Comes back')); d.scrollIntoView({ block: 'center' }); const r = [...d.querySelectorAll('button')].at(-1).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: +d.querySelector('input').value, kept: project.assets.at(-1).role.back || 0, top: $('sheetBody').scrollTop }; }); await get(); await t.wait(60); return get(); };
+    let q = await dial(); assert.deepEqual([q.shown, q.kept], [0, 0]); await t.tap(q.x, q.y); await t.wait(900); q = await dial(); assert.deepEqual([q.shown, q.kept], [1, 1], 'one tap, one step');
+    await t.send('touchStart', [[q.x, q.y]]); await t.wait(900); await t.send('touchEnd', []); await t.wait(60); const far = await dial(); assert(far.kept > 4, 'holding goes on: ' + far.kept); await t.wait(500); q = await dial(); assert.deepEqual([q.shown, q.kept], [far.kept, far.kept], 'and ends with the finger');
+    await t.drag([[q.x, q.y], [q.x, q.y - 120]], { dt: 8 }); await t.wait(200); const gone = await p.evaluate(() => [$('sheetBody').scrollTop, project.assets.at(-1).role.back]); assert.equal(gone[1], q.kept, 'a swipe changes nothing'); assert(gone[0] > q.top + 40, 'it scrolls: ' + q.top + ' to ' + gone[0]);
     assert.deepEqual(t.errors, []);
   } finally { await t.browser.close(); }
 
-  console.log('Exact dots, aimed fills, kept strokes, borrowed tools, one-thumb zoom, a map that gets out of the way, swipe-away sheets');
+  console.log('Exact dots, aimed fills, kept strokes, steady dials, borrowed tools, one-thumb zoom, a map that gets out of the way, swipe-away sheets');
 })().catch(e => { console.error(e); process.exit(1); });

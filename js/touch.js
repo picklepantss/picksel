@@ -4,18 +4,26 @@
    borrow while holding them, zoom with one thumb, and a guard against the browser's back swipe. */
 
 /* ---------- controls ---------- */
-// Press once for one step, hold to keep going, faster and faster.
+// Tap for one step, hold to keep going, faster and faster. A swipe that begins here scrolls the page and changes nothing.
+// A page is never rebuilt under the finger (renderSheet waits for held): a button that is taken away does not hear the finger lift, and would go on forever.
+let held = null;
 function holdBtn(label, fn, attrs = {}) {
-  let t = 0, n = 0;
-  const b = h('button', { type: 'button', ...attrs }, label);
-  const stop = () => { clearTimeout(t); t = 0; };
-  const tick = () => { fn(); n++; t = setTimeout(tick, n === 1 ? 380 : Math.max(45, 130 - n * 6)); };
-  b.addEventListener('pointerdown', e => { e.preventDefault(); stop(); n = 0; try { b.setPointerCapture(e.pointerId); } catch {} tick(); });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, stop);
+  const b = h('button', { type: 'button', ...attrs }, label); let going = false;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); if (held) held.stop(); let t = 0, n = 0; going = false;
+    const me = held = { id: e.pointerId, x: e.clientX, y: e.clientY, late: false, stop(tap) { clearTimeout(t); if (held !== me) return; if (tap && !n) fn(); held = null; if (me.late) setTimeout(renderSheet, 20); } };
+    const tick = () => { going = true; fn(); n++; if (held === me) t = setTimeout(tick, n === 1 ? 260 : Math.max(45, 130 - n * 6)); };
+    t = setTimeout(tick, 170);
+  });
+  b.addEventListener('touchmove', e => { if (going && e.cancelable) e.preventDefault(); }, { passive: false }); // counting: a finger that rolls no longer scrolls
+  for (const type of ['touchend', 'touchcancel']) b.addEventListener(type, () => { if (held && !b.isConnected) held.stop(); }); // taken away after all: Safari still tells the button, and nobody else
   b.addEventListener('click', e => { if (!e.detail) fn(); }); // keyboard and VoiceOver
   b.addEventListener('contextmenu', e => e.preventDefault());
   return b;
 }
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { if (held && held.id === e.pointerId) held.stop(type === 'pointerup' && Math.hypot(e.clientX - held.x, e.clientY - held.y) < 24); }, true);
+for (const type of ['touchend', 'touchcancel']) addEventListener(type, e => { if (held && !e.touches.length) held.stop(); }, true);
+for (const [on, type] of [[window, 'blur'], [document, 'visibilitychange']]) on.addEventListener(type, () => { if (held) held.stop(); });
 // − value + . The value can still be typed, but it never has to be.
 // iPhone's number pad has no minus: a field that goes below zero gets the keyboard that does.
 function numField(v, { min = 0, max = 9999, step = 1, unit = '', on } = {}) {

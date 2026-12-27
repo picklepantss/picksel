@@ -26,8 +26,8 @@ const { phone } = require('./phone.cjs');
     await add('Hero', [[1.5, floor - 1]]); await shot('hero'); await add('Coin', [[4.5, floor - .6], [7.5, floor - 3.6], [9.5, floor - .6]]); await add('Trophy', [[11, floor - 1]]); await shot('things');
     s = await state(); assert.deepEqual(s.objects.map(o => o[0]), ['Hero', 'Coin', 'Coin', 'Coin', 'Trophy']);
 
-    // the trophy wants every coin: tap it, tap it again, choose what it needs
-    const mv = p.locator('#swatches [aria-label="Select and move"]'); await press(mv); const tr = s.objects.at(-1), tc = await t.at(tr[1] + 8, tr[2] + 8); await tap(...tc); await wait(500); await tap(...tc); await wait(400); await shot('behavior');
+    // the trophy wants every coin: tap beside it, tap it, tap it again, choose what it needs
+    const mv = p.locator('#swatches [aria-label="Select and move"]'); await press(mv); const tr = s.objects.at(-1), tc = await t.at(tr[1] + 8, tr[2] + 8); await tap(...await cell(3.5, floor - 6)); await wait(150); await tap(...tc); await wait(500); assert.equal(await p.evaluate(() => sheetName + '|' + assetById(doc.objects.find(o => o.id === objSel).src).name), '|Trophy', 'one tap chooses'); await tap(...tc); await wait(400); await shot('behavior');
     assert(await p.evaluate(() => sheetName === 'behavior'), 'tapping a chosen thing again opens what it does'); await press(p.locator('.f', { hasText: 'Only counts when you have' }).locator('.gPick', { hasText: 'Coin' }), 250); await shot('needs');
     // and it says something first
     await say('Add a rule', 300); await shot('when'); await press(p.locator('.gOpt', { hasText: 'Player touches it' }), 300); await say('Add a step', 300); await shot('do'); await press(p.locator('.gOpt', { hasText: 'Say something' }), 300);

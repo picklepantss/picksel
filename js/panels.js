@@ -71,12 +71,12 @@ async function replaceColor() {
 function mapCels(fn, nw = doc.w, nh = doc.h) { for (const l of doc.layers) l.cels = l.cels.map(c => c ? fn(c) : null); doc.w = nw; doc.h = nh; }
 // A new canvas around the same picture, which moves by dx,dy in it. Rooms where the sprite stands follow, so nothing jumps there.
 function reframe(nw, nh, dx, dy, label) {
-  commitFloat(); const W = doc.w, Hh = doc.h, before = snap(), entries = [], away = roomsOf().filter(r => (r.objects || []).some(o => o.src === doc.id));
+  commitFloat(); const W = doc.w, Hh = doc.h, before = snap(), entries = [];
   mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = Math.max(0, -dy); y < Hh && y + dy < nh; y++) for (let x = Math.max(0, -dx); x < W && x + dx < nw; x++) o[(y + dy) * nw + x + dx] = c[y * W + x]; return o; }, nw, nh); sel = null;
-  entries.push({ type: 'doc', aid: doc.id, before, after: snap() });
-  for (const r of away) { const was = cloneObjs(r.objects); for (const o of r.objects) if (o.src === doc.id) { o.x -= o.flip ? nw - W - dx : dx; o.y -= dy; } entries.push({ type: 'objs', aid: r.id, stay: true, before: was, after: cloneObjs(r.objects) }); }
+  entries.push({ type: 'doc', aid: doc.id, before, after: snap() }, ...followFrame(doc, W, dx, dy));
   pushUndo({ type: 'multi', aid: doc.id, entries }, label); dirty(); refreshAll(); fit();
 }
+const followFrame = (a, W, dx, dy) => roomsOf().filter(r => (r.objects || []).some(o => o.src === a.id)).map(r => { const before = cloneObjs(r.objects); for (const o of r.objects) if (o.src === a.id) { o.x -= o.flip ? a.w - W - dx : dx; o.y -= dy; } return { type: 'objs', aid: r.id, stay: true, before, after: cloneObjs(r.objects) }; });
 async function resizeCanvas() {
   const st = { w: doc.w, h: doc.h, a: 4 };
   if (!await dialog((box, close) => {

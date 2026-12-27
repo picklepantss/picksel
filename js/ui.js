@@ -66,8 +66,8 @@ function showPage(name, title, build) {
   sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; $('sheetBack').style.display = sheetPages.length ? '' : 'none'; $('sheet').classList.toggle('deep', !!sheetPages.length); renderSheet();
   $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show');
 }
-function renderSheet() { colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; updSheetUndo(); }
-function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
+function renderSheet() { if (held) { held.late = true; return; } colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; updSheetUndo(); }
+function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
 function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had && typeof sheetGone === 'function') sheetGone(); }
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
 $('sheetBack').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>`; $('sheetBack').onclick = popSheet; $('sheetUndo').innerHTML = I('undo'); $('sheetUndo').onclick = () => { undo(); renderSheet(); };
@@ -240,18 +240,19 @@ function setFrame(f) {
   if (sheetName === 'layers') renderSheet();
 }
 function markFrames() {
-  [...$('frames').children].forEach((el, i) => el.classList.toggle('cur', i === cur.frame));
-  const c = $('frames').children[cur.frame]; if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const all = $('frames').querySelectorAll('.fr'); all.forEach((el, i) => el.classList.toggle('cur', i === cur.frame)); const t = doc.tags.find(t => cur.frame >= t.from && cur.frame <= t.to); for (const el of $('frames').querySelectorAll('.frTag')) el.classList.toggle('on', el.tag === t);
+  const c = all[cur.frame]; if (c && c.scrollIntoView) { if (t && t.from === cur.frame && c.previousElementSibling) c.previousElementSibling.scrollIntoView({ block: 'nearest', inline: 'nearest' }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 }
 function buildTimeline() {
   const tl = $('timeline'); tl.classList.toggle('show', !!S.showTimeline); updTop();
   $('bOnion').classList.toggle('on', !!S.onion); $('bPlay').innerHTML = I(playing ? 'pause' : 'play');
   if (!S.showTimeline) return;
-  const fr = $('frames'); fr.innerHTML = '';
+  const fr = $('frames'); fr.innerHTML = ''; const head = t => { const b = h('button', { type: 'button', class: 'frTag', 'aria-label': t ? t.name + ': animation' : 'Animations', onclick: () => openTag(t) }, h('span', {}, t ? t.name : 'Anima­tions')); b.tag = t; return b; };
+  if (doc.kind === 'sprite' && !doc.tags.length) fr.append(head(null));
   doc.frames.forEach((F, i) => {
-    const tag = doc.tags.find(t => i >= t.from && i <= t.to);
+    const tag = doc.tags.find(t => i >= t.from && i <= t.to); for (const t of doc.tags) if (t.from === i) fr.append(head(t));
     const c = h('canvas', { width: doc.w, height: doc.h });
-    const el = h('div', { class: 'fr' + (i === cur.frame ? ' cur' : ''), title: tag ? tag.name : '' }, c, h('span', {}, String(i + 1)), tag ? h('i', {}) : null);
+    const el = h('div', { class: 'fr' + (i === cur.frame ? ' cur' : ''), title: tag ? tag.name : '' }, c, h('span', {}, String(tag ? i - tag.from + 1 : i + 1)), tag ? h('i', {}) : null);
     longPress(el, () => frameMenu(i), () => { if (i === cur.frame) frameMenu(i); else setFrame(i); });
     fr.append(el);
   });
@@ -261,7 +262,7 @@ let thumbT = 0;
 function scheduleThumbs() { clearTimeout(thumbT); thumbT = setTimeout(drawThumbs, 350); }
 function drawThumbs() {
   if (!S.showTimeline) return;
-  const els = $('frames').children; if (els.length !== doc.frames.length) return buildTimeline();
+  const els = $('frames').querySelectorAll('.fr'); if (els.length !== doc.frames.length) return buildTimeline();
   doc.frames.forEach((F, i) => { const c = els[i].querySelector('canvas'); if (c.width !== doc.w || c.height !== doc.h) { c.width = doc.w; c.height = doc.h; } arrToCanvas(mapArr(i === cur.frame ? (ensureComp(), compArr) : composite(i), displayFn()), doc.w, doc.h, c); });
 }
 function shiftTagsInsert(k) { for (const t of doc.tags) { if (t.from >= k) t.from++; if (t.to >= k) t.to++; } }
@@ -291,27 +292,15 @@ async function frameMenu(i) {
     { label: 'Duration…', fn: async () => { const r = await ask('Frame duration', [{ key: 'ms', label: 'Milliseconds', type: 'number', value: doc.frames[i].dur }, { key: 'all', label: 'Apply to', type: 'select', value: 'one', options: [['one', 'This frame'], ['all', 'All frames']] }]); if (r && r.ms > 0) structural(() => { for (let k = 0; k < doc.frames.length; k++) if (r.all === 'all' || k === i) doc.frames[k].dur = Math.round(r.ms); }, 'Frame timing'); } },
     { label: 'Move left', fn: () => moveFrame(i, -1) },
     { label: 'Move right', fn: () => moveFrame(i, 1) },
-    { label: 'New tag (animation)…', fn: newTag },
-    doc.tags.length ? { label: 'Manage tags…', fn: manageTags } : null,
+    doc.kind === 'sprite' ? { label: 'Animations…', fn: () => openTag(null) } : null,
     { label: 'Delete frame', danger: true, fn: () => deleteFrame(i) },
   ]);
-}
-async function newTag() {
-  const r = await ask('New tag', [{ key: 'name', label: 'Name (becomes Godot animation)', value: ['idle', 'walk', 'run', 'jump'][doc.tags.length] || 'anim' + (doc.tags.length + 1) },
-    { key: 'from', label: 'From frame', type: 'number', value: cur.frame + 1 }, { key: 'to', label: 'To frame', type: 'number', value: doc.frames.length }]);
-  if (!r || !r.name) return;
-  const from = clamp(Math.min(r.from, r.to) - 1, 0, doc.frames.length - 1), to = clamp(Math.max(r.from, r.to) - 1, 0, doc.frames.length - 1);
-  nextLabel = 'Add tag'; structural(() => { doc.tags.push({ name: r.name.trim(), from, to }); });
-}
-function manageTags() {
-  menu('Tags', doc.tags.map((t, i) => ({ label: `🗑 ${t.name} (${t.from + 1}–${t.to + 1})`, danger: true, fn: () => structural(() => { doc.tags.splice(i, 1); }, 'Delete tag') })));
 }
 function togglePlay() { playing ? stopPlay() : startPlay(); }
 function startPlay() {
   if (doc.frames.length < 2) return toast('Add frames to animate');
   commitFloat(); playing = true; buildTimelineBtn();
-  const tag = doc.tags.find(t => cur.frame >= t.from && cur.frame <= t.to);
-  const from = tag ? tag.from : 0, to = tag ? tag.to : doc.frames.length - 1;
+  const [from, to] = stretchAt(cur.frame); if (from === to) { playing = false; buildTimelineBtn(); return toast('This one has a single picture. + adds the next'); }
   const step = () => {
     if (!playing) return;
     cur.frame = cur.frame >= to || cur.frame < from ? from : cur.frame + 1;
@@ -337,8 +326,7 @@ function previewTick() {
   clearTimeout(previewT);
   if (!S.preview || !doc) { $('preview').style.display = 'none'; previewT = setTimeout(previewTick, 500); return; }
   if (doc.frames.length > 1) {
-    if (previewPlaying) previewIdx = (previewIdx + 1) % doc.frames.length; else previewIdx = cur.frame;
-    if (previewIdx >= doc.frames.length) previewIdx = 0;
+    const [from, to] = stretchAt(Math.min(cur.frame, doc.frames.length - 1)); previewIdx = !previewPlaying ? cur.frame : previewIdx >= from && previewIdx < to ? previewIdx + 1 : from;
     drawPreview(previewIdx === cur.frame ? (ensureComp(), compArr) : composite(previewIdx));
     previewT = setTimeout(previewTick, previewPlaying ? doc.frames[previewIdx].dur : 200);
   } else { req(); previewT = setTimeout(previewTick, 400); }

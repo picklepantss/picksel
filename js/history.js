@@ -30,14 +30,14 @@ function celUndo(l, f, before, label) {
   if (before && after && eqArr(before, after)) { nextLabel = null; return; }
   pushUndo({ type: 'cel', lid: l.id, f, before, after: after ? after.slice() : null }, label);
 }
-function snap() {
-  return { w: doc.w, h: doc.h, layers: doc.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: doc.frames.map(f => ({ ...f })),
-    tags: doc.tags.map(t => ({ ...t })), tile: { ...doc.tile }, cur: { ...cur } };
+function snap(a = doc) {
+  return { w: a.w, h: a.h, layers: a.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: a.frames.map(f => ({ ...f })),
+    tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, cur: { ...(a === doc ? cur : (assetViews.get(a.id) || {}).cur || { layer: 0, frame: 0 }) } };
 }
-function restoreSnap(s) {
-  const sizeChanged = s.w !== doc.w || s.h !== doc.h;
-  doc.w = s.w; doc.h = s.h; doc.layers = s.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })); doc.frames = s.frames.map(f => ({ ...f }));
-  doc.tags = s.tags.map(t => ({ ...t })); doc.tile = { ...s.tile };
+function restoreSnap(s, a = doc) {
+  const sizeChanged = s.w !== a.w || s.h !== a.h;
+  a.w = s.w; a.h = s.h; a.layers = s.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })); a.frames = s.frames.map(f => ({ ...f }));
+  a.tags = s.tags.map(t => ({ ...t })); a.tile = { ...s.tile }; if (a !== doc) return;
   cur = { layer: clamp(s.cur.layer, 0, doc.layers.length - 1), frame: clamp(s.cur.frame, 0, doc.frames.length - 1) };
   sel = null; if (sizeChanged) fit();
 }
@@ -84,6 +84,7 @@ function applyEntry(e, dir) {
     else if (e.type === 'ts') putTsState(A, dir < 0 ? e.before : e.after);
     else if (e.type === 'objs') A.objects = cloneObjs(dir < 0 ? e.before : e.after);
     else if (e.type === 'rtiles') A.tiles = (dir < 0 ? e.before : e.after).slice();
+    else if (e.type === 'doc') restoreSnap(dir < 0 ? e.before : e.after, A);
     else { const l = A.layers.find(x => x.id === e.lid); if (l) { const v = dir < 0 ? e.before : e.after; l.cels[e.f] = v ? v.slice() : null; } }
     compDirty = true; docVer++; return;
   }
