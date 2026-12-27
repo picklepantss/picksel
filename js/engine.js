@@ -484,11 +484,11 @@ function pickselEngine() {
       else if (p.does === 'push' && side) { e.vy = fall(e, 20); if (moveY(e, e.vy)) { e.vy = 0; } }
       else if (p.does === 'gate' && !(e.on && w.open[e.id])) { const open = p.ch ? !!w.sw[p.ch] : p.v >= 0 && met(p) && (!p.use || (w.hero && close(w.hero, e, 2))); if (open !== !!e.on) { if (open) { e.on = 1; e.hard = 0; sfx('door'); if (p.v >= 0 && p.use && !p.ch) { setVar(p.v, w.vars[p.v] - need(p)); w.open[e.id] = 1; } } else if (p.ch && !(w.hero && hit(w.hero, e))) { e.on = 0; e.hard = 1; sfx('door'); } } }
     }
-    function needs(p) { const v = V[p.v] || { name: '' }, n = need(p) - w.vars[p.v]; talk((p.say || 'Needs ' + (n > 1 ? n + ' more ' : 'a ') + v.name) + '', null); sfx('clink'); }
+    function needs(p) { const v = V[p.v] || { name: '' }, n = need(p) - w.vars[p.v]; talk((p.say || (tongue(pack).right ? 'ينقصك ' + (n > 1 ? n + ' ' : '') : 'Needs ' + (n > 1 ? n + ' more ' : 'a ')) + v.name) + '', null); sfx('clink'); }
     function useDoor(e) { const p = e.p; if (!(p.to >= 0)) return false; if (!met(p)) { needs(p); return true; } if (p.v >= 0 && p.use) { setVar(p.v, w.vars[p.v] - need(p)); p.v = -1; w.open[e.id] = 1; } sfx('door'); return go(p.to, p.at); }
     const usable = e => (e.k === 'talk' && !e.p.auto && e.p.text) || (e.k === 'door' && !e.p.auto && e.p.to >= 0) || (e.k === 'switch' && e.p.how === 'use') || e.rules.some(r => r.on && r.on.e === 'use');
     function use(e) { if (w.hero && e.k === 'talk') { if (midX(w.hero) !== midX(e)) e.flip = midX(w.hero) < midX(e); } if (e.k === 'talk' && e.p.text) talk(e.p.text, e); const ruled = fire('use', e); if (e.k === 'switch') flip(e.p.ch, 2); if (e.k === 'door' && !ruled) useDoor(e); }
-    w.label = e => !e ? '' : e.k === 'door' ? 'Enter' : e.k === 'talk' ? 'Talk' : 'Use';
+    w.label = e => !e ? '' : tongue(pack)(e.k === 'door' ? 'Enter' : e.k === 'talk' ? 'Talk' : 'Use');
     function contacts(h) {
       let best = 1e9; w.near = null;
       for (const e of [...w.ents]) {
@@ -628,7 +628,36 @@ function pickselEngine() {
     const w = clamp(Math.ceil(x.measureText(ch).width), 1, 16); x.fillText(ch, 0, 10); if (/\p{Extended_Pictographic}/u.test(ch)) return { w, c: [], img: k };
     const d = x.getImageData(0, 0, w, 13).data, c = []; for (let i = 0; i < w; i++) { let v = 0; for (let j = 0; j < 13; j++) if (d[(j * w + i) * 4 + 3] > 100) v |= 1 << j; c.push(v); } return { w, c };
   }
-  const measure = s => { let n = 0; for (const ch of String(s)) n += letter(ch).w + 1; return Math.max(0, n - 1); };
+  /* Arabic: its letters join, so each has a shape for standing alone, for the end, the start and the middle of what is joined, and it runs from right to left.
+     Everything said stays as it was typed. signs() tells what is drawn: from left to right, [sign, which letter of the text it belongs to]. */
+  const ARAB = 'ا0e6,0e6074 أ0020e3001,0020e3075 إ1kw2ri0sg,1kw2ri0zk آ0020010e2001000,0020010e2075074 ٱ0e6,0e6074 ب05c0740740zk07407405c,05c0740740zk074074074,0740zk0cg,07414w074 ت05c07407k07407k07405c,05c07407k07407k074074,07k0740cw,07k0cg07k ث05c07407k07c07k07405c,05c07407k07c07k074074,07k07c0cw,07k0co07k پ05c0740zk1s00zk07405c,05c0740zk1s00zk074074,0zk1s014w,0zk1xc0zk ن0ow0sg0tc0sg0sg0qo,0ow0sg0sg0tc0sg0lc074,07407k0cg,0740cw074 ي0lc3y80xs42o0ww0lc,0ow3y80sg3r4074074074,0zk07414w,0zk0cg0zk ى0lc0sg0xs0ww0ww0lc,0ow0sg0sg0lc074074074,0740740cg,0740cg074 ی0lc0sg0xs0ww0ww0lc,0ow0sg0sg0lc074074074,0zk07414w,0zk0cg0zk ئ0lc0so0y40x00ww0lc,0ow0tc0ts0ls074074074,07k07s0co,07k0d407c ج1ds1pc1nk1sw1ls0tc,01s17k1sw23k1mo1vk0zk,07408008011c08w03k,07408008011c08w0ao074 ح1ds1pc1nk1ls1ls0tc,01s17k1sw1pc1mo1vk0zk,07408008008w08w03k,07408008008w08w0ao074 خ1ds1pc1nk1m01ls0tc,01s17k1sw1pk1mo1vk0zk,07408008009408w03k,07408008009408w0ao074 چ1ds1pc1uo2001sw0tc,01s17k2742hs20w1vk0zk,07408010g1ts11c03k,07408010g1ts11c0ao074 د0740740800cg,0740740800cg074 ذ07407c0800cg,07407c0800cg074 ر0sg0sg0e80ao,0sg0sg0e80ao074 ز0sg0sg0e80bk,0sg0sg0e80bk074 ژ0sg0sg0f40b400w,0sg0sg0f40b4080 س0lc0sg0sg0sg0sg0ow0740ao0740ao,0lc0sg0sg0sg0sg0ow0740ao0740ao074,0740740ao0740ao0740ao,0740ao0740ao0740ao074 ش0lc0sg0sg0sg0sg0ow0800b40800ao,0lc0sg0sg0sg0sg0ow0800b40800ao074,0740740ao0800b40800ao,0740ao0800b40800ao074 ص0ow0sg0sg0sg0sg0ow0cg0800800800cg000000,0ow0sg0sg0sg0sg0ow0cg0800800800cg074,0740ao0740cg08008008005c,0740ao0740cg0800800800cg074 ض0ow0sg0sg0sg0sg0ow0cg0800880800cg000000,0ow0sg0sg0sg0sg0ow0cg0800880800cg074,0740ao0740cg08008808005c,0740ao0740cg0800880800cg074 ط0740e60ao08w08008005c,0740e60ao08w0800800cg074,0740e60ao08w08008005c,0740e60ao08w0800800cg074 ظ0740e60ao08w08808005c,0740e60ao08w0880800cg074,0740e60ao08w08808005c,0740e60ao08w0880800cg074 ع2rk3fk39s39s1ow,16o1uo1pc1uo1s00zk,0740cg08008001s,07409s0bk09s074 غ2rk3fk39s39w1ow,16o1uo1pk1uo1s00zk,0740cg08008801s,07409s0bs09s074 ف0ao0e80e80e80e80g00iw0io0cg,05c0740740740cg0880800cg074,08w0bs0bk05c,0740cg0880cg074 ق0lc0sg0sg0ug0ww0x40qo,0ow0sg0sg0y00m80880cg074,0940bk0bs05c,0740co0800co074 ك05c07407k08808808w05a01s,05c07407k0880880740e6074,07407s07o08405e002,07407s07o0840ci076074 ک05c07s07o08408y03m,05c07s07o0840ci076074,07407s07o08405e002,07407s07o0840ci076074 گ05c07s07o08408y03m,05c07s07o0840ci076074,07407s07o08405e002,07407s07o0840ci076074 ل0ow0sg0sg0sg0sg0se,0ow0sg0sg0sg0sg0se074,0740e6,0740e6074 م32808w08w0ao,32808w08w0ao074,0ao08w08w0ao,0ao08w08w0ao ه05c08007k08005c,05c0800cg074074,0dc07k0ds08005c,0740qo10g0qo074 ة05c08407k08405c,05k0800co074074,0dc07k0ds08005c,0740qo10g0qo074 و1kw1og1ts11c0ow,1kw1og1ts11c0ow074 ؤ1kw1ow1ug11k0ow,1kw1ow1ug11k0ow074 ء08w0bk04g ﻻ00607s09s0ao03i,00607s09s0ao0e6074 ﻷ00207v09t0ao03c,00207v09t0ao0e0074 ﻹ0061so2n413403i,0061so2n41340e6074 ﻵ00200107u09t0ao03c,00200107u09t0ao0e0074 ٠02o02o ١0e4 ٢0e400g00g00c ٣0e400g00s00g00s ٤06g07o07o078 ٥06807k07c07k068 ٦0040040040e4 ٧00s02o0ao02o00s ٨0cg01c00c01c0cg ٩00o0100100e4 ،07403k ؛07404g ؟00o010090004008 ـ074074';
+  const LIGA = { 'ا': 'ﻻ', 'أ': 'ﻷ', 'إ': 'ﻹ', 'آ': 'ﻵ' }, MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '<': '>', '>': '<', '«': '»', '»': '«' };
+  let arab = null; const written = new Map(), RIGHT = /[\u0590-\u05ff\u0600-\u065f\u066e-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/, QUIET = /[\u0610-\u061a\u064b-\u065f\u0670\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+  function signs(s) {
+    s = String(s); let r = written.get(s); if (r) return r; const ch = [...s], out = []; if (!RIGHT.test(s) && !/[\u0660-\u0669]/.test(s)) { for (let i = 0; i < ch.length; i++) out.push([letter(ch[i]), i]); r = { l: out, right: false }; if (written.size > 500) written.clear(); written.set(s, r); return r; }
+    if (!arab) arab = new Map(ARAB.split(' ').map(g => [g[0], g.slice(1).split(',').map(q => { const c = []; for (let i = 0; i < q.length; i += 3) c.push(parseInt(q.substr(i, 3), 36)); return c; })]));
+    const at = [], join = c => { const f = arab.get(c); return !!f && f.length > 1; }, on = c => c === 'ـ' || (join(c) && arab.get(c).length > 2); // on: it goes on to the next letter
+    for (let i = 0; i < ch.length; i++) if (!QUIET.test(ch[i])) at.push(i); const list = [];
+    for (let k = 0; k < at.length; k++) { // which shape each letter takes
+      const i = at[k], c = ch[i], prev = k > 0 && on(ch[at[k - 1]]) && !(list.length && list[list.length - 1].whole), next = k + 1 < at.length ? ch[at[k + 1]] : '', lig = c === 'ل' && LIGA[next], f = arab.get(lig || c);
+      if (!f) { list.push({ g: null, c, i }); continue; } const joined = prev && (f.length > 1 || c === 'ـ'), goes = !lig && f.length > 2 && (join(next) || next === 'ـ'), q = f[Math.min(f.length - 1, (goes ? 2 : 0) + (joined ? 1 : 0))]; list.push({ g: { c: q, w: q.length - (joined ? 1 : 0) }, c, i, whole: !!lig }); if (lig) k++;
+    }
+    // The order they stand in: words from the left keep theirs inside a text from the right, and so do numbers.
+    const kind = c => RIGHT.test(c) ? 1 : /[\p{L}]/u.test(c) ? 2 : /[0-9\u0660-\u0669]/.test(c) ? 3 : 0, K = list.map(q => kind(q.c)), first = K.find(k => k === 1 || k === 2), base = first === 2 ? 0 : 1; let strong = base ? 1 : 2;
+    for (let i = 1; i < K.length - 1; i++) if (!K[i] && K[i - 1] === 3 && K[i + 1] === 3 && /[.,:\/\-\u066b\u066c]/.test(list[i].c)) K[i] = 3; const lev = K.map(k => { if (k === 1 || k === 2) strong = k; return k === 1 ? 1 : k === 2 ? base * 2 : k === 3 ? (base || strong === 1 ? 2 : 0) : -1; });
+    for (let i = 0; i < lev.length; i++) if (lev[i] < 0) { let j = i; while (j < lev.length && lev[j] < 0) j++; const a = i ? K[i - 1] : 0, b = j < lev.length ? K[j] : 0, v = base ? (a === 2 && b === 2 ? 2 : 1) : (a === 1 || (a === 3 && lev[i - 1] === 2)) && (b === 1 || (b === 3 && lev[j] === 2)) ? 1 : 0; for (let k = i; k < j; k++) lev[k] = v; i = j - 1; }
+    let l = list.map((q, i) => ({ ...q, v: lev[i] })); for (let v = 2; v > 0; v--) for (let i = 0; i < l.length; i++) if (l[i].v >= v) { let j = i; while (j < l.length && l[j].v >= v) j++; l = [...l.slice(0, i), ...l.slice(i, j).reverse(), ...l.slice(j)]; i = j; }
+    r = { l: l.map(q => [q.g || letter(q.v % 2 && MIRROR[q.c] || q.c), q.i]), right: !!base }; if (written.size > 500) written.clear(); written.set(s, r); return r;
+  }
+  const measure = s => { let n = 0; for (const [q] of signs(s).l) n += q.w + 1; return Math.max(0, n - 1); };
+  // What a game says by itself, in the language its author writes.
+  const OWN = { Enter: 'ادخل', Talk: 'تكلم', Use: 'استخدم', Jump: 'اقفز', Hit: 'اضرب', Shoot: 'ارم', Dash: 'اندفع', Continue: 'أكمل', 'New game': 'لعبة جديدة', 'Tap to play': 'المس للعب', 'Press ': 'اضغط ', Space: 'المسافة', 'You did it!': 'أحسنت!', 'Game over': 'انتهت اللعبة', 'Time ': 'الوقت ', 'Play again': 'العب مرة ثانية', Back: 'رجوع', Edit: 'تعديل', Paused: 'توقف مؤقت', Resume: 'استمر', 'Back to checkpoint': 'ارجع لآخر نقطة', 'Sound: on': 'الصوت: شغال', 'Sound: off': 'الصوت: مطفأ', 'Music: on': 'الموسيقى: شغالة', 'Music: off': 'الموسيقى: مطفأة', 'Start over': 'من البداية', Quit: 'خروج', 'Tap to jump': 'المس للقفز', ' to jump': ' للقفز', 'Space or click to jump': 'المسافة للقفز', '← → move   ': '→ ← للحركة   ', 'Arrows move   ': 'الأسهم للحركة   ', jump: 'للقفز', hit: 'للضرب', use: 'للاستخدام' };
+  const tongues = new WeakMap();
+  function tongue(pack) {
+    let t = tongues.get(pack); if (t) return t; let yes = 0, no = 0; const hears = s => { if (/\p{L}/u.test(s || '')) RIGHT.test(s) ? yes++ : no++; }, first = pack.title || pack.name || ''; [pack.sub, pack.won, pack.lost].forEach(hears);
+    JSON.stringify([pack.sprites.map(s => [s.role, s.rules]), pack.rooms.map(r => [r.objs, r.rules]), pack.rules], (k, v) => { if (typeof v === 'string' && (k === 'text' || k === 't' || k === 'say' || (k === 'name' && v))) hears(v); return v; });
+    const right = RIGHT.test(first) ? yes >= no : yes > no; t = right ? s => OWN[s] || s : s => s; t.right = right; tongues.set(pack, t); return t;
+  }
   function wrap(s, width) {
     const out = []; let line = '';
     for (let word of String(s).split(/\s+/)) {
@@ -647,12 +676,12 @@ function pickselEngine() {
   function ink(s, color) {
     const k = color + '|' + s; let c = inks.get(k); if (c) return c; if (inks.size > 400) inks.clear();
     c = document.createElement('canvas'); c.width = Math.max(1, measure(s)); c.height = 13; const g = c.getContext('2d'); g.fillStyle = color; let x = 0;
-    for (const ch of String(s)) { const l = letter(ch); if (l.img) g.drawImage(l.img, x, 0); l.c.forEach((v, i) => { for (let y = 0; v; y++, v >>= 1) if (v & 1) g.fillRect(x + i, y, 1, 1); }); x += l.w + 1; }
+    for (const [l] of signs(s).l) { if (l.img) g.drawImage(l.img, x, 0); l.c.forEach((v, i) => { for (let y = 0; v; y++, v >>= 1) if (v & 1) g.fillRect(x + i, y, 1, 1); }); x += l.w + 1; }
     inks.set(k, c); return c;
   }
-  // y is the top of a capital letter
+  // y is the top of a capital letter; n: only this many letters have been said so far, and they appear where they will stay
   function text(g, s, x, y, color = '#fff', o = {}) {
-    if (s === '') return 0; const k = o.k || 1, c = ink(s, color), w = c.width * k; if (o.mid) x -= Math.round(w / 2); if (o.right) x -= w; const put = (q, i, j) => g.drawImage(q, x + i * k, y + (j - 3) * k, q.width * k, q.height * k);
+    if (s === '') return 0; const k = o.k || 1, c = ink(s, color), w = c.width * k; if (o.mid) x -= Math.round(w / 2); if (o.right) x -= w; let from = 0, some = c.width; if (o.n != null) { const q = signs(s); some = 0; for (const [l, i] of q.l) if (i < o.n) some += l.w + 1; some = Math.min(c.width, some); if (!some) return 0; if (q.right) from = c.width - some; } const put = (q, i, j) => g.drawImage(q, from, 0, some, q.height, x + (from + i) * k, y + (j - 3) * k, some * k, q.height * k);
     if (o.edge) { const e = ink(s, o.edge); for (const [i, j] of o.thick ? [[0, 2], [0, 1], [1, 1], [1, 0], [1, 2]] : [[1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) put(e, i, j); }
     put(c, 0, 0); return w;
   }
@@ -744,7 +773,7 @@ function pickselEngine() {
     const padsOn = () => touchy && w.hero && mode === 'play' && !paused && !menu, oneTouch = () => !!(w.hero && w.abil.auto);
     function layout() {
       W = root.clientWidth; H = root.clientHeight; if (!W || !H) return; dpr = window.devicePixelRatio || 1; portrait = H > W * 1.05; const q = getComputedStyle(probe); inset = { t: parseFloat(q.paddingTop) || 0, r: parseFloat(q.paddingRight) || 0, b: parseFloat(q.paddingBottom) || 0, l: parseFloat(q.paddingLeft) || 0 };
-      const padH = portrait && touchy && w.hero && !oneTouch() && mode !== 'title' ? clamp(Math.round(H * .25), 168, 236) + inset.b : 0; areaH = H - padH; const R = w.R || { w: 16, h: 16 }, pw = W * dpr, ph = areaH * dpr, z = { near: 1.35, far: .72 }[pack.zoom] || 1, t = w.U;
+      const padH = portrait && touchy && w.hero && !oneTouch() && mode !== 'title' ? clamp(Math.round(H * .25), 168, 236) + inset.b : 0; areaH = H - padH; const R = w.R || { w: 16, h: 16 }, pw = W * dpr, ph = areaH * dpr, z = { near: 1.35, far: .72 }[pack.zoom] || 1, t = w.U > 24 ? 24 + (w.U - 24) * .3 : w.U; // large figures come closer than small ones would
       const whole = Math.min(pw / R.w, ph / R.h), nice = Math.min(pw / (12 * t), ph / (9.5 * t)) * z, most = Math.min(pw / (9.5 * t), ph / (7.6 * t)) * Math.max(1, z), fill = Math.max(pw / R.w, ph / R.h);
       s = Math.max(1, Math.floor(whole >= nice * .97 ? whole : clamp(Math.max(nice, fill), 1, Math.max(1, most)) + .02)); vw = Math.ceil(pw / s); vh = Math.ceil(ph / s);
       u = Math.max(1, Math.round(dpr * 1.7), Math.floor(Math.min(pw / 330, H * dpr / 250))); if (pw / u < 170) u = Math.max(1, Math.floor(pw / 170)); uw = Math.ceil(pw / u); uh = Math.ceil(H * dpr / u);
@@ -753,9 +782,9 @@ function pickselEngine() {
     }
     let home = { x: 0, y: 0 }, spots = [], stick = null, hand = null; const RAD = 46;
     function wanted() { // only the buttons this game needs right now
-      const a = w.abil, top = !w.side, near = w.near, out = [];
-      if (oneTouch()) return out; if (!w.side) out.push(['a', near ? w.label(near) : a.attack === 'shoot' ? 'Shoot' : a.attack ? 'Hit' : w.usables ? 'Use' : '', !!near]); else { if (a.jump > 0) out.push(['a', 'Jump', false]); out.push(['b', near ? w.label(near) : a.attack === 'shoot' ? 'Shoot' : a.attack ? 'Hit' : '', !!near]); }
-      if (a.dash) out.push(['c', 'Dash', false]); return out.filter(b => b[1]);
+      const a = w.abil, near = w.near, out = [], tell = tongue(pack);
+      if (oneTouch()) return out; if (!w.side) out.push(['a', near ? w.label(near) : tell(a.attack === 'shoot' ? 'Shoot' : a.attack ? 'Hit' : w.usables ? 'Use' : ''), !!near]); else { if (a.jump > 0) out.push(['a', tell('Jump'), false]); out.push(['b', near ? w.label(near) : tell(a.attack === 'shoot' ? 'Shoot' : a.attack ? 'Hit' : ''), !!near]); }
+      if (a.dash) out.push(['c', tell('Dash'), false]); return out.filter(b => b[1]);
     }
     function place() {
       const on = padsOn(); pads.style.display = on && !oneTouch() ? '' : 'none'; if (!on) { stick = null; return; }
@@ -851,63 +880,112 @@ function pickselEngine() {
     }
     const pick = (x, y, m) => picks(x, y, m)[0] || null, tapThing = (x, y) => picks(x, y, 12).some(e => e && w.tap(e.id));
     // Held sideways, the thumbs lie on the picture. The view may look past the room's edges, where the ground just goes on, so the hero never stands under a thumb.
+    const painted = R => { if (R.painted == null) R.painted = R.objs.some(o => { const sp = o.b && pack.sprites[o.s], p = sp && { ...sp.role, ...o.p }; return sp && sp.w >= R.w * .8 && !p.loop && !p.far; }); return R.painted; };
     function rims() {
-      if (portrait || !touchy || !w.hero || oneTouch()) return [0, 0]; const k = dpr / s, a = (Math.max(inset.l, 10) + 158) * k, b = (Math.max(inset.r, 10) + (w.abil.attack || w.abil.dash || w.usables ? 186 : 112)) * k, q = clamp((vw - 7 * w.U) / (a + b), 0, 1); return [Math.round(a * q), Math.round(b * q)];
+      if (portrait || !touchy || !w.hero || oneTouch() || painted(w.R)) return [0, 0]; const k = dpr / s, a = (Math.max(inset.l, 10) + 158) * k, b = (Math.max(inset.r, 10) + (w.abil.attack || w.abil.dash || w.usables ? 186 : 112)) * k, q = clamp((vw - 7 * w.U) / (a + b), 0, 1); return [Math.round(a * q), Math.round(b * q)];
     }
+    // A street that is a little lower than the view stands at its lower edge, and the sky goes on above it.
+    const open = R => { if (R.open == null) { const ts = pack.tilesets[R.ts]; let n = 0; if (R.tiles && ts) for (let i = 0; i < R.cols; i++) { const t = R.tiles[i]; if (t >= 0 && ts.props[t] === 1) n++; } R.open = n < R.cols / 4; } return R.open; }, above = R => w.side && w.hero && R.h < vh && R.h > vh * .66 && open(R) ? vh - R.h : 0;
     function follow() {
       const h = w.hero, R = w.R, [ra, rb] = rims(), free = (paused || !h) && cam.free; let tx, ty;
       if (free) { tx = free.x; ty = free.y; if (free.now) { free.now = 0; cam.snap = true; } } else if (h) { const look = w.side ? (h.flip ? -1 : 1) * (vw - ra - rb) * .07 : 0; cam.lx = cam.snap ? look : (cam.lx || 0) + (look - (cam.lx || 0)) * .05; tx = h.x + h.w / 2 + cam.lx - (vw + ra - rb) / 2; ty = h.y + h.h / 2 - vh / 2 - (w.side ? vh * .06 : 0); if (w.side && !cam.snap && !h.ground && Math.abs(ty - cam.y) < vh * .16) ty = cam.y; } else { tx = (R.w - vw) / 2; ty = (R.h - vh) / 2; }
-      const fit = (v, len, room, a, b, more) => { const mid = (room - len + b - a) / 2, whole = room + a + b <= len; return clamp(v, whole ? mid : -a, (whole ? mid : room - len + b) + more); }, over = free && paused ? cam.over : [0, 0], k = dpr / s; tx = fit(tx, vw, R.w, ra, rb, Math.max(0, over[0] * k - rb)); ty = fit(ty, vh, R.h, 0, 0, over[1] * k); cam.ra = ra; cam.rb = rb; if (free) { free.x = tx; free.y = ty; }
+      const fit = (v, len, room, a, b, more) => { const mid = (room - len + b - a) / 2, whole = room + a + b <= len; return clamp(v, whole ? mid : -a, (whole ? mid : room - len + b) + more); }, over = free && paused ? cam.over : [0, 0], k = dpr / s; tx = fit(tx, vw, R.w, ra, rb, Math.max(0, over[0] * k - rb)); ty = fit(ty, vh, R.h, above(R), 0, over[1] ? (over[1] + 14) * k : 0); cam.ra = ra; cam.rb = rb; if (free) { free.x = tx; free.y = ty; }
       if (cam.snap) { cam.x = tx; cam.y = ty; cam.snap = false; } else { cam.x += (tx - cam.x) * .2; cam.y += (ty - cam.y) * (h && h.ground ? .12 : .2); if (Math.abs(tx - cam.x) < .5) cam.x = tx; if (Math.abs(ty - cam.y) < .5) cam.y = ty; }
     }
     function white(sp) { if (!sp.lit) { const q = picture(pack, sp), c = sp.lit = doc.createElement('canvas'); c.width = q.width; c.height = q.height; const g = c.getContext('2d'); g.drawImage(q, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } return sp.lit; }
-    function thing(g, e, cx, cy) {
+    function thing(g, e, cx, cy, mood = w.R.mood) {
       if (e.s < 0) { g.fillStyle = ui.hi; g.fillRect(e.x, e.y, e.w, e.h); g.fillStyle = '#fff'; g.fillRect(e.x + 1, e.y + 1, Math.max(1, e.w - 2), Math.max(1, e.h - 2)); g.globalAlpha = 1; return; }
       if (unseen(e)) return; const sp = pack.sprites[e.s], p = e.p;
       if (e === w.hero && e.inv > 0 && !e.dead && (e.inv >> 2) % 2) return; if (e.dead && e !== w.hero && !sp.clip.die && !sp.clip.dead && e.dead % 4 > 1) return;
-      const f = w.frame(e), pic = e.pain > 6 && e !== w.hero ? white(sp) : picture(pack, sp, w.R.mood), sx = (f % sp.per) * sp.w, sy = Math.floor(f / sp.per) * sp.h; let [x, y] = shown(e); if (e.hid) g.globalAlpha = .4;
+      const f = w.frame(e), pic = e.pain > 6 && e !== w.hero ? white(sp) : picture(pack, sp, p.shine === 'self' ? 0 : mood), sx = (f % sp.per) * sp.w, sy = Math.floor(f / sp.per) * sp.h; let [x, y] = shown(e); if (e.hid) g.globalAlpha = .4;
       if (e.k === 'pickup' && p.bob && !e.falls) y += Math.round(Math.sin(w.t / 16 + e.hx) * 1.4); if (e.k === 'spring' && e.bump > 0) y -= Math.round(Math.sin(e.bump / 3.2) * 2); if (e.k === 'block' && p.does === 'crumble' && e.tim > 0 && e.hard) x += w.t % 4 < 2 ? -1 : 1;
       const draw = (X, Y) => { if (e.flip) { g.save(); g.translate(X + sp.w, Y); g.scale(-1, 1); g.drawImage(pic, sx, sy, sp.w, sp.h, 0, 0, sp.w, sp.h); g.restore(); } else g.drawImage(pic, sx, sy, sp.w, sp.h, X, Y, sp.w, sp.h); };
       if (repeats(e)) { for (let X = x - Math.ceil((x - cx) / sp.w) * sp.w; X < cx + vw; X += sp.w) if (X + sp.w > cx) draw(X, y); } else if (x < cx + vw && y < cy + vh && x + sp.w > cx && y + sp.h > cy) draw(x, y);
       g.globalAlpha = 1;
     }
+    // The whole room in one set of colors: what stands behind, the ground, who is there.
+    function scene(g, mood, cx, cy) {
+      const R = w.R; for (const e of w.ents) if (e.back) thing(g, e, cx, cy, mood);
+      const front = inFront(), ts = pack.tilesets[R.ts], cells = only => { // the tiles in view; only: just those that do this
+        if (!ts || !ts.px || !R.tiles) return; const pic = picture(pack, ts, mood), fl = ts.flow && !pack.calm ? flowing(pack, ts, mood) : null, { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)), fr = fl ? Math.floor(w.t / 128 * fl.steps) % fl.steps : 0;
+        for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t < 0 || t >= m || (only && ts.props[t] !== only)) continue; const i = fl ? fl.at.get(t) : undefined; if (i !== undefined) g.drawImage(fl.pic, i * tw, fr * th, tw, th, x * tw, y * th, tw, th); else g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); }
+      }; cells();
+      const dip = w.side && ts && (ts.props || []).includes(5); let k = 0; for (; k < front.length && rank(front[k]) < 2; k++) thing(g, front[k], cx, cy, mood);
+      if (dip) { g.globalAlpha = .45; cells(5); g.globalAlpha = 1; } for (; k < front.length; k++) thing(g, front[k], cx, cy, mood); // who is in the water is seen through it
+      const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
+      for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
+    }
+    /* Lamps. While a room wears a mood, what shines shows the colors of the day around it, in a few hard steps and on the same pixels.
+       around: a ball of light · down: a street lamp · ahead: a torch or a headlight · itself: only its own colors stay. */
+    const beams = new Map(), pads2 = {}; // pads2: two more canvases as large as the view
+    function beam(kind, r, len, color) { // [picture, where its lamp is in it]
+      const k = kind + r + ':' + len + color, had = beams.get(k); if (had) return had; const c = doc.createElement('canvas'), rgb = [1, 3, 5].map(i => parseInt(color.substr(i, 2), 16)), steps = [[1, .3], [.74, .55], [.46, .85]]; let W = r * 2 + 1, H = W, at = [r, r], how;
+      if (kind === 'around') how = (x, y) => { const d = Math.hypot(x - r, y - r) / r; return d; };
+      else { const pool = Math.max(3, Math.round(r * .2)), A = kind === 'down' ? len : r * 3, half = y => Math.max(2.5, r * .07) + (r - r * .07) * y / A; W = r * 2 + 13; H = A + pool + 1; at = [r + 6, 0]; how = (x, y) => { const u = Math.abs(x - r - 6), q = kind === 'down' ? Math.hypot(u / (r + 5), (y - A) / pool) : 9, v = y <= A ? u / half(y) * (kind === 'down' ? 1 : .55 + .45 * y / A) + (kind === 'down' ? 0 : Math.max(0, y / A - .55) * 1.1) : 9; return Math.min(q <= 1 ? q * .8 : 9, v <= 1 ? .5 + v * .5 : 9, Math.hypot(u, y) / 9 * .7); }; }
+      const lie = kind === 'ahead'; c.width = lie ? H : W; c.height = lie ? W : H; const g = c.getContext('2d'), d = g.createImageData(c.width, c.height);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = how(x, y); if (v > 1) continue; let q = 0; for (const [e, p] of steps) if (v <= e) q = p; const i = (lie ? x * H + y : y * W + x) * 4; d.data[i] = rgb[0]; d.data[i + 1] = rgb[1]; d.data[i + 2] = rgb[2]; d.data[i + 3] = 255 * q; }
+      g.putImageData(d, 0, 0); if (beams.size > 60) beams.clear(); const out = [c, lie ? [0, r + 6] : at]; beams.set(k, out); return out;
+    }
+    function lampOf(sp, way) { // the light comes from the brightest spot of the drawing; a headlight sits at the front
+      const m = sp.lamp || (sp.lamp = {}); if (m[way]) return m[way]; const [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], pal = pack.pals[0], from = way === 'ahead' ? bx + bw - Math.max(2, Math.round(bw * .08)) : bx, to = way === 'down' ? by + Math.ceil(bh * .35) : by + bh; let top = 0, n = 0, X = 0, Y = 0; const many = new Map(), l = c => (c & 255) * .3 + (c >> 8 & 255) * .59 + (c >> 16 & 255) * .11;
+      for (let y = by; y < to; y++) for (let x = from; x < bx + bw; x++) { const i = sp.px[y * sp.w + x]; if (i) many.set(i, (many.get(i) || 0) + 1); } for (const [i, k] of many) if (k > 3 && l(pal[i]) > top) top = l(pal[i]);
+      for (let y = by; y < to; y++) for (let x = from; x < bx + bw; x++) { const i = sp.px[y * sp.w + x]; if (i && l(pal[i]) >= top - 14) { n++; X += x; Y += y; } } return m[way] = n ? [Math.round(X / n), Math.round(Y / n)] : [bx + (bw >> 1), by + (bh >> 1)];
+    }
+    function lamps(cx, cy) { // [picture, x, y, turned]
+      const out = []; for (const e of w.ents) {
+        const p = e.p, way = p.shine; if (!way || way === 'self' || e.s < 0 || unseen(e) || e.hid || (e.k === 'switch' && !e.on)) continue; const sp = pack.sprites[e.s], [x, y] = shown(e), [lx, ly] = lampOf(sp, way), r = Math.max(4, Math.round((p.wide || 3) * w.U * (p.flick && !pack.calm ? [1, .97, 1.02, .95, .99, 1.03][(w.t >> 3) * 5 % 6] : 1))), X = x + (e.flip ? sp.w - 1 - lx : lx), Y = y + ly, [c, at] = beam(way, r, way === 'down' ? Math.max(8, y + (sp.box ? sp.box[1] + sp.box[3] : sp.h) - Y) : 0, p.tint || '#ffd99a');
+        const L = way === 'ahead' && e.flip ? X - c.width + 1 : X - at[0], T_ = Y - at[1]; if (L < cx + vw && T_ < cy + vh && L + c.width > cx && T_ + c.height > cy) out.push([c, L, T_, way === 'ahead' && e.flip]);
+      } return out;
+    }
+    function shine(g, cx, cy, begin) {
+      const on = lamps(cx, cy); if (!on.length) return; for (const k of ['day', 'map']) { const c = pads2[k] || (pads2[k] = doc.createElement('canvas')); if (c.width !== vw || c.height !== vh) { c.width = vw; c.height = vh; } } const d = pads2.day.getContext('2d'), m = pads2.map.getContext('2d');
+      m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, vw, vh); m.globalCompositeOperation = 'lighter'; let a = vw, b = vh, x1 = 0, y1 = 0;
+      for (const [c, x, y, back] of on) { const X = x - cx, Y = y - cy; if (back) { m.save(); m.translate(X + c.width, Y); m.scale(-1, 1); m.drawImage(c, 0, 0); m.restore(); } else m.drawImage(c, X, Y); a = Math.min(a, X); b = Math.min(b, Y); x1 = Math.max(x1, X + c.width); y1 = Math.max(y1, Y + c.height); }
+      a = Math.max(0, a); b = Math.max(0, b); x1 = Math.min(vw, x1); y1 = Math.min(vh, y1); if (x1 <= a || y1 <= b) return; const n = x1 - a, k = y1 - b;
+      d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.globalAlpha = 1; d.clearRect(a, b, n, k); d.save(); d.beginPath(); d.rect(a, b, n, k); d.clip(); d.save(); begin(d); scene(d, 0, cx, cy); d.restore(); d.setTransform(1, 0, 0, 1, 0, 0); for (const mix of ['multiply', 'destination-in']) { d.globalCompositeOperation = mix; d.drawImage(pads2.map, a, b, n, k, a, b, n, k); } d.restore();
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(pads2.day, a, b, n, k, a, b, n, k); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .1; g.drawImage(pads2.map, a, b, n, k, a, b, n, k); g.restore();
+    }
     const T = () => Math.max(w.R.tw, w.R.th);
     const moving = ts => { const all = ts.durs.reduce((a, b) => a + b, 0); let t = (w.t * 1000 / 60) % all; for (let i = 0; i < ts.durs.length; i++) if ((t -= ts.durs[i]) < 0) return i; return 0; };
     function paint() {
       const R = w.R, g = wg; if (!R || !vw) return; follow(); let cx = Math.round(cam.x), cy = Math.round(cam.y); if (w.shake > 0 && !paused) { const k = w.shake > 12 ? 3 : 2; cx += (w.t % 4 < 2 ? 1 : -1) * Math.min(k, w.shake >> 1); cy += (w.t % 3 ? 1 : -1) * Math.min(1, w.shake >> 2); } cam.rx = cx; cam.ry = cy;
-      g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(-cam.ra, w.side && R.h >= vh ? -vh : 0, R.w + cam.ra + cam.rb, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
-      const front = inFront(); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
-      const ts = pack.tilesets[R.ts], cells = only => { // the tiles in view; only: just those that do this
-        if (!ts || !ts.px || !R.tiles) return; const pic = picture(pack, ts, R.mood), fl = ts.flow && !pack.calm ? flowing(pack, ts, R.mood) : null, { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)), fr = fl ? Math.floor(w.t / 128 * fl.steps) % fl.steps : 0;
-        for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t < 0 || t >= m || (only && ts.props[t] !== only)) continue; const i = fl ? fl.at.get(t) : undefined; if (i !== undefined) g.drawImage(fl.pic, i * tw, fr * th, tw, th, x * tw, y * th, tw, th); else g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); }
-      }; cells();
-      const dip = w.side && ts && (ts.props || []).includes(5); let k = 0; for (; k < front.length && rank(front[k]) < 2; k++) thing(g, front[k], cx, cy);
-      if (dip) { g.globalAlpha = .45; cells(5); g.globalAlpha = 1; } for (; k < front.length; k++) thing(g, front[k], cx, cy); // who is in the water is seen through it
-      const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
-      for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
-      g.restore(); if (markedCell) { g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(markedCell[0] * R.tw + .5, markedCell[1] * R.th + .5, R.tw - 1, R.th - 1); } if (marked) { const e = w.ents.find(o => o.id === marked); if (e && pack.sprites[e.s]) { const [x, y] = shown(e), sp = pack.sprites[e.s], all = repeats(e); g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(all ? cx + .5 : x - 1.5, y - 1.5, all ? vw - 1 : sp.w + 3, sp.h + 3); } }
+      const begin = g => { const up = w.side && (R.h >= vh || above(R)) ? vh : 0; g.imageSmoothingEnabled = false; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.beginPath(); g.rect(-cam.ra, -up, R.w + cam.ra + cam.rb, R.h + up); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh); };
+      g.save(); begin(g); scene(g, R.mood, cx, cy); g.restore(); if (R.mood) shine(g, cx, cy, begin); g.setTransform(1, 0, 0, 1, -cx, -cy);
+      if (markedCell) { g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(markedCell[0] * R.tw + .5, markedCell[1] * R.th + .5, R.tw - 1, R.th - 1); } if (marked) { const e = w.ents.find(o => o.id === marked); if (e && pack.sprites[e.s]) { const [x, y] = shown(e), sp = pack.sprites[e.s], all = repeats(e); g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(all ? cx + .5 : x - 1.5, y - 1.5, all ? vw - 1 : sp.w + 3, sp.h + 3); } }
     }
 
     /* ---------- numbers, words and menus over it ---------- */
     const px = v => Math.round(v * dpr / u), panel = (g, x, y, a, b, c = ui.bg, e = ui.fg) => { g.fillStyle = e; g.fillRect(x + 1, y, a - 2, b); g.fillRect(x, y + 1, a, b - 2); g.fillStyle = c; g.fillRect(x + 1, y + 1, a - 2, b - 2); };
     function icon(g, sp, x, y, m) { if (!sp || !sp.px) return 0; const b = sp.box || [0, 0, sp.w, sp.h], k = Math.max(b[2], b[3]) <= m ? Math.max(1, Math.floor(m / Math.max(b[2], b[3]))) : m / Math.max(b[2], b[3]), a = Math.max(1, Math.round(b[2] * k)), c = Math.max(1, Math.round(b[3] * k)); g.drawImage(picture(pack, sp), b[0], b[1], b[2], b[3], x + Math.round((m - a) / 2), y + Math.round((m - c) / 2), a, c); return m; }
+    // Who is taller than the frame shows head and shoulders, at their own size.
+    function face(g, sp, x, y, m) {
+      const b = sp.box || [0, 0, sp.w, sp.h]; if (b[3] <= m + 6 || b[2] > b[3] || !sp.px) return void icon(g, sp, x + 2, y + 2, m - 4); let a = sp.w, z = 0; const deep = Math.round(b[3] * .3);
+      for (let v = b[1]; v < b[1] + deep; v++) for (let u = b[0]; u < b[0] + b[2]; u++) if (sp.px[v * sp.w + u]) { if (u < a) a = u; if (u >= z) z = u + 1; }
+      const X = Math.round((a + z) / 2 - m / 2), l = Math.max(0, -X), n = Math.min(m - l, sp.w - Math.max(0, X)), t = Math.max(0, 2 - b[1]), k = Math.min(m - t, sp.h - Math.max(0, b[1] - 2)); g.drawImage(picture(pack, sp), Math.max(0, X), Math.max(0, b[1] - 2), n, k, x + l, y + t, n, k);
+    }
     function heart(g, x, y, on) { const rows = [' ## ## ', '#######', '#######', ' ##### ', '  ###  ', '   #   ']; for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { g.fillStyle = BLACK; rows.forEach((r, k) => [...r].forEach((c, q) => { if (c === '#') g.fillRect(x + q + i, y + k + j, 1, 1); })); } g.fillStyle = on ? ui.red : '#555a66'; rows.forEach((r, k) => [...r].forEach((c, q) => { if (c === '#') g.fillRect(x + q, y + k, 1, 1); })); if (on) { g.fillStyle = '#fff'; g.fillRect(x + 1, y + 1, 1, 1); } }
     function hud(g) {
-      let x = px(Math.max(inset.l, 10)), y = px(inset.t + 12); if (w.hero && pack.hearts !== 0) { for (let i = 0; i < w.max; i++) heart(g, x + (i % 10) * 9, y + (i / 10 | 0) * 9, i < w.hearts); y += 9 * Math.ceil(w.max / 10) + 3; } if (w.lives > 0) { const sp = w.hero && pack.sprites[w.hero.s]; let X = x; if (sp && sp.px) { const [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], a = Math.min(11, bw), b = Math.min(11, bh); g.drawImage(picture(pack, sp), bx + (bw - a >> 1), by, a, b, x, y - 2, a, b); X += a + 3; } text(g, (X > x ? '' : 'x') + w.lives, X, y, '#fff', { edge: BLACK }); y += 13; } // the player's face and how often they can still try
+      const tell = tongue(pack); let x = px(Math.max(inset.l, 10)), y = px(inset.t + 12); if (w.hero && pack.hearts !== 0) { for (let i = 0; i < w.max; i++) heart(g, x + (i % 10) * 9, y + (i / 10 | 0) * 9, i < w.hearts); y += 9 * Math.ceil(w.max / 10) + 3; } if (w.lives > 0) { const sp = w.hero && pack.sprites[w.hero.s]; let X = x; if (sp && sp.px) { const [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], a = Math.min(11, bw), b = Math.min(11, bh); g.drawImage(picture(pack, sp), bx + (bw - a >> 1), by, a, b, x, y - 2, a, b); X += a + 3; } text(g, (X > x ? '' : 'x') + w.lives, X, y, '#fff', { edge: BLACK }); y += 13; } // the player's face and how often they can still try
       (pack.vars || []).forEach((v, i) => { if (!v.show || (v.show === 'some' && !w.vars[i])) return; const sp = pack.sprites[v.icon], of = v.of > 0 ? v.of : w.collect && !w.asked[i] && w.total[i] > 1 ? w.total[i] : 0, n = w.vars[i] + (of ? '/' + of : ''); let X = x; if (sp) X += icon(g, sp, x, y - 1, 10) + 3; else X += text(g, v.name, x, y, '#fff', { edge: BLACK }) + 4; text(g, n, X, y, '#fff', { edge: BLACK }); y += 13; });
       if (pack.clock) text(g, clock(w.time), Math.round(uw / 2), px(inset.t + 12), '#fff', { edge: BLACK, mid: 1 });
-      if (w.near && !w.say && !touchy) { const e = w.near, q = w.part(e), X = (q.x + q.w / 2 - cam.rx) * s / u, Y = ((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, (w.side ? '↑ ' : (padded || 'Space') + ': ') + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
+      if (w.near && !w.say && !touchy) { const e = w.near, q = w.part(e), X = (q.x + q.w / 2 - cam.rx) * s / u, Y = ((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, (w.side ? '↑ ' : (padded || tell('Space')) + ': ') + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
       if (w.near && touchy && !w.say) { const e = w.near, q = w.part(e), X = Math.round((q.x + q.w / 2 - cam.rx) * s / u), Y = Math.round(((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u) - 10 - (w.t >> 4) % 2; g.fillStyle = BLACK; g.fillRect(X - 6, Y - 5, 13, 9); g.fillRect(X - 2, Y + 4, 5, 3); g.fillStyle = ui.hi; g.fillRect(X - 5, Y - 4, 11, 7); g.fillRect(X - 1, Y + 3, 3, 2); g.fillStyle = BLACK; for (const i of [-3, 0, 3]) g.fillRect(X + i, Y - 1, 1, 1); }
-      if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const key = padded || 'Space', t = oneTouch() ? (touchy ? 'Tap to jump' : padded ? key + ' to jump' : 'Space or click to jump') : !touchy && w.time > 20 ? (padded ? key + ': ' : (w.side ? '← → move   ' : 'Arrows move   ') + key + ' ') + (w.side ? 'jump' : w.abil.attack ? 'hit' : 'use') : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
+      if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const key = padded || tell('Space'), t = oneTouch() ? (touchy ? tell('Tap to jump') : padded ? key + tell(' to jump') : tell('Space or click to jump')) : !touchy && w.time > 20 ? (padded ? key + ': ' : tell(w.side ? '← → move   ' : 'Arrows move   ') + key + ' ') + tell(w.side ? 'jump' : w.abil.attack ? 'hit' : 'use') : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
     }
     const clock = n => { const q = Math.floor(n / 60); return Math.floor(q / 60) + ':' + String(q % 60).padStart(2, '0'); };
     function sayBox() { const x = Math.max(4, px(portrait ? 6 : inset.l + 8)), full = uw - x - Math.max(4, px(portrait ? 6 : inset.r + 8)), a = Math.min(full, 280), bx = x + Math.round((full - a) / 2), face = 34; return { x: bx, w: a, tw: a - 16 - face, face, h: 48 }; }
     let optRects = []; const optionAt = (x, y) => { const X = px(x), Y = px(y); return optRects.findIndex(r => X >= r[0] && Y >= r[1] && X < r[0] + r[2] && Y < r[1] + r[3]); };
+    // What is said covers nobody: it stands below the picture if there is room, else at its lower edge, and at the top when the ones who talk are down there.
+    function sayAt(q, B, more) {
+      const tall = B.h + more; if (portrait && areaH < H - 120) { const from = px(areaH) + 14, to = px(H - Math.max(inset.b, 8)) - 4; return to - from > tall ? Math.round((from + to - tall) / 2) : to - tall; } const low = px(portrait ? areaH - 8 : H - Math.max(inset.b, 8)) - tall;
+      if (q.at == null || q.for !== uh) { q.for = uh; const k = s / u; q.at = [w.hero, w.ents.find(e => e.id === q.id)].some(e => e && (e.y + e.h - cam.ry) * k > px(H - Math.max(inset.b, 8)) - B.h - (q.opts ? q.opts.length * (Math.max(18, px(44)) + 2) : 0) && (e.x + e.w - cam.rx) * k > B.x && (e.x - cam.rx) * k < B.x + B.w) ? 1 : 0; }
+      return q.at ? px(inset.t) + 12 : low;
+    }
     function sayDraw(g) {
-      const q = w.say, B = sayBox(), sp = pack.sprites[q.s], has = sp && sp.px && Math.max((sp.box || [0, 0, sp.w])[2], (sp.box || [0, 0, 0, sp.h])[3]) <= 64, lines = (q.pages[q.p] || '').split('\n'), full = q.n >= (q.pages[q.p] || '').length, last = q.p >= q.pages.length - 1, opts = q.opts && last && full ? q.opts : null, rowH = Math.max(18, px(44)); optRects = [];
-      let y = px(portrait ? areaH - 8 : H - Math.max(inset.b, 8)) - B.h - (opts ? opts.length * (rowH + 2) : 0); panel(g, B.x, y, B.w, B.h); let left = B.x + 8; if (has) { panel(g, B.x + 5, y + 8, 32, 32, '#0004', ui.fg + ''); g.fillStyle = mixDark; g.fillRect(B.x + 6, y + 9, 30, 30); icon(g, sp, B.x + 8, y + 11, 26); left = B.x + 43; }
-      if (q.name) { const n = measure(q.name) + 10; panel(g, B.x + 6, y - 9, n, 13); text(g, q.name, B.x + 11, y - 6, ui.hi); } let n = Math.floor(q.n); lines.forEach((l, i) => { if (n <= 0) return; const t = [...l].slice(0, n).join(''); text(g, t, left, y + 9 + i * 12, ui.fg); n -= l.length + 1; });
-      if (full && !opts && (w.t >> 4) % 2 === 0) text(g, '↓', B.x + B.w - 11, y + B.h - 11, ui.hi); if (opts) opts.forEach((o, i) => { const Y = y + B.h + 2 + i * (rowH + 2); panel(g, B.x, Y, B.w, rowH, i === q.sel && !touchy ? ui.hi : ui.bg); text(g, o.t, B.x + 10, Y + Math.round((rowH - 7) / 2), i === q.sel && !touchy ? ui.bg : ui.fg); optRects.push([B.x, Y, B.w, rowH]); });
+      const q = w.say, B = sayBox(), sp = pack.sprites[q.s], has = sp && sp.px && Math.max((sp.box || [0, 0, sp.w])[2], (sp.box || [0, 0, 0, sp.h])[3]) <= 96, lines = (q.pages[q.p] || '').split('\n'), full = q.n >= (q.pages[q.p] || '').length, last = q.p >= q.pages.length - 1, opts = q.opts && last && full ? q.opts : null, rowH = Math.max(18, px(44)); optRects = [];
+      let y = sayAt(q, B, opts ? opts.length * (rowH + 2) : 0); panel(g, B.x, y, B.w, B.h); let left = B.x + 8; if (has) { panel(g, B.x + 5, y + 8, 32, 32, '#0004', ui.fg + ''); g.fillStyle = mixDark; g.fillRect(B.x + 6, y + 9, 30, 30); face(g, sp, B.x + 6, y + 9, 30); left = B.x + 43; }
+      if (q.name) { const n = measure(q.name) + 10, back = signs(q.name).right, X = back ? B.x + B.w - 6 - n : B.x + 6; panel(g, X, y - (back ? 11 : 9), n, back ? 15 : 13); text(g, q.name, X + 5, y - (back ? 8 : 6), ui.hi); } let n = Math.floor(q.n); lines.forEach((l, i) => { if (n <= 0) return; const back = signs(l).right; text(g, l, back ? B.x + B.w - 8 : left, y + 9 + i * 12, ui.fg, { n, right: back }); n -= l.length + 1; });
+      if (full && !opts && (w.t >> 4) % 2 === 0) text(g, '↓', signs(lines.join(' ')).right ? left : B.x + B.w - 11, y + B.h - 11, ui.hi); if (opts) opts.forEach((o, i) => { const Y = y + B.h + 2 + i * (rowH + 2), back = signs(o.t).right; panel(g, B.x, Y, B.w, rowH, i === q.sel && !touchy ? ui.hi : ui.bg); text(g, o.t, back ? B.x + B.w - 10 : B.x + 10, Y + Math.round((rowH - 7) / 2), i === q.sel && !touchy ? ui.bg : ui.fg, { right: back }); optRects.push([B.x, Y, B.w, rowH]); });
     }
     const mixDark = '#00000038';
     function menuDown(x, y) { if ((menu.t || 0) < 8) return; const X = px(x), Y = px(y), i = (menu.hits || []).findIndex(r => X >= r[0] && Y >= r[1] && X < r[0] + r[2] && Y < r[1] + r[3]); if (i >= 0) choose(i); else if (menu.any) choose(0); }
@@ -928,25 +1006,25 @@ function pickselEngine() {
     }
 
     /* ---------- the flow of a game ---------- */
-    const toggles = () => [[() => 'Sound: ' + (snd.sfx ? 'on' : 'off'), () => snd.set('sfx', !snd.sfx)], ...(pack.songs && pack.songs.length ? [[() => 'Music: ' + (snd.music ? 'on' : 'off'), () => snd.set('music', !snd.music)]] : [])];
+    const tell = s => tongue(pack)(s), toggles = () => [[() => tell('Sound: ' + (snd.sfx ? 'on' : 'off')), () => snd.set('sfx', !snd.sfx)], ...(pack.songs && pack.songs.length ? [[() => tell('Music: ' + (snd.music ? 'on' : 'off')), () => snd.set('music', !snd.music)]] : [])];
     const setMenu = m => { menu = m; if (m) m.sel = 0; onBlur(); pauseBtn.style.display = m || mode !== 'play' ? 'none' : ''; layout(); };
     const begin = data => { w = fresh(); prep(); if (data) w.load(data); mode = 'play'; paused = false; setMenu(null); flush(); };
-    function title() { mode = 'title'; const d = stored(); setMenu({ big: 1, title: pack.title || pack.name, sub: pack.sub || '', art: pack.art, dim: '#0007', any: !d, rows: d ? [['Continue', () => begin(d)], ['New game', () => begin()]] : [[() => padded ? 'Press ' + padded : touchy ? 'Tap to play' : 'Press Space', () => begin()]] }); }
+    function title() { mode = 'title'; const d = stored(); setMenu({ big: 1, title: pack.title || pack.name, sub: pack.sub || '', art: pack.art, dim: '#0007', any: !d, rows: d ? [[tell('Continue'), () => begin(d)], [tell('New game'), () => begin()]] : [[() => padded ? tell('Press ') + padded : touchy ? tell('Tap to play') : tell('Press ') + tell('Space'), () => begin()]] }); }
     function finish(won) {
       mode = 'end'; if (opt.save && won) try { localStorage.removeItem(saveKey); } catch {} const some = (pack.vars || []).map((v, i) => v.show && w.vars[i] ? v.name + ' ' + w.vars[i] : '').filter(Boolean);
-      setMenu({ big: 1, title: won ? pack.won || 'You did it!' : pack.lost || 'Game over', sub: won ? ['Time ' + clock(w.time), ...some].join('  ·  ').replace(/·/g, '•') : '', rows: [...(won ? [] : stored() ? [['Continue', () => begin(stored())]] : []), ['Play again', () => begin()], ...(opt.onExit ? [[opt.exit || 'Back', () => opt.onExit()]] : [])] }); if (opt.onEnd) opt.onEnd(won);
+      setMenu({ big: 1, title: won ? pack.won || tell('You did it!') : pack.lost || tell('Game over'), sub: won ? [tell('Time ') + clock(w.time), ...some].join('  ·  ').replace(/·/g, '•') : '', rows: [...(won ? [] : stored() ? [[tell('Continue'), () => begin(stored())]] : []), [tell('Play again'), () => begin()], ...(opt.onExit ? [[tell(opt.exit || 'Back'), () => opt.onExit()]] : [])] }); if (opt.onEnd) opt.onEnd(won);
     }
     function pause(v) {
       if (mode !== 'play' || paused === v) return; paused = v; cam.free = null; onBlur(); acc = 0; if (opt.onPause) { pauseBtn.style.display = v ? 'none' : ''; place(); opt.onPause(v, api); return; }
-      setMenu(v ? { title: 'Paused', rows: [['Resume', () => pause(false)], ['Back to checkpoint', () => { const d = w.save(); d.hearts = w.max; begin(d); }], ...toggles(), ['Start over', () => begin()], ...(opt.onExit ? [[opt.exit || 'Quit', () => opt.onExit()]] : [])] } : null);
+      setMenu(v ? { title: tell('Paused'), rows: [[tell('Resume'), () => pause(false)], [tell('Back to checkpoint'), () => { const d = w.save(); d.hearts = w.max; begin(d); }], ...toggles(), [tell('Start over'), () => begin()], ...(opt.onExit ? [[tell(opt.exit || 'Quit'), () => opt.onExit()]] : [])] } : null);
     }
     function flush() { for (const o of w.out) { if (o[0] === 's') snd.play(o[1]); else if (o[0] === 'm') snd.song(o[1]); else if (o[0] === 'save') { if (opt.save) try { localStorage.setItem(saveKey, JSON.stringify(w.save())); } catch {} } } w.out.length = 0; }
     function prep() { w.usables = pack.sprites.some(q => q.role && /talk|door|switch/.test(q.role.k)) || pack.sprites.some(q => (q.rules || []).some(r => r.on && r.on.e === 'use')); w.ladders = pack.tilesets.some(t => (t.props || []).some(k => k > 3)); }
-    let roomWas = -1, sizeWas = 0;
+    let roomWas = -1, sizeWas = 0, talking = false;
     function frame(t) {
       raf = requestAnimationFrame(frame); if (dead) return; if (!W || !H) { last = 0; return; } let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60; readPad(); if (dead) return;
       if (mode === 'play' && !paused) { acc += dt; let n = 0; while (acc >= 1000 / 60 - .01 && n++ < 6) { w.step(input()); acc -= 1000 / 60; flush(); } if (n > 5) acc = 0; }
-      if (w.room !== roomWas || w.U !== sizeWas) { roomWas = w.room; sizeWas = w.U; cam.snap = true; cam.free = null; layout(); } if (padsOn() && sig() !== padSig) place(); paint(); overlay(); if (mode === 'play' && w.state !== 'play' && w.end > (w.state === 'won' ? 50 : 40)) finish(w.state === 'won');
+      if (w.room !== roomWas || w.U !== sizeWas) { roomWas = w.room; sizeWas = w.U; cam.snap = true; cam.free = null; layout(); } if (padsOn() && sig() !== padSig) place(); if (!!w.say !== talking) { talking = !!w.say; pads.style.visibility = talking ? 'hidden' : ''; } paint(); overlay(); if (mode === 'play' && w.state !== 'play' && w.end > (w.state === 'won' ? 50 : 40)) finish(w.state === 'won');
     }
     const api = {
       root, sound: snd, pick, point: toArt, pause, layout, get world() { return w; }, get paused() { return paused; }, get mode() { return mode; }, mark(id, cell) { marked = id; markedCell = cell || null; },
@@ -963,6 +1041,6 @@ function pickselEngine() {
     };
     prep(); layout(); if (opt.title) title(); else { mode = 'play'; flush(); layout(); } raf = requestAnimationFrame(frame); root.focus({ preventScroll: true }); return api;
   }
-  return { ROLES, CLIPS, ONCE, clipsOf, clipFor, world, mount, picture, measure, wrap, pages, letter, text, sound, EV };
+  return { ROLES, CLIPS, ONCE, clipsOf, clipFor, world, mount, picture, measure, wrap, pages, letter, signs, text, sound, EV };
 }
 const PK = pickselEngine();
