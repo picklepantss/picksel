@@ -418,5 +418,5 @@ const Formats = (() => {
     return 'GIMP Palette\nName: ' + name + '\nColumns: 8\n#\n' + palette.map(c => `${c & 255} ${(c >> 8) & 255} ${(c >> 16) & 255}\tUntitled`).join('\n') + '\n';
   }
 
-  return { zip, unzip, godotRoom, png, readPNG, gif, readGIF, readAseprite, writeAseprite, godotSpriteFrames, godotTileSet, asepriteJSON, parsePalette, gpl, crc32 };
+  return { zip, unzip, inflate, deflate, godotRoom, png, readPNG, gif, readGIF, readAseprite, writeAseprite, godotSpriteFrames, godotTileSet, asepriteJSON, parsePalette, gpl, crc32 };
 })();

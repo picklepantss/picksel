@@ -76,6 +76,7 @@ function applyEntry(e, dir) {
   if (!e) return;
   if (e.type === 'proj') { applyProjEntry(e, dir); compDirty = true; docVer++; return; }
   if (e.type === 'asset') return putAsset(e, (dir > 0) === !!e.add);
+  if (e.type === 'take') return putTake(dir < 0 ? e.before : e.after);
   if (e.type === 'game') { putGame(dir < 0 ? e.before : e.after); return; }
   if (e.type === 'multi') { for (const q of dir < 0 ? [...e.entries].reverse() : e.entries) applyEntry(q, dir); return; }
   if (e.stay) { // change to another asset made from here (e.g. drawing through a room into its tileset): apply without switching

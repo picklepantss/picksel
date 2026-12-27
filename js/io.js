@@ -255,8 +255,9 @@ async function importPicksel(file) {
   const d = await readPicksel(files, file.name.replace(/\.[^.]+$/, '')); d.id = nid(); delete d.updated; delete d.print;
   if (!await saveBeforeSwitch()) return; doc = hydrate(d); setupDoc(); closeSheet(); toast(d.assets.length > 1 ? `Project opened · ${d.assets.length} assets` : 'Project opened');
 }
-// The files of a .picksel → a project as it is stored. Every id inside is made new, and whatever refers to one follows.
-async function readPicksel(files, name) {
+// The files of a .picksel → a project as it is stored. Every id inside is made new, and whatever refers to one follows. keep: they stay, because it is the same project that comes back (js/merge.js).
+async function readPicksel(files, name, keep) {
+  const own = id => keep && id || nid();
   const pj = files['project.json']; if (!pj) throw new Error('Not a Picksel project');
   const p = JSON.parse(new TextDecoder().decode(pj)), layerOf = new Map();
   const loadAsset = async (A, ai) => {
@@ -268,16 +269,16 @@ async function readPicksel(files, name) {
         if (name.endsWith('.rgba')) { cels.push(new Uint32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + A.w * A.h * 4))); continue; }
         const q = await readPicture(new Blob([u8], { type: 'image/png' })), c = new Uint32Array(A.w * A.h), k = Math.min(q.w, A.w); for (let y = 0; y < Math.min(q.h, A.h); y++) c.set(q.frames[0].px.subarray(y * q.w, y * q.w + k), y * A.w); cels.push(c);
       }
-      const id = nid(); layerOf.set(ai + ':' + li, id); layers.push({ id, name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
+      const id = own(l.id); layerOf.set(ai + ':' + li, id); layers.push({ id, name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, made: A.made, foot: A.foot, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
+    return { was: A.id, id: own(A.id), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, made: A.made, foot: A.foot, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
       tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex, objects: A.objects };
   };
   const assets = [];
   for (const [i, A] of (p.assets || [p]).entries()) assets.push(await loadAsset(A, i));
   const ids = new Map(); // the game refers to things by id, so every new id has to reach it
   for (const a of assets) { if (a.was) ids.set(a.was, a.id); delete a.was; if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
-    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains', 'seam', 'made', 'foot']) if (!a[k]) delete a[k]; }
+    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = own(o.id); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains', 'seam', 'made', 'foot']) if (!a[k]) delete a[k]; }
   for (const a of assets) { for (const k of ['role', 'rules', 'game']) if (a[k]) a[k] = remapIds(a[k], ids); for (const o of a.objects || []) { if (o.p) o.p = remapIds(o.p, ids); if (o.r) o.r = remapIds(o.r, ids); if (o.on) { if (ids.has(o.on)) o.on = ids.get(o.on); else delete o.on; } } }
   const at = clamp(p.active | 0, 0, assets.length - 1), out = { id: p.id || nid(), updated: p.updated, print: p.print, name: p.name || name || 'Untitled', created: p.created || Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[at].id, game: remapIds(p.game, ids), sounds: p.sounds, songs: p.songs };
   if (p.pending && layerOf.get(at + ':' + p.pending.layer)) { const f = p.pending; out.pending = { ...f, lid: layerOf.get(at + ':' + f.layer), data: Uint32Array.from(f.data), mask: Uint8Array.from(f.mask), before: f.before ? Uint32Array.from(f.before) : null }; delete out.pending.layer; }
@@ -388,7 +389,7 @@ async function packProject(d, updated) {
         const soft = c.some(v => { const a = v >>> 24; return a && a < 255; }), name = `assets/${ai}/${li}_${f}.${soft ? 'rgba' : 'png'}`; // older versions read a PNG through the browser, which rounds see-through colors, so those are kept raw
         files.push({ name, data: soft ? new Uint8Array(c.slice().buffer) : await Formats.png(c, A.w, A.h) }); cels.push(name);
       }
-      layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
+      layers.push({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
     assets.push({ id: A.id, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, made: A.made, foot: A.foot,
       ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: idx(A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: idx(o.src) })).filter(o => o.src >= 0) } : {}) });
