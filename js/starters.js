@@ -135,13 +135,14 @@ const runGame = () => inProject('One Thumb', 'side', p => {
   track.objects.unshift({ id: nid(), src: hills.id, x: 0, y: track.h - hills.h + 16, flip: false, back: true }); p.assets.push(track, hero, P('coin'), P('spikes'), P('trophy'), hills, cloud, ts); p.game.start = track.id; p.game.sub = 'Tap to jump, tap again in the air'; p.game.won = 'What a run!'; p.game.clock = 1; p.game.song = tuneOf('Run', 'Danger', 3);
 });
 
-const STARTERS = { side: ['Side-view adventure', 'Run, jump, a key, a locked door, a cave', sideGame], top: ['Top-down quest', 'People to talk to, things to find, a gate to open', topGame], run: ['One-thumb runner', 'It runs by itself, you jump', runGame] };
+const STARTERS = { hood: ['Our street', 'Friends, a shop, a ball on a roof, a ride at night. In Arabic', hoodGame, 'hood.png'], side: ['Side-view adventure', 'Run, jump, a key, a locked door, a cave', sideGame], top: ['Top-down quest', 'People to talk to, things to find, a gate to open', topGame], run: ['One-thumb runner', 'It runs by itself, you jump', runGame] };
 const starterPics = new Map();
-function starterPic(id) { // the first room, as it looks in the game
+function starterPic(id) { // the first room, as it looks in the game; a large game brings a picture of it
+  if (STARTERS[id][3]) return h('img', { src: STARTERS[id][3], alt: '' });
   if (!starterPics.has(id)) { const was = project, p = STARTERS[id][2](); project = p; try { const r = p.assets[0], k = document.createElement('canvas'), full = arrToCanvas(roomArr(r), r.w, r.h), hh = Math.min(r.h, 208), w = Math.round(hh * 1.62); k.width = w; k.height = hh; const c = k.getContext('2d'), sky = roomSet(r).sky, x = id === 'top' ? 90 : id === 'side' ? 0 : 130, y = r.h - hh - (id === 'top' ? 112 : 0); c.fillStyle = sky || '#16181c'; c.fillRect(0, 0, w, hh); c.drawImage(full, -x, -y); starterPics.set(id, k); } finally { project = was; } } return starterPics.get(id);
 }
 async function openStarter(id) {
-  if (doc && !await saveBeforeSwitch()) return; stopPlay(); if (run) closePlay(); project = STARTERS[id][2](); doc = project.assets[0]; setupDoc(); closeSheet(); S.tileMode = 'paint'; S.tileIdx = TERR + terrainsOf(tsOf(doc))[0].t; setTool('objects'); homeView(); scheduleSave(); openPlay('start');
+  if (doc && !await saveBeforeSwitch()) return; stopPlay(); if (run) closePlay(); project = STARTERS[id][2](); doc = project.assets[0]; setupDoc(); closeSheet(); S.tileMode = 'paint'; S.tileIdx = terrainsOf(tsOf(doc)).length ? TERR + terrainsOf(tsOf(doc))[0].t : 0; setTool('objects'); homeView(); scheduleSave(); openPlay('start');
 }
 async function openLane() { if (doc && !await saveBeforeSwitch()) return; stopPlay(); if (run) closePlay(); doc = hydrate(createStreetProject()); setupDoc(); closeSheet(); setTool('objects'); homeView(); scheduleSave(); openPlay('start'); }
 function newDrawing(w, hh) { return async () => { if (doc && !await saveBeforeSwitch()) return; doc = newDoc(w, hh, 'Untitled'); setupDoc(); closeSheet(); setTool('pencil'); fit(); }; }

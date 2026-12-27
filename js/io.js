@@ -47,7 +47,7 @@ function serializeAsset(a) {
   const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
   if (a.tileProps) extra.tileProps = { ...a.tileProps };
   if (a.objects && a.objects.length) extra.objects = cloneObjs(a.objects);
-  for (const k of ['role', 'rules', 'game', 'terrains', 'seam']) if (a[k] != null) extra[k] = clone(a[k]);
+  for (const k of ['role', 'rules', 'game', 'terrains', 'seam', 'person', 'foot']) if (a[k] != null) extra[k] = clone(a[k]); // person: the look it was drawn from, foot: the place that stands on the ground
   return { ...extra, id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels: l.cels.map(c => c && c.slice()) })) };
 }
@@ -270,14 +270,14 @@ async function readPicksel(files, name) {
       }
       const id = nid(); layerOf.set(ai + ':' + li, id); layers.push({ id, name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
+    return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, person: A.person, foot: A.foot, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
       tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex, objects: A.objects };
   };
   const assets = [];
   for (const [i, A] of (p.assets || [p]).entries()) assets.push(await loadAsset(A, i));
   const ids = new Map(); // the game refers to things by id, so every new id has to reach it
   for (const a of assets) { if (a.was) ids.set(a.was, a.id); delete a.was; if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
-    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains', 'seam']) if (!a[k]) delete a[k]; }
+    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains', 'seam', 'person', 'foot']) if (!a[k]) delete a[k]; }
   for (const a of assets) { for (const k of ['role', 'rules', 'game']) if (a[k]) a[k] = remapIds(a[k], ids); for (const o of a.objects || []) { if (o.p) o.p = remapIds(o.p, ids); if (o.r) o.r = remapIds(o.r, ids); } }
   const at = clamp(p.active | 0, 0, assets.length - 1), out = { id: p.id || nid(), updated: p.updated, print: p.print, name: p.name || name || 'Untitled', created: p.created || Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[at].id, game: remapIds(p.game, ids), sounds: p.sounds, songs: p.songs };
   if (p.pending && layerOf.get(at + ':' + p.pending.layer)) { const f = p.pending; out.pending = { ...f, lid: layerOf.get(at + ':' + f.layer), data: Uint32Array.from(f.data), mask: Uint8Array.from(f.mask), before: f.before ? Uint32Array.from(f.before) : null }; delete out.pending.layer; }
@@ -390,7 +390,7 @@ async function packProject(d, updated) {
       }
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    assets.push({ id: A.id, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam,
+    assets.push({ id: A.id, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, person: A.person, foot: A.foot,
       ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: idx(A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: idx(o.src) })).filter(o => o.src >= 0) } : {}) });
   }
   const f = d.pending, act = Math.max(0, idx(d.active)), pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL(), lifted = f && d.assets[act].layers.findIndex(l => l.id === f.lid);
