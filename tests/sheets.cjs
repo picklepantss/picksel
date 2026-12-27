@@ -35,4 +35,4 @@ async function sweep(name) {
     assert.deepEqual([...wrong].map(q => q.join(' ')), [], name); assert.deepEqual(t.errors, []); return n;
   } finally { await t.browser.close(); }
 }
-Promise.all((only.length ? only : ['iphone15', 'seLandscape']).map(sweep)).then(n => console.log(`${n.reduce((a, b) => a + b, 0)} controls on sheets, dialogs and in the paused game are big enough for a fingertip`)).catch(e => { console.error(e); process.exit(1); });
+Promise.all((only.length ? only : ['iphone15', 'se', 'seLandscape']).map(sweep)).then(n => console.log(`${n.reduce((a, b) => a + b, 0)} controls on sheets, dialogs and in the paused game are big enough for a fingertip`)).catch(e => { console.error(e); process.exit(1); });

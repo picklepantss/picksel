@@ -67,6 +67,39 @@ test('ladders: climb up, stand on top, climb down', () => {
     P.H.........
     ############` }])); play(w, '', 10); const h = w.hero; until(w, 'r', w => h.x + h.w / 2 > 34); play(w, 'u', 90); play(w, '', 5); assert.equal(h.y + h.h, 32, 'on top of the ladder'); play(w, 'd', 60); assert(h.y + h.h > 60); play(w, 'd', 60); assert.equal(h.y + h.h, 96);
 });
+test('water: fall in and sink slowly, swim up, float, and jump out', () => {
+  const pool = [{ map: `
+    ............
+    ............
+    P...........
+    ####~~~~####
+    ####~~~~####
+    ####~~~~####
+    ############` }]; const w = PK.world(game(pool)); play(w, '', 10); const h = w.hero, foot = () => h.y + h.h; until(w, 'r', w => h.wet); const t = until(w, '', w => h.ground); assert(t > 50 && t < 120, 'sinks slowly: ' + t); assert.equal(foot(), 96, 'and stands on the bottom'); assert.equal(w.hearts, w.max, 'which is no pit');
+  play(w, 'a', 1); play(w, '', 35); assert(foot() < 74 && foot() > 58 && h.wet, 'a tap is one stroke: ' + foot()); play(w, 'u', 90); const top = h.y; play(w, 'u', 40); assert.equal(h.y, top, 'holding up floats'); assert(h.y < 48 && foot() > 52, 'with the head out: ' + h.y);
+  play(w, '', 60); assert(h.y > 52, 'letting go sinks'); play(w, 'a', 120); assert(Math.abs(h.y - top) < 4, 'the button floats too: ' + h.y); play(w, ''); play(w, 'ra', 50); play(w, '', 30); assert.equal(foot(), 48, 'out on the other side'); assert(h.x > 128 && h.ground && !h.wet);
+  const m = PK.world(game(pool, { P: { tags: [['Idle', 0, 0], ['Run', 1, 2], ['Swim', 3, 4]], durs: [100, 100, 100, 100, 100] } })); play(m, '', 10); until(m, 'r', w => w.hero.wet); play(m, 'u', 5); assert(m.frame(m.hero) > 2, 'its own pictures for swimming');
+});
+test('water in the lowest row holds you, the gap beside it does not; crates and enemies sink too', () => {
+  const w = PK.world(game([{ map: `
+    P.....E...
+    ##..######
+    ##..######
+    ##..######
+    ##~~######
+    ##~~######` }], { E: { role: { move: 'patrol', speed: 2, range: 0, hurts: 0 } } })); play(w, '', 5); const h = w.hero; until(w, 'r', w => h.wet); play(w, '', 150); assert.equal(h.y + h.h, 96); assert.equal(w.hearts, 3); play(w, 'u', 90); assert(h.y < 66, 'and swims up again');
+  const p = PK.world(game([{ map: `
+    P...........
+    ####........
+    ####........
+    ####~~~~..##` }])); play(p, '', 5); until(p, 'r', w => w.hero.wet); play(p, '', 60); assert.equal(p.hearts, 3); until(p, 'r', w => w.hearts < 3); // out of the side of the water, down the hole
+});
+test('wading, seen from above, is slow', () => {
+  const far = c => { const w = PK.world(game([{ view: 'top', map: `
+    ............
+    P${c.repeat(11)}
+    ............` }])); play(w, 'r', 60); return w.hero.x; }; const dry = far('.'), wet = far('~'); assert(wet > 40 && wet < dry * .75, dry + ' and ' + wet);
+});
 test('pits cost a heart and return you to safe ground; no floor drawn means a solid edge', () => {
   let w = PK.world(game([{ map: `
     ............

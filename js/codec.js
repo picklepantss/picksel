@@ -53,7 +53,7 @@ function pickselCodec() {
   function encode(pack) {
     const strip = (o, f) => { const q = { ...o }; for (const k of f) delete q[k]; return q; }, pics = [...pack.sprites, ...pack.tilesets];
     const head = { ...strip(pack, ['sprites', 'tilesets', 'rooms', 'pals']), pals: pack.pals.map(p => [...p].map(c => (c >>> 0).toString(36)).join(' ')) };
-    head.sprites = pack.sprites.map(s => ({ ...strip(s, ['px', 'im', 'lit', 'clip', 'per', 'foot']), z: planes(s.px) })); head.tilesets = pack.tilesets.map(s => ({ ...strip(s, ['px', 'im', 'per']), z: planes(s.px) }));
+    head.sprites = pack.sprites.map(s => ({ ...strip(s, ['px', 'im', 'lit', 'clip', 'per', 'foot']), z: planes(s.px) })); head.tilesets = pack.tilesets.map(s => ({ ...strip(s, ['px', 'im', 'per', 'fl']), z: planes(s.px) }));
     const maps = pack.rooms.map(r => Array.from(r.tiles || [], t => t + 1)); head.rooms = pack.rooms.map((r, i) => ({ ...strip(r, ['tiles']), z: r.tiles ? planes(maps[i]) : -1 }));
     const text = te.encode(JSON.stringify(head)), m = machine(); m.text(num(text.length), 4); m.text(text, text.length);
     const put = (a, w, hh, n, z, salt) => { m.pixels(Uint8Array.from(a, v => v & 255), w, hh, n, salt); if (z) m.pixels(Uint8Array.from(a, v => v >> 8 & 255), w, hh, n, salt + 1); };

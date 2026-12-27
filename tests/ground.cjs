@@ -20,11 +20,11 @@ const { phone } = require('./phone.cjs');
 
     // a second kind of ground, made here
     await press('#swatches [aria-label="New tile or ground"]', 300); await say('Ground that finishes', 300); await shot('new'); await press(p.locator('#dlgBox .seg button').nth(1)); await press('#dlgBox .btn.pri', 400);
-    assert.equal(await p.evaluate(() => terrainsOf(tsOf(doc)).length), 2); await mode('Paint'); await drag([await cell(8, floor - 1), await cell(11, floor - 1)], { steps: 12 }); await wait(100); assert.equal((await rows(floor - 1, floor))[0], '........BBBB'); await shot('two');
+    assert.equal(await p.evaluate(() => terrainsOf(tsOf(doc)).length), 4, 'one more than the three a room begins with'); await mode('Paint'); await drag([await cell(8, floor - 1), await cell(11, floor - 1)], { steps: 12 }); await wait(100); assert.equal((await rows(floor - 1, floor))[0], '........DDDD'); await shot('two');
     await mode('Pick'); await tap(...await cell(3, floor - 4)); await wait(120); assert.equal(await p.evaluate(() => S.tileIdx - TERR === terrainsOf(tsOf(doc))[0].t && S.tileMode === 'paint'), true, 'picking a tile makes it the brush');
 
     // what a tile does: tap it in the room
-    await say('Set by tapping'); await press(p.locator('#opts button', { hasText: 'Hurts' })); await tap(...await cell(9, floor - 1)); await wait(120); assert.equal(await p.evaluate(() => tsOf(doc).tileProps[terrainsOf(tsOf(doc))[1].t]), 'hurt'); await shot('hurts'); await undo(); await press(p.locator('#opts button', { hasText: 'Done' }));
+    await say('Set by tapping'); await press(p.locator('#opts button', { hasText: 'Hurts' })); await tap(...await cell(9, floor - 1)); await wait(120); assert.equal(await p.evaluate(() => tsOf(doc).tileProps[terrainsOf(tsOf(doc))[3].t]), 'hurt'); await shot('hurts'); await undo(); await press(p.locator('#opts button', { hasText: 'Done' }));
 
     // draw on a tile from inside the room: every copy changes, nothing else
     await press('#tools [title^="Pencil"]'); await p.evaluate(() => { S.fg = pack(255, 0, 77, 255); }); const c = await cell(5, floor - 4); // inside a block
@@ -34,6 +34,19 @@ const { phone } = require('./phone.cjs');
     // a longer room keeps everything where it is
     await press('#tools [title^="Tiles"]'); const was = await rows(0, R0); await press('#docName', 350); await say('Room settings', 350); await shot('settings'); await press(p.locator('#sheet button', { hasText: 'Size…' }), 300); await press(p.locator('#dlgBox .num input').first(), 150); await p.keyboard.type('30'); await shot('size'); await press('#dlgBox .btn.pri', 400);
     const now = await rows(0, R0); assert.equal(now[0].length, 30); assert.deepEqual(now.map(r => r.slice(0, 12)), was, 'nothing moved'); await shot('long');
-    assert.deepEqual(t.errors, []); console.log('Ground painted, boxed, erased, filled, picked, made to hurt, drawn on and stretched by touch');
+
+    // water moves in the game while its shore and all other ground lie still; its menu can stop it or send it another way
+    await p.evaluate(async () => { closeSheet(); await openStarter('top'); switchAsset(roomsOf()[0].id); setTool('tiles'); }); const still = async () => {
+      await p.evaluate(() => { openPlay(); if (run.api.mode === 'title') run.api.restart(); const h = run.api.world.hero; h.x = 130; h.y = 200; }); await wait(700); return p.evaluate(async () => {
+        run.api.pause(true); const cv = run.api.root.querySelector('canvas'), w = run.api.world, r = roomsOf()[0], k = cv.width / cv.clientWidth, wait = () => new Promise(q => requestAnimationFrame(() => requestAnimationFrame(q))), grab = async t => { w.t = t; await wait(); const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const g = c.getContext('2d'); g.drawImage(cv, 0, 0); return new Uint32Array(g.getImageData(0, 0, c.width, c.height).data.buffer); };
+        const A_ = await grab(1000), B_ = await grab(1010), water = TERR + terrainsOf(tsOf(r)).find(q => q.name === 'Water').t, at = (x, y) => r.tiles[y * r.cols + x], busy = w.ents.map(e => [e.x - 6, e.y - e.up - 14, e.x + e.w + 6, e.y + e.h + 6]), out = { inside: [0, 0], other: [0, 0] };
+        for (let y = 4; y < cv.clientHeight; y += 3) for (let x = 4; x < cv.clientWidth; x += 3) { const [X, Y] = run.api.point(x, y), cx = Math.floor(X / r.tile.w), cy = Math.floor(Y / r.tile.h); if (cx < 1 || cy < 1 || cx >= r.cols - 1 || cy >= r.rows - 1 || busy.some(b => X > b[0] && Y > b[1] && X < b[2] && Y < b[3])) continue; const wet = at(cx, cy) === water, i = Math.round(y * k) * cv.width + Math.round(x * k), q = wet ? [0, 1, 2, 3, 4, 5, 6, 7, 8].every(n => at(cx - 1 + n % 3, cy - 1 + (n / 3 | 0)) === water) ? out.inside : null : out.other; if (q) { q[0]++; if (A_[i] !== B_[i]) q[1]++; } }
+        closePlay(); return out;
+      });
+    };
+    let m = await still(); assert(m.inside[0] > 200 && m.inside[1] > m.inside[0] * .08, 'the inside moves: ' + m.inside); assert(m.other[0] > 1000 && m.other[1] === 0, 'nothing else does: ' + m.other);
+    const moves = async say_ => { const b = await p.locator('#swatches button').nth(2).boundingBox(); await t.send('touchStart', [[b.x + 20, b.y + 20]]); await wait(650); await t.send('touchEnd', []); await wait(150); await press(p.locator('#dlgBox button', { hasText: 'How it moves' }), 200); await press(p.locator('#dlgBox button', { hasText: say_ }), 200); };
+    await moves('not at all'); m = await still(); assert.equal(m.inside[1], 0, 'it can lie still'); await moves('to the left'); m = await still(); assert(m.inside[1] > m.inside[0] * .08, 'or run like a river'); await undo(); await undo(); assert.equal(await p.evaluate(() => terrainsOf(tsOf(roomsOf()[0])).find(q => q.name === 'Water').flow), 1);
+    assert.deepEqual(t.errors, []); console.log('Ground painted, boxed, erased, filled, picked, made to hurt, drawn on and stretched by touch; water that moves');
   } catch (e) { await shot('stopped'); throw e; } finally { await t.browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

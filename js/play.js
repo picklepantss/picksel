@@ -24,7 +24,7 @@ async function openPlay(how = '') {
   closePlay(); closeSheet(); closeFlyout();
   run = { pack, opts, test, hidden: false, sel: null };
   run.api = PK.mount(pack, { synth: pickselSynth, title: how === 'start', exit: 'Edit', onExit: closePlay, onPause: pausePanel, onPick() {} });
-  run.api.root.style.zIndex = 18; updPlayBtn();
+  run.api.root.style.zIndex = 18; updPlayBtn(); hush();
 }
 function repack() { // the project changed: carry the running game over to it
   if (!run) return; const o = { ...run.opts }; if (o.room && !run.test) { o.room = assetById(o.room.id) || startRoom(); if (!o.room) return closePlay(); }
@@ -32,7 +32,7 @@ function repack() { // the project changed: carry the running game over to it
 }
 function resumePlay() {
   if (!run) return openPlay(); if (stroke) return; if (live) commitLive(); commitFloat(); closeSheet();
-  run.hidden = false; run.api.root.style.display = ''; run.api.layout(); repack(); if (!run) return; run.api.sound.unlock(); run.api.sound.pause(false); run.api.pause(false); run.api.root.focus({ preventScroll: true }); updPlayBtn();
+  run.hidden = false; hush(); run.api.root.style.display = ''; run.api.layout(); repack(); if (!run) return; run.api.sound.unlock(); run.api.sound.pause(false); run.api.pause(false); run.api.root.focus({ preventScroll: true }); updPlayBtn();
 }
 function hidePlay() { if (!run) return; const el = $('pkEdit'); if (el) el.remove(); run.hidden = true; run.sel = null; run.api.root.style.display = 'none'; run.api.sound.pause(true); updPlayBtn(); }
 function closePlay() { if (!run) return; const r = run; run = null; const el = $('pkEdit'); if (el) el.remove(); r.api.close(); updPlayBtn(); updTop(); req(); }
@@ -77,7 +77,7 @@ function peCard() {
   }
   if (s.tile != null) {
     const ts = tsOf(hereRoom()), src = composite(0, { float: false }, ts), base = tileBase(ts, s.tile), { c: pic } = tileCanvas(ts, base, src); pic.style.cssText = 'width:36px;height:36px';
-    c.append(head(pic, 'Tile ' + (base + 1), ts.name + ' · changes everywhere'), segField(COLL.map((k, i) => [k || '', COLL_NAMES[i]]), (ts.tileProps || {})[base] || '', v => { setCollision(ts, base, v || null); repack(); }), row(btn('Edit tile', () => leaveGame(() => editTile(ts, base)), 'pri', 'pencil'), btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room')));
+    c.append(head(pic, 'Tile ' + (base + 1), ts.name + ' · changes everywhere'), h('div', { class: 'six' }, segField(COLL.map((k, i) => [k || '', COLL_NAMES[i]]), (ts.tileProps || {})[base] || '', v => { setCollision(ts, base, v || null); repack(); })), row(btn('Edit tile', () => leaveGame(() => editTile(ts, base)), 'pri', 'pencil'), btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room')));
     return;
   }
   const e = s.ent, sp = run.pack.sprites[e.s], w = run.api.world, a = sp && assetById(sp.id), hero = e === w.hero, o = objOf(e);

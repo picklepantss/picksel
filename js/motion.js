@@ -86,6 +86,7 @@ const MOTIONS = {
   leap: ['Leaps', (b, n) => [[120, legsOf(b, [-1, 0], [1, footUp(b, n + 1)]), ['rows', b.tall ? n : n + 1], ['cols', b.tall ? 0 : -n], ['lean', b.tall ? n : 0]]]],
   drop: ['Drops', (b, n) => [[120, legsOf(b, [-n - 1, footUp(b, n)], [n + 1, 0]), ['rows', b.tall ? 0 : n]]]],
   climb: ['Climbs', (b, n) => [[150, ['legs', [0, footUp(b, n + 1)], [0, 0]], ['lean', n]], [150, ['legs', [0, 0], [0, footUp(b, n + 1)]], ['lean', -n]]]],
+  paddle: ['Paddles', (b, n) => [[160, legsOf(b, [-n - 1, 0], [-1, footUp(b, n)]), ['lean', n + 1]], [120, ['lean', n], b.tall ? null : ['rows', -n]], [160, legsOf(b, [-n - 1, footUp(b, n)], [n, 0]), ['lean', n + 1], b.tall ? null : ['cols', n]], [120, ['lean', n]]]],
   cling: ['Holds on', (b, n) => [[120, legsOf(b, [n, 0], [n, footUp(b, n + 1)]), ['lean', -n]]]],
   shove: ['Shoves', (b, n) => MOTIONS.walk[1](b, n).map(f => [f[0] + 40, ...f.slice(1), ['lean', n + 1]])],
   strike: ['Strikes', (b, n) => [[70, ['lean', -n]], [130, legsOf(b, [-n - 1, 0], [n + 1, 0]), ['lean', n + 1], ['slide', b.tall ? 0 : n]], [90, ['lean', n]]]],

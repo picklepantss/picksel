@@ -64,7 +64,7 @@ const sideGame = () => inProject('Little Adventure', 'side', p => {
 
 /* ---------- from above: talk, collect, open the way ---------- */
 const topGame = () => inProject('The Lost Gems', 'top', p => {
-  const P = partsFor('top'), ts = mkTileset('Ground', 16, ['Path', 'Rock', 'Water', 'Brick']); const tree = P('tree'), bush = P('bush'), old = P('old'), gem = P('gem'); tree.role = { k: 'scenery', solid: 1 }; bush.role = { k: 'scenery', solid: 1 }; gem.role = { k: 'pickup' };
+  const P = partsFor('top'), ts = mkTileset('Ground', 16, ['Path', 'Rock', 'Water', 'Brick'], 'top'); const tree = P('tree'), bush = P('bush'), old = P('old'), gem = P('gem'); tree.role = { k: 'scenery', solid: 1 }; bush.role = { k: 'scenery', solid: 1 }; gem.role = { k: 'pickup' };
   const slime = P('slime'); slime.role = { k: 'enemy', move: 'patrol', way: 'right', range: 4 }; const vil = P('villager'); vil.role = { k: 'talk', text: 'The old man lost something. Have you talked to him?' };
   const village = textRoom('Village', ts, `
     RRRRRRRRRRRRggRRRRRRRRRRRR

@@ -44,7 +44,7 @@ function dragBar(label, v, { min = 0, max = 1, step = .01, zero = min, fmt = x =
 }
 
 /* ---------- the list of everything that can be heard ---------- */
-const EVENT_SOUNDS = [['jump', 'Jump'], ['land', 'Land'], ['coin', 'Take something'], ['power', 'Get a power'], ['heart', 'Get a heart'], ['hurt', 'Get hurt'], ['hit', 'Hit something'], ['boom', 'Beat or break something'], ['swing', 'Swing the sword'], ['shoot', 'Shoot'], ['dash', 'Dash'], ['spring', 'Bounce on a spring'], ['talk', 'Someone speaks'], ['door', 'Go through a door'], ['switch', 'Turn a switch'], ['check', 'Reach a checkpoint'], ['win', 'Win'], ['lose', 'Lose'], ['blip', 'Choose in a menu']];
+const EVENT_SOUNDS = [['jump', 'Jump'], ['land', 'Land'], ['coin', 'Take something'], ['power', 'Get a power'], ['heart', 'Get a heart'], ['hurt', 'Get hurt'], ['hit', 'Hit something'], ['boom', 'Beat or break something'], ['swing', 'Swing the sword'], ['shoot', 'Shoot'], ['dash', 'Dash'], ['spring', 'Bounce on a spring'], ['splash', 'Fall into water'], ['swim', 'A stroke in water'], ['talk', 'Someone speaks'], ['door', 'Go through a door'], ['switch', 'Turn a switch'], ['check', 'Reach a checkpoint'], ['win', 'Win'], ['lose', 'Lose'], ['blip', 'Choose in a menu']];
 const evSound = k => { const i = gameOf().ev[k]; return i === '-' ? null : !i ? Synth.PRESETS[PK.EV[k]] : i[0] === '!' ? Synth.PRESETS[i.slice(1)] : (soundsOf().find(s => s.id === i) || {}).p; };
 const evName = k => { const i = gameOf().ev[k]; return i === '-' ? 'Silent' : !i ? 'By itself' : soundName(i); };
 const playBtn = (label, fn) => h('button', { type: 'button', class: 'ib', 'aria-label': 'Hear ' + label, html: I('play'), onclick: fn });

@@ -98,6 +98,14 @@ const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; co
     let q = await dial(); assert.deepEqual([q.shown, q.kept], [0, 0]); await t.tap(q.x, q.y); await t.wait(900); q = await dial(); assert.deepEqual([q.shown, q.kept], [1, 1], 'one tap, one step');
     await t.send('touchStart', [[q.x, q.y]]); await t.wait(900); await t.send('touchEnd', []); await t.wait(60); const far = await dial(); assert(far.kept > 4, 'holding goes on: ' + far.kept); await t.wait(500); q = await dial(); assert.deepEqual([q.shown, q.kept], [far.kept, far.kept], 'and ends with the finger');
     await t.drag([[q.x, q.y], [q.x, q.y - 120]], { dt: 8 }); await t.wait(200); const gone = await p.evaluate(() => [$('sheetBody').scrollTop, project.assets.at(-1).role.back]); assert.equal(gone[1], q.kept, 'a swipe changes nothing'); assert(gone[0] > q.top + 40, 'it scrolls: ' + q.top + ' to ' + gone[0]);
+
+    // 12. Any color of the palette is two taps away: open the page, take it, and the page is gone. Holding one asks what to do with it.
+    await p.evaluate(() => { closeSheet(); switchAsset(project.assets.find(a => a.name === 'Hero').id); setTool('pencil'); }); await t.wait(200);
+    const fg = await p.locator('#fgc').boundingBox(), open = () => t.tap(fg.x + 22, fg.y + 21); for (const k of [0, 13, 31]) {
+      await open(); await t.wait(350); const s = await p.evaluate(k => { const l = [...document.querySelectorAll('#sheet .ramp .sw')], r = l[k].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, l[k].getAttribute('aria-label')]; }, k); await t.tap(s[0], s[1]); await t.wait(250);
+      assert.deepEqual(await p.evaluate(() => [hex(S.fg), $('sheet').classList.contains('show')]), [s[2], false], 'color ' + k);
+    }
+    await open(); await t.wait(350); const sw = await p.locator('#sheet .ramp .sw').nth(4).boundingBox(); await t.send('touchStart', [[sw.x + 20, sw.y + 20]]); await t.wait(650); await t.send('touchEnd', []); await t.wait(200); assert.deepEqual(await p.evaluate(() => [$('dlg').classList.contains('show') || getComputedStyle($('dlg')).display !== 'none', $('sheet').classList.contains('show')]), [true, true], 'holding a color opens its menu'); await p.evaluate(() => { $('dlg').click(); closeSheet(); });
     assert.deepEqual(t.errors, []);
   } finally { await t.browser.close(); }
 

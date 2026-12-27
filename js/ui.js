@@ -3,6 +3,7 @@
 /* ---------------- UI helpers ---------------- */
 let toastT = 0;
 // Long enough to read, at the top of the canvas where no finger is.
+function hush() { clearTimeout(toastT); $('toast').classList.remove('show'); }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); $('hud').classList.remove('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), clamp(900 + String(msg).length * 42, 1500, 4200)); }
 function longPress(el, onLong, onTap) {
   let t = 0, sx = 0, sy = 0, fired = false, active = false;
@@ -423,20 +424,16 @@ function colorSheet(b) {
       h('div', { class: 'row' }, btn('Apply everywhere', () => finishSwatchEdit(true), 'pri'), btn('Cancel', () => finishSwatchEdit(false)))));
   }
   colorSync = () => { [hh, ss, vv] = rgb2hsv(R(S.fg), G(S.fg), B(S.fg)); aa = A(S.fg); paint(); };
+  // The palette comes first: any color in it is two taps away. Ramps stay together and share a line when they fit.
+  const take = c => { setFG(c); if (!swEdit) closeSheet(); }, ramps = h('div', { class: 'ramps' });
+  for (const g of rampGroups()) { const row = h('div', { class: 'ramp' }); for (const i of g) { const c = project.palette[i], s = h('button', { class: 'sw' + (c === S.fg ? ' cur' : ''), 'aria-label': hex(c), style: `background:${css(shown(c))}` }); longPress(s, () => swatchMenu(i), () => take(c)); row.append(s); } ramps.append(row); }
+  const palette_ = [ramps, h('p', { class: 'gHint' }, project.palette.length ? 'Tap a color to draw with it. Hold it to change it everywhere.' : 'The palette is empty. Mix a color and add it, or load one below.')];
+  if (!swEdit) { b.append(...palette_); if (project.palette.length > 56) b.append(btn('Mix a color', () => $('svwrap').scrollIntoView({ behavior: 'smooth' }), 'full')); }
   b.append(h('div', { id: 'svwrap' }, sv), hue, al, h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:nowrap' }, prev, hexIn));
   if (!swEdit) b.append(h('div', { class: 'row', style: 'margin-top:8px' }, btn('Add to palette', () => { if (project.palette.includes(S.fg)) return toast('Already in palette'); palOp('Add color', () => { project.palette.push(S.fg); }); }, 'pri', 'plus'), btn('New ramp…', rampBuilder), btn('Swap ⇄', swapColors)));
-  if (S.recent.length && !swEdit) {
-    b.append(h('h4', {}, 'Recent'));
-    const rg = h('div', { class: 'palgrid' }); for (const c of S.recent) { const s = h('button', { class: 'sw', style: `background:${css(shown(c))}` }); s.onclick = () => setFG(c); rg.append(s); } b.append(rg);
-  }
-  const groups = rampGroups();
-  b.append(h('h4', {}, `Palette · ${project.palette.length} colors in ${groups.length} ramp${groups.length > 1 ? 's' : ''} · long-press a swatch`));
-  for (const g of groups) {
-    const row = h('div', { class: 'palgrid', style: 'margin-bottom:6px' });
-    for (const i of g) { const c = project.palette[i]; const s = h('button', { class: 'sw' + (c === S.fg ? ' cur' : ''), style: `background:${css(shown(c))}` }); longPress(s, () => swatchMenu(i), () => setFG(c)); row.append(s); }
-    b.append(row);
-  }
-  b.append(h('div', { class: 'row', style: 'margin-top:6px' },
+  if (S.recent.length && !swEdit) b.append(h('h4', {}, 'Used lately'), h('div', { class: 'ramps' }, h('div', { class: 'ramp' }, ...S.recent.map(c => h('button', { class: 'sw', 'aria-label': hex(c), style: `background:${css(shown(c))}`, onclick: () => take(c) })))));
+  if (swEdit) b.append(h('h4', {}, 'Palette'), ...palette_);
+  b.append(h('h4', {}, 'This palette'), h('div', { class: 'row' },
     btn('Presets', () => menu('Load palette (art is untouched)', Object.keys(PALETTES).map(k => ({ label: k, fn: () => palOp('Load palette', () => { project.palette = hexList(PALETTES[k]); project.rampStarts = PRESET_RAMPS[k] ? hexList(PRESET_RAMPS[k]).map(rgbKey) : []; }) })))),
     btn('From sprite', extractPalette), btn('Import', () => pickFile('.gpl,.hex,.pal,.txt', importPaletteFile)),
     btn('Export .gpl', () => deliver(new Blob([Formats.gpl(project.name, project.palette)], { type: 'text/plain' }), safeName(project.name) + '.gpl')),

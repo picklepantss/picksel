@@ -6,7 +6,7 @@
 const tsOf = a => a && a.kind === 'map' ? project.assets.find(x => x.id === a.tilesetId) || null : null;
 const tsCols = ts => Math.max(1, Math.floor(ts.w / ts.tile.w));
 const tsCount = ts => tsCols(ts) * Math.max(1, Math.floor(ts.h / ts.tile.h));
-const COLL = [null, 'solid', 'oneway', 'hurt', 'ladder'];
+const COLL = [null, 'solid', 'oneway', 'hurt', 'ladder', 'water'];
 
 function tilesArr(a) {
   const W = a.w, H = a.h, out = new Uint32Array(W * H), ts = tsOf(a);
@@ -69,6 +69,7 @@ function drawCollision(ctx) {
     if (p === 'solid') { ctx.fillStyle = 'rgba(255,70,90,.32)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(255,70,90,.9)'; ctx.strokeRect(X + .5, Y + .5, tw - 1, th - 1); }
     else if (p === 'oneway') { ctx.fillStyle = 'rgba(70,160,255,.95)'; ctx.fillRect(X, Y, tw, Math.max(2, z * .6)); }
     else if (p === 'hurt') { ctx.fillStyle = 'rgba(255,176,32,.35)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(255,176,32,.95)'; ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = X + tw * i / 3; ctx.moveTo(x, Y + th); ctx.lineTo(x + tw / 6, Y + th * .35); ctx.lineTo(x + tw / 3, Y + th); } ctx.stroke(); }
+    else if (p === 'water') { ctx.fillStyle = 'rgba(60,200,255,.28)'; ctx.fillRect(X, Y, tw, th); ctx.strokeStyle = 'rgba(120,225,255,.95)'; ctx.beginPath(); for (const y of [.3, .65]) { ctx.moveTo(X, Y + th * y); for (let i = 1; i <= 4; i++) ctx.quadraticCurveTo(X + tw * (i - .5) / 4, Y + th * (y + (i % 2 ? -.14 : .14)), X + tw * i / 4, Y + th * y); } ctx.stroke(); }
     else if (p === 'ladder') { ctx.strokeStyle = 'rgba(155,211,90,.95)'; ctx.beginPath(); for (const x of [.25, .75]) { ctx.moveTo(X + tw * x, Y); ctx.lineTo(X + tw * x, Y + th); } for (const y of [.2, .5, .8]) { ctx.moveTo(X + tw * .25, Y + th * y); ctx.lineTo(X + tw * .75, Y + th * y); } ctx.stroke(); }
   };
   if (doc.kind === 'map') { for (let cy = 0; cy < doc.rows; cy++) for (let cx = 0; cx < doc.cols; cx++) { const t = tileBase(ts, doc.tiles[cy * doc.cols + cx]); if (t >= 0 && ts.tileProps[t]) mark(view.ox + cx * tw, view.oy + cy * th, ts.tileProps[t]); } }
@@ -105,7 +106,7 @@ function tilesOpts(o) {
   }
   for (const [m, label] of [['paint', 'Paint'], ['erase', 'Erase'], ['rect', 'Box'], ['fill', 'Fill'], ['pick', 'Pick']]) o.append(chip(label, S.tileMode === m, () => { S.tileMode = m; saveS(); buildOpts(); req(); }));
   const t = tileBase(ts, S.tileIdx), k = (ts.tileProps || {})[t] || null;
-  o.append(h('div', { class: 'sep' }), chip(COLL_NAMES[COLL.indexOf(k)], !!k, () => menu(S.tileIdx >= TERR ? 'This ground is…' : 'Tile ' + (t + 1) + ' is…', COLL.map((q, i) => ({ label: (q === k ? '✓ ' : '') + ['Open: nothing stops you', 'Solid: walls and floors', 'Ledge: jump up through it, stand on it', 'Hurts: spikes, lava, deep water', 'Ladder: climb up and down'][i], fn: () => { setCollision(ts, t, q); buildOpts(); } }))), null, 'What this tile does'),
+  o.append(h('div', { class: 'sep' }), chip(COLL_NAMES[COLL.indexOf(k)], !!k, () => menu(S.tileIdx >= TERR ? 'This ground is…' : 'Tile ' + (t + 1) + ' is…', COLL.map((q, i) => ({ label: (q === k ? '✓ ' : '') + ['Open: nothing stops you', 'Solid: walls and floors', 'Ledge: jump up through it, stand on it', 'Hurts: spikes and lava', 'Ladder: climb up and down', 'Water: swim in it'][i], fn: () => { setCollision(ts, t, q); buildOpts(); } }))), null, 'What this tile does'),
     chip('Edit it', false, () => editTile(ts, t)), chip('Collision', S.showColl, () => { S.showColl = !S.showColl; saveS(); buildOpts(); req(); }, null, 'Show what every tile does'), ...reachChips(), chip('Set by tapping', false, () => { S.tileMode = 'collide'; saveS(); buildOpts(); req(); }));
 }
 function tileTray(w) {

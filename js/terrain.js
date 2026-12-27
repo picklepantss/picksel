@@ -8,7 +8,7 @@
 const TERR = 16384;
 const tileBase = (ts, v) => v >= TERR ? v - TERR : v;
 const terrainsOf = ts => (ts && ts.terrains) || [];
-const COLL_NAMES = ['Open', 'Solid', 'Ledge', 'Hurts', 'Ladder'];
+const COLL_NAMES = ['Open', 'Solid', 'Ledge', 'Hurts', 'Ladder', 'Water'];
 const terrainOk = (ts, t) => { const c = tsCols(ts); return t >= 0 && t % c + 1 < c && t + 2 * c + 1 < tsCount(ts); };
 
 // Which quarter of the template each corner of a cell shows, in half tiles. Beyond the room, ground goes on.
@@ -36,10 +36,12 @@ function expandTiles(ts, rooms, compact) {
   const F = compact ? ts.frames.length : 1, tw = ts.tile.w, th = ts.tile.h, cols = tsCols(ts), n = tsCount(ts), pics = Array.from({ length: F }, (_, f) => composite(f, { float: false }, ts)), keys = new Map(), list = [], kind = ts.tileProps || {};
   const blank = t => { const X = (t % cols) * tw, Y = Math.floor(t / cols) * th; return !kind[t] && pics.every(p => { for (let y = 0; y < th && Y + y < ts.h; y++) for (let x = 0; x < tw; x++) if (p[(Y + y) * ts.w + X + x] >>> 24) return false; return true; }); };
   const add = (k, t, q) => { let i = keys.get(k); if (i === undefined) { i = !q && compact && blank(t) ? -1 : list.push({ t, q }) - 1; keys.set(k, i); } return i; }; if (!compact) for (let t = 0; t < n; t++) add(t, t, null);
+  const flows = compact ? terrainsOf(ts).filter(q => q.flow && terrainOk(ts, q.t)) : [], INSIDE = [2, 4, 1, 4, 2, 3, 1, 3]; // the cell with the same ground all around
   const maps = new Map(rooms.map(a => [a.id, Int16Array.from(a.tiles, (v, i) => { if (v < 0) return -1; if (v < TERR) return v < n ? add(v, v, null) : -1; const t = v - TERR; if (!terrainOk(ts, t)) return -1; const q = quarters(a, i % a.cols, (i / a.cols) | 0, v); return add(v + ':' + q.join(''), t, q); })]));
+  const flow = flows.flatMap(q => { const mine = list.flatMap((c, i) => c.q && c.t === q.t ? [i] : []); if (!mine.length) return []; const base = add(TERR + q.t + ':' + INSIDE.join(''), q.t, INSIDE); return [...new Set([...mine, base])].map(i => [i, base, q.flow]); });
   const C = compact ? clamp(list.length, 1, 16) : cols, W = compact ? C * tw : ts.w, Ht = Math.max(Math.ceil(list.length / C) * th, compact ? th : ts.h), arr = new Uint32Array(W * Ht * F); if (!compact) arr.set(pics[0]);
   for (let f = 0; f < F; f++) { const o = arr.subarray(f * W * Ht, (f + 1) * W * Ht); list.forEach((c, i) => copyCell(pics[f], ts.w, ts, c.t, c.q, o, W, (i % C) * tw, Math.floor(i / C) * th, Ht)); }
-  return { arr, w: W, h: Ht, cols: C, n: list.length, kinds: list.map(c => kind[c.t] || null), at: a => maps.get(a.id), ...(F > 1 ? { durs: ts.frames.map(f => Math.max(16, f.dur || 100)) } : {}) };
+  return { arr, w: W, h: Ht, cols: C, n: list.length, kinds: list.map(c => kind[c.t] || null), at: a => maps.get(a.id), ...(flow.length ? { flow } : {}), ...(F > 1 ? { durs: ts.frames.map(f => Math.max(16, f.dur || 100)) } : {}) };
 }
 // A small patch of finished ground, for buttons and previews.
 function terrainThumb(ts, t, shape = ['##', '##'], src) {
@@ -66,8 +68,10 @@ function drawTerrainMarks(ctx) { // in the tileset: which six tiles belong toget
 /* ---------- making ground ---------- */
 const GROUNDS = {
   Grass: { edge: 'turf', body: 'soil', c: ['5fae4a', '8a5a3c'], solid: 1, behind: ['0a98da', '63c74d'] }, Rock: { edge: 'lip', body: 'cobble', c: ['a9b4cc', '6b7690'], solid: 1, behind: ['262b44', '5a6988'] }, Brick: { edge: 'cap', body: 'brick', c: ['d8956a', 'a8553c'], solid: 1, behind: ['3a4466', 'c28569'] }, Sand: { edge: 'lip', body: 'grain', c: ['f4dba0', 'dcae6c'], solid: 1, behind: ['0a98da', 'ead4aa'] },
-  Snow: { edge: 'turf', body: 'cobble', c: ['f2f7ff', '7d90b8'], solid: 1, behind: ['8b9bb4', 'c0cbdc'] }, Wood: { edge: 'cap', body: 'plank', c: ['c98f56', '9a6239'], solid: 1, behind: ['3a4466', 'b86f50'] }, Metal: { edge: 'lip', body: 'panel', c: ['c3cede', '7a879e'], solid: 1, behind: ['262b44', '8b9bb4'] }, Path: { edge: 'soft', body: 'grain', c: ['d9b07a', 'c69a63'], solid: 0 }, Water: { edge: 'shore', body: 'wave', c: ['c8f0ff', '3f8fd4'], solid: 1 }, Lava: { edge: 'shore', body: 'wave', c: ['ffd34d', 'e0432f'], solid: 0, kind: 'hurt' },
+  Snow: { edge: 'turf', body: 'cobble', c: ['f2f7ff', '7d90b8'], solid: 1, behind: ['8b9bb4', 'c0cbdc'] }, Wood: { edge: 'cap', body: 'plank', c: ['c98f56', '9a6239'], solid: 1, behind: ['3a4466', 'b86f50'] }, Metal: { edge: 'lip', body: 'panel', c: ['c3cede', '7a879e'], solid: 1, behind: ['262b44', '8b9bb4'] }, Path: { edge: 'soft', body: 'grain', c: ['d9b07a', 'c69a63'], solid: 0 }, Water: { edge: 'shore', body: 'wave', c: ['c8f0ff', '3f8fd4'], solid: 1, flow: 1, side: 'water' }, Lava: { edge: 'shore', body: 'wave', c: ['ffd34d', 'e0432f'], solid: 0, kind: 'hurt', flow: 1 },
 };
+// What a ground does by itself. Water seen from the side is there to swim in; seen from above it is in the way.
+const groundKind = (g, side) => side && g.side || g.kind || (g.solid ? 'solid' : null);
 const nearest = (c, list) => list.reduce((b, p) => { const d = q => (R(q) - R(c)) ** 2 * 3 + (G(q) - G(c)) ** 2 * 4 + (B(q) - B(c)) ** 2 * 2; return d(p) < d(b) ? p : b; }, list[0]);
 // Lighter and darker neighbors, taken from the project's own palette so the ground belongs to the picture.
 function tones(c) {
@@ -75,8 +79,8 @@ function tones(c) {
   const find = (want, ok) => { const q = pal.filter(ok); return q.length ? q.reduce((b, p) => far(p, want) < far(b, want) ? p : b) : null; }; const dark = find(l * .66, p => luma(p) < l - 8) || pack(R(c) * .66 | 0, G(c) * .66 | 0, B(c) * .7 | 0), light = find(Math.min(250, l * 1.28 + 14), p => luma(p) > l + 8) || pack(Math.min(255, R(c) * 1.2 + 14) | 0, Math.min(255, G(c) * 1.2 + 14) | 0, Math.min(255, B(c) * 1.2 + 10) | 0);
   return { l: light, m: c, d: dark, x: find(l * .36, p => luma(p) < luma(dark) - 6) || dark };
 }
-function groundPixels(tw, th, style, top, body, seed = 1) { // the six tiles, as one picture 2 tiles wide and 3 high
-  const W = tw * 2, out = new Uint32Array(W * th * 3), t = tones(top), b = tones(body), k = Math.max(1, Math.round(Math.min(tw, th) / 16)), S_ = GROUNDS[style], n2 = (x, y, q = 0) => { let v = Math.imul(x + 101, 374761393) ^ Math.imul(y + 57, 668265263) ^ Math.imul(seed * 131 + q, 1274126177); v = Math.imul(v ^ v >>> 13, 1103515245); return ((v ^ v >>> 16) >>> 0) / 4294967296; }, mod = (a, m) => ((a % m) + m) % m;
+function groundPixels(tw, th, style, top, body, seed = 1, side = false) { // the six tiles, as one picture 2 tiles wide and 3 high
+  const W = tw * 2, out = new Uint32Array(W * th * 3), t = tones(top), b = tones(body), k = Math.max(1, Math.round(Math.min(tw, th) / 16)), S_ = side && GROUNDS[style].flow ? { ...GROUNDS[style], edge: 'surface' } : GROUNDS[style], n2 = (x, y, q = 0) => { let v = Math.imul(x + 101, 374761393) ^ Math.imul(y + 57, 668265263) ^ Math.imul(seed * 131 + q, 1274126177); v = Math.imul(v ^ v >>> 13, 1103515245); return ((v ^ v >>> 16) >>> 0) / 4294967296; }, mod = (a, m) => ((a % m) + m) % m;
   const seeds = Array.from({ length: Math.max(4, Math.round(tw * th / (k * k) / 34)) }, (_, i) => [n2(i, 3) * tw, n2(i, 4) * th, n2(i, 5)]), wrapD = (d, m) => { d = Math.abs(d) % m; return Math.min(d, m - d); };
   const inside = (x, y, odd) => { // the material itself, repeating every tile
     const X = mod(x, tw), Y = mod(y, th), u = Math.floor(X / k), v = Math.floor(Y / k), Wk = Math.max(1, Math.floor(tw / k)), Hk = Math.max(1, Math.floor(th / k));
@@ -90,7 +94,8 @@ function groundPixels(tw, th, style, top, body, seed = 1) { // the six tiles, as
   };
   const cell = (tx, ty, f) => { for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const c = f(x, y); if (c != null) out[(ty * th + y) * W + tx * tw + x] = c; } }, INF = 999;
   const paint = (x, y, dl, dr, dt, db, odd) => { // distances to the open air on each side, in pixels
-    const e = S_.edge, round = (e === 'soft' || e === 'shore' ? 5 : e === 'cap' || S_.body === 'panel' ? 0 : 2) * k, sx = Math.min(dl, dr), c1 = (h_, v_) => h_ + v_ < round || (round > 3 * k && h_ < round && v_ < round && Math.hypot(round - h_ - .5, round - v_ - .5) > round); if (c1(sx, dt) || c1(sx, db)) return 0;
+    const e = S_.edge, round = (e === 'soft' || e === 'shore' ? 5 : e === 'cap' || e === 'surface' || S_.body === 'panel' ? 0 : 2) * k, sx = Math.min(dl, dr), c1 = (h_, v_) => h_ + v_ < round || (round > 3 * k && h_ < round && v_ < round && Math.hypot(round - h_ - .5, round - v_ - .5) > round); if (c1(sx, dt) || c1(sx, db)) return 0;
+    if (e === 'surface') return dt < k ? t.l : dt < 2 * k ? t.m : inside(x, y, odd); // from the side only the top of it shows
     if (e === 'soft') { const d = Math.min(sx, dt, db) + (n2(x, y, 3) > .5 ? k : 0); return d < k ? (n2(x, y, 4) > .45 ? b.d : 0) : d < 2 * k ? b.d : inside(x, y, odd); }
     if (e === 'shore') { const d = Math.min(sx, dt, db) + (n2(Math.floor(x / k / 2), Math.floor(y / k / 2), 5) > .6 ? k : 0); return d < k ? t.d : d < 3 * k ? t.m : d < 4 * k ? b.l : inside(x, y, odd); }
     const tuft = e === 'turf' ? (3 + [0, 1, 2, 1, 0, 2, 3, 1][mod(Math.floor(x / k) + (n2(Math.floor(mod(x, tw) / k / 4), 1, 7) > .5 ? 1 : 0), 8)]) * k : e === 'cap' ? Math.max(3, Math.round(th / k / 5)) * k : 2 * k;
@@ -98,7 +103,7 @@ function groundPixels(tw, th, style, top, body, seed = 1) { // the six tiles, as
     if (sx < k || db < k) return b.x; if (S_.body !== 'brick' && S_.body !== 'plank' && (dr < 2 * k || db < 3 * k)) return b.d; return inside(x, y, odd);
   };
   cell(0, 0, (x, y) => paint(x, y, INF, INF, INF, INF, 1));
-  cell(1, 0, (x, y) => { const h_ = x < tw >> 1 ? x : tw - 1 - x, v_ = y < th >> 1 ? y : th - 1 - y, up = y < th >> 1; if (S_.edge === 'shore') { const d = Math.hypot(h_, v_); return d < 1.5 * k ? t.d : d < 3.4 * k ? t.m : inside(x, y); } if (S_.edge === 'soft') return h_ + v_ < 2 * k ? b.d : inside(x, y); if (h_ < k && v_ < (up ? 3 : 1) * k) return b.x; if (up && S_.edge === 'turf' && h_ < 2 * k && v_ < 2 * k) return t.d; return inside(x, y); });
+  cell(1, 0, (x, y) => { const h_ = x < tw >> 1 ? x : tw - 1 - x, v_ = y < th >> 1 ? y : th - 1 - y, up = y < th >> 1; if (S_.edge === 'surface') return inside(x, y); if (S_.edge === 'shore') { const d = Math.hypot(h_, v_); return d < 1.5 * k ? t.d : d < 3.4 * k ? t.m : inside(x, y); } if (S_.edge === 'soft') return h_ + v_ < 2 * k ? b.d : inside(x, y); if (h_ < k && v_ < (up ? 3 : 1) * k) return b.x; if (up && S_.edge === 'turf' && h_ < 2 * k && v_ < 2 * k) return t.d; return inside(x, y); });
   for (const tx of [0, 1]) for (const ty of [0, 1]) cell(tx, ty + 1, (x, y) => paint(x, y, tx ? INF : x, tx ? tw - 1 - x : INF, ty ? INF : y, ty ? th - 1 - y : INF)); return out;
 }
 // Room for a block of new tiles: the first free spot, or new rows below. Undo gives everything back in one step.
@@ -115,19 +120,21 @@ function addTiles(ts, w, hh, px, fn, label) { // px: picture of w × hh tiles; f
 const tsState = ts => ({ w: ts.w, h: ts.h, tile: { ...ts.tile }, layers: ts.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), tileProps: { ...(ts.tileProps || {}) }, terrains: clone(ts.terrains) || [] });
 function putTsState(ts, s) { ts.w = s.w; ts.h = s.h; ts.tile = { ...s.tile }; ts.layers = s.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })); ts.tileProps = { ...s.tileProps }; ts.terrains = clone(s.terrains); if (ts === doc) { cur.layer = clamp(cur.layer, 0, ts.layers.length - 1); sel = null; } }
 
+// Seen from the side? By the open room, or else the rooms that use these tiles.
+const tilesSide = ts => { const r = doc && doc.kind === 'map' && tsOf(doc) === ts ? [doc] : roomsOf().filter(r => r.tilesetId === ts.id); return r.length ? r.some(r => seenFrom(r) === 'side') : (gameOf().view || 'side') === 'side'; };
 function terrainDialog(ts) {
   return dialog((box, close) => {
     const st = { style: 'Grass', seed: 1, top: 0, body: 0 }, pal = project.palette.filter(c => A(c) === 255), c = h('canvas', { class: 'groundView' }), shape = ['.........', '.####....', '.######..', '.#######.', '.##..###.', '.........'], tw = ts.tile.w, th = ts.tile.h;
     const reset = () => { const g = GROUNDS[st.style]; st.top = nearest(fromHex(g.c[0]), pal); st.body = nearest(fromHex(g.c[1]), pal); if (st.top === st.body) { const q = tones(st.body); st.top = q.l; } };
-    const show = () => { const px = groundPixels(tw, th, st.style, st.top, st.body, st.seed), fake = { tile: ts.tile, w: tw * 2, h: th * 3 }; arrToCanvas(null, shape[0].length * tw, shape.length * th, c); c.getContext('2d').drawImage(terrainThumb(fake, 0, shape, px), 0, 0); };
+    const side = tilesSide(ts), show = () => { const px = groundPixels(tw, th, st.style, st.top, st.body, st.seed, side), fake = { tile: ts.tile, w: tw * 2, h: th * 3 }; arrToCanvas(null, shape[0].length * tw, shape.length * th, c); c.getContext('2d').drawImage(terrainThumb(fake, 0, shape, px), 0, 0); };
     const sws = key => h('div', { class: 'swRow' }, pal.map(p => { const b = h('button', { class: 'sw' + (st[key] === p ? ' cur' : ''), style: `background:${css(shown(p))}`, 'aria-label': hex(p) }); b.onclick = () => { st[key] = p; draw(); }; return b; }));
     const a = h('div', {}), draw = () => { a.innerHTML = ''; a.append(segField(Object.keys(GROUNDS).map(k => [k, k]), st.style, v => { st.style = v; reset(); draw(); }), h('div', { class: 'f' }, h('span', {}, 'Surface'), sws('top')), h('div', { class: 'f' }, h('span', {}, 'Inside'), sws('body'))); show(); requestAnimationFrame(() => a.querySelectorAll('.swRow').forEach(r => { const q = r.querySelector('.cur'); if (q) r.scrollLeft = q.offsetLeft - r.offsetLeft - r.clientWidth / 2 + q.offsetWidth / 2; })); }; reset(); draw();
     box.append(h('h3', {}, 'New ground'), h('p', {}, 'Paint it in a room and it finishes its own edges. Every pixel stays yours: draw on it in the room or in the tileset.'), c, a,
-      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn', onclick: () => { st.seed++; show(); } }, 'Vary'), h('button', { class: 'btn pri', onclick: () => close({ ...st, px: groundPixels(tw, th, st.style, st.top, st.body, st.seed) }) }, 'Add')));
+      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn', onclick: () => { st.seed++; show(); } }, 'Vary'), h('button', { class: 'btn pri', onclick: () => close({ ...st, px: groundPixels(tw, th, st.style, st.top, st.body, st.seed, side) }) }, 'Add')));
   });
 }
 async function newTerrain(ts = tsOf(doc) || doc) {
-  const r = await terrainDialog(ts); if (!r) return; const g = GROUNDS[r.style], t = addTiles(ts, 2, 3, r.px, t => { ts.terrains = [...terrainsOf(ts), { t, name: r.style }]; ts.tileProps = { ...(ts.tileProps || {}) }; const k = g.kind || (g.solid ? 'solid' : null); if (k) ts.tileProps[t] = k; }, 'New ground'); if (t < 0) return;
+  const r = await terrainDialog(ts); if (!r) return; const g = GROUNDS[r.style], t = addTiles(ts, 2, 3, r.px, t => { ts.terrains = [...terrainsOf(ts), { t, name: r.style, ...(g.flow ? { flow: g.flow } : {}) }]; ts.tileProps = { ...(ts.tileProps || {}) }; const k = groundKind(g, tilesSide(ts)); if (k) ts.tileProps[t] = k; }, 'New ground'); if (t < 0) return;
   if (doc.kind === 'map') { S.tileIdx = TERR + t; S.tileMode = 'paint'; saveS(); setTool('tiles'); toast('Drag across the room to paint it'); } else refreshAll(); dirty();
 }
 async function newTile(ts = tsOf(doc) || doc) { // an empty tile of your own, opened large
@@ -157,8 +164,13 @@ async function resizeRoom() {
   const a = doc, r = await ask('Room size', [{ key: 'c', label: 'Tiles across', type: 'number', value: a.cols, min: 1, max: 256 }, { key: 'r', label: 'Tiles down', type: 'number', value: a.rows, min: 1, max: 256 }, { key: 'x', label: 'Add or remove at the', type: 'select', value: 'r', options: [['l', 'Left'], ['r', 'Right']] }, { key: 'y', label: 'And at the', type: 'select', value: 't', options: [['t', 'Top'], ['b', 'Bottom']] }], 'Resize'); if (!r) return;
   const dc = r.c - a.cols, dr = r.r - a.rows; if ((dc || dr) && growRoom(a, r.x === 'l' ? dc : 0, r.y === 't' ? dr : 0, r.x === 'r' ? dc : 0, r.y === 'b' ? dr : 0)) homeView();
 }
+const FLOWS = ['not at all', 'like waves', 'to the left', 'to the right', 'down, like a waterfall', 'up'];
+function setFlow(ts, q, i) { // seen in the game: the shore stays, the inside travels
+  if (i === (q.flow || 0)) return; const before = tsState(ts); ts.terrains = terrainsOf(ts).map(x => { if (x !== q) return x; const { flow, ...rest } = x; return i ? { ...rest, flow: i } : rest; }); pushUndo({ type: 'ts', aid: ts.id, stay: true, before, after: tsState(ts) }, q.name + ' moves ' + FLOWS[i]); dirty(); buildPalette(); scheduleSave(); toast(i ? q.name + ' moves ' + FLOWS[i] + '. Tap ▶ to see it.' : q.name + ' lies still');
+}
 function terrainMenu(ts, q) {
   menu(q.name, [{ label: 'Edit its six tiles', fn: () => editTile(ts, q.t) }, { label: 'What it does: ' + COLL_NAMES[COLL.indexOf((ts.tileProps || {})[q.t] || null)] + '…', fn: () => menu(q.name + ' is…', COLL.map((k, i) => ({ label: COLL_NAMES[i], fn: () => { setCollision(ts, q.t, k); buildOpts(); } }))) },
+    { label: 'How it moves: ' + FLOWS[q.flow || 0] + '…', fn: () => menu(q.name + ' moves…', FLOWS.map((s, i) => ({ label: (i === (q.flow || 0) ? '✓ ' : '') + s, fn: () => setFlow(ts, q, i) }))) },
     { label: 'Rename…', fn: async () => { const r = await ask('Rename ground', [{ key: 'n', label: 'Name', value: q.name }]); if (r && r.n.trim()) { q.name = r.n.trim(); scheduleSave(); buildPalette(); } } },
     { label: 'Use its tiles one by one instead', fn: () => { const before = tsState(ts); ts.terrains = terrainsOf(ts).filter(x => x !== q); for (const r of roomsOf()) if (r.tilesetId === ts.id && r.tiles.includes(TERR + q.t)) { toast('Rooms still use it. Erase it there first.'); putTsState(ts, before); return; } pushUndo({ type: 'ts', aid: ts.id, stay: true, before, after: tsState(ts) }, 'Split ground'); S.tileIdx = q.t; refreshAll(); scheduleSave(); } }]);
 }

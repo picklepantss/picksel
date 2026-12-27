@@ -4,8 +4,8 @@
 
 /* ---------- which situations there are ---------- */
 function playerNeeds() { // what the game asks of its player somewhere
-  const t = JSON.stringify([project.assets.map(a => [a.role, a.rules, a.game, (a.objects || []).map(o => [o.p, o.r])]), gameOf().rules]), gives = k => t.includes(`"what":"${k}"`);
-  return { wall: gives('wall'), dash: gives('dash'), swing: gives('swing'), shoot: gives('shoot'), push: t.includes('"does":"push"'), ladder: project.assets.some(a => a.kind === 'tileset' && Object.values(a.tileProps || {}).includes('ladder')) };
+  const t = JSON.stringify([project.assets.map(a => [a.role, a.rules, a.game, (a.objects || []).map(o => [o.p, o.r])]), gameOf().rules]), gives = k => t.includes(`"what":"${k}"`), tiles = k => project.assets.some(a => a.kind === 'tileset' && roomsOf().some(r => r.tilesetId === a.id && r.tiles.some(v => v >= 0 && (a.tileProps || {})[tileBase(a, v)] === k)));
+  return { wall: gives('wall'), dash: gives('dash'), swing: gives('swing'), shoot: gives('shoot'), push: t.includes('"does":"push"'), ladder: tiles('ladder'), swim: tiles('water') };
 }
 const WAY_WORDS = [['d', 'down', 'down'], ['u', 'up', 'up'], ['s', 'sideways', 'side']];
 // → [{m: what the engine calls it, face, label, tag: the name it gets}]
@@ -13,7 +13,7 @@ function movesFor(a, p, side) {
   const out = [], k = p.k, w = playerNeeds(), add = (m, label, tag, face = '') => out.push({ m, label, tag, face }), all = (m, label, tag) => side ? add(m, label, tag) : WAY_WORDS.forEach(([f, word, t]) => add(m, label + ' ' + word, tag + ' ' + t, f));
   if (k === 'player') {
     if (side) add('idle', 'Stands', 'Idle'); all('run', side ? 'Runs' : 'Walks', side ? 'Run' : 'Walk'); if (side) { add('jump', 'Jumps', 'Jump'); add('fall', 'Falls', 'Fall'); if (w.ladder) add('climb', 'Climbs', 'Climb'); if (p.wall || w.wall) add('wall', 'On a wall', 'Wall'); }
-    if (w.push) all('push', 'Pushes', 'Push'); if (p.attack || w.swing || w.shoot) all('attack', p.attack === 'shoot' || (!p.attack && !w.swing) ? 'Shoots' : 'Strikes', 'Attack'); if (p.dash || w.dash) all('dash', 'Dashes', 'Dash');
+    if (w.swim) all('swim', 'Swims', 'Swim'); if (w.push) all('push', 'Pushes', 'Push'); if (p.attack || w.swing || w.shoot) all('attack', p.attack === 'shoot' || (!p.attack && !w.swing) ? 'Shoots' : 'Strikes', 'Attack'); if (p.dash || w.dash) all('dash', 'Dashes', 'Dash');
     add('hurt', 'Is hurt', 'Hurt'); add('die', 'Is beaten', 'Die'); if (!side) all('idle', 'Looks', 'Idle');
   } else if (k === 'enemy' || k === 'hazard') {
     const goes = p.move && p.move !== 'still', hops = side && p.move === 'hop'; if (!goes || p.move === 'chase' || p.move === 'hop') add('idle', goes ? 'Waits' : 'Stands', 'Idle'); if (hops) add('jump', 'Hops', 'Jump'); else if (goes) all('run', p.move === 'fly' ? 'Flies' : 'Walks', p.move === 'fly' ? 'Move' : 'Walk');
@@ -39,7 +39,7 @@ function movesOf(a, p, side) {
   const list = movesFor(a, p, side), had = new Set(list.map(q => moveNow(a, q, side)).filter(n => n.own && n.tag).map(n => n.tag)); return [list, a.tags.filter(t => !had.has(t)).map(t => ({ m: tagKey(t.name), face: '', label: t.name, tag: t.name, free: true }))];
 }
 const movements = { // what suits it, the likeliest first
-  run: (b, p) => p.move === 'fly' ? ['flap', 'float', 'wave', 'hop', 'sway', 'spin'] : b.tall ? ['walk', 'hop', 'sway', 'float', 'roll', 'wave'] : ['hop', 'walk', 'float', 'roll', 'wave', 'flap'], jump: b => b.tall ? ['leap', 'drop', 'spin', 'roll', 'boing'] : ['boing', 'leap', 'spin', 'roll'], fall: () => ['drop', 'leap', 'roll'], climb: () => ['climb', 'walk', 'sway'], wall: () => ['cling', 'drop'], push: () => ['shove', 'walk', 'hop'],
+  run: (b, p) => p.move === 'fly' ? ['flap', 'float', 'wave', 'hop', 'sway', 'spin'] : b.tall ? ['walk', 'hop', 'sway', 'float', 'roll', 'wave'] : ['hop', 'walk', 'float', 'roll', 'wave', 'flap'], jump: b => b.tall ? ['leap', 'drop', 'spin', 'roll', 'boing'] : ['boing', 'leap', 'spin', 'roll'], fall: () => ['drop', 'leap', 'roll'], climb: () => ['climb', 'walk', 'sway'], wall: () => ['cling', 'drop'], push: () => ['shove', 'walk', 'hop'], swim: () => ['paddle', 'walk', 'float', 'wave', 'sway'],
   attack: () => ['strike', 'spin', 'leap', 'pulse', 'roll'], dash: () => ['rush', 'spin', 'roll'], hurt: () => ['flinch', 'shake', 'pulse'], die: () => ['flat', 'dust', 'spin', 'roll', 'flinch'], off: () => ['breathe', 'float', 'sway'], talk: () => ['breathe', 'pulse', 'sway', 'shake'],
   on: (b, p) => p.k === 'switch' ? ['press', 'pulse', 'shake', 'spin'] : p.k === 'spring' ? ['boing', 'press', 'shake'] : p.does === 'gate' ? ['raise', 'dust', 'flat'] : p.does === 'crumble' ? ['shake', 'dust', 'flat'] : ['wave', 'spin', 'pulse', 'boing'],
   idle: (b, p) => p.k === 'pickup' ? ['spin', 'float', 'pulse', 'sway', 'roll', 'breathe'] : p.k === 'player' || p.k === 'talk' ? ['breathe', 'sway', 'float', 'pulse', 'hop'] : ['breathe', 'sway', 'wave', 'float', 'pulse', 'spin', 'flap', 'hop', 'roll'],

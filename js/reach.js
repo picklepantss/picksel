@@ -4,7 +4,7 @@
    everywhere on their way, enemies are gone, powers are already found. So "out of reach" means: not by any of the usual ways.
    No DOM and nothing from outside, so it can run in a worker, away from the finger. */
 function pickselReach(PK) {
-  const KEYS = ['x', 'y', 'vx', 'vy', 'rx', 'ry', 'lock', 'buf', 'cool', 'swing', 'pushing', 'dash', 'dashes', 'climb', 'grip', 'rise', 'air', 'ground', 'left', 'flip', 'face', 'inv', 'pain', 'cool2', 'going'], LIFE = 1e6;
+  const KEYS = ['x', 'y', 'vx', 'vy', 'rx', 'ry', 'lock', 'buf', 'cool', 'swing', 'pushing', 'dash', 'dashes', 'climb', 'grip', 'rise', 'air', 'ground', 'left', 'flip', 'face', 'inv', 'pain', 'cool2', 'going', 'wet'], LIFE = 1e6;
   const roleOf = (pack, o) => { const s = pack.sprites[o.s] || {}, k = (o.p && o.p.k) || (s.role || {}).k || 'scenery'; return { ...(PK.ROLES[k] || {}), ...s.role, ...o.p, k }; };
   const deep = (rules, f) => { const go = l => (l || []).forEach(a => { f(a); if (a.o) a.o.forEach(q => go(q.do)); }); (rules || []).forEach(r => { go(r.do); go(r.el); }); };
   const quiet = pack => ({ ...pack, calm: 1, lives: 0, rules: [], songs: [], sounds: [], sprites: pack.sprites.map(s => ({ ...s, rules: [] })), rooms: pack.rooms.map(r => ({ ...r, rules: [], objs: r.objs.map(o => ({ ...o, r: null })) })) });
@@ -67,8 +67,9 @@ function pickselReach(PK) {
       const even = keys.even || 0;
       for (let t = from; t < from + 420; t++) {
         const vy = h.vy, I = keys(t); if (!step(I)) return; if (h.climb) return hang(); if (h.ground) return stand();
-        if (t >= even && !(t & 1) && !(h.lock > 0) && !(h.dash > 0)) { const k = (((((Math.round(h.y / tiny) + 4096) * 65536 + Math.round(h.x / tiny) + 256) * 64 + Math.round(h.vy * 32 / U) + 32) * 32 + Math.round(h.vx * 32 / U) + 16) * 8 + h.left * 2 + h.dashes) * 4 + (I.l ? 1 : I.r ? 2 : 0) + (I.u ? 3 : 0); if (flown.has(k)) return; flown.add(k); }
+        if (t >= even && !(t & 1) && !(h.lock > 0) && !(h.dash > 0)) { const k = (((((Math.round(h.y / tiny) + 4096) * 65536 + Math.round(h.x / tiny) + 256) * 64 + Math.round(h.vy * 32 / U) + 32) * 32 + Math.round(h.vx * 32 / U) + 16) * 8 + h.left * 2 + h.dashes) * 20 + (I.l ? 1 : I.r ? 2 : 0) + (I.u ? 3 : I.d ? 6 : 0) + (h.wet ? 9 : 0); if (flown.has(k)) return; flown.add(k); }
         if (h.vy < -.5 && h.vy < vy - .8 && !I.a && node('s' + Math.round(h.x / half) + ':' + Math.round(h.y / half), thrown)) return; // a spring
+        if (h.wet && !(t & 3)) { const top = h.air < 2; node((top ? 'o' : 'w') + Math.round(h.x / (top ? half : U)) + ':' + Math.round(h.y / U), swim); continue; }
         if (t % 5) continue; if (rung() && node('r' + Math.floor(h.x / R.tw) + ':' + Math.round(h.y / half), s => { back(s); fly(() => ({ u: 1 })); })) continue;
         const can = h.vy > -1 && (h.left > 0 || (a.dash && h.dashes > 0)), wall = a.wall && h.air > 6 && (h.grip || !w.hero.ground && touching()); if (can || wall) { const k = ':' + h.left + h.dashes + (wall || 0); maybe('a' + Math.round(h.x / half) + ':' + Math.round(h.y / half) + k, 'A' + Math.round(h.x / U) + ':' + Math.round(h.y / U) + k, s => air(s, wall)); }
       }
@@ -90,6 +91,9 @@ function pickselReach(PK) {
       if (wall) for (const q of [wall, -wall, 0]) { back(s); fly(late(rise, t => dir(t < 1 ? wall : q, { a: t < rise ? 1 : 0 }))); }
       if (s[KEYS.indexOf('left')] > 0 && a.jump > 0) for (const q of a.auto ? [1] : [-1, 0, 1]) { back(s); fly(turn(q, 999, q)); }
       if (a.dash && s[KEYS.indexOf('dashes')] > 0) for (const q of a.auto ? [1] : [-1, 1]) { back(s); if (step(dir(q))) { const e = snap(); back(e); fly(late(1, t => dir(q, { c: t < 1 ? 1 : 0 }))); } }
+    }
+    function swim(s) { // up, down and along, and from the top a jump
+      for (const q of a.auto ? [1] : [-1, 0, 1]) { for (const I of [{ u: 1 }, { d: 1 }, {}]) { back(s); fly(() => dir(q, { ...I })); } if (a.jump > 0) { back(s); fly(turn(q, 999, q)); if (q) { back(s); fly(turn(0, rise, q)); } } }
     }
     function thrown(s) { for (const q of a.auto ? [1] : [-1, 0, 1]) { back(s); fly(() => dir(q)); if (q) { back(s); fly(late(24, t => dir(t < 24 ? 0 : q))); } } }
     function ladder(s) {

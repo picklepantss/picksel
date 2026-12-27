@@ -22,8 +22,8 @@ function pickselEngine() {
     zone: {},
   };
   // Clip names people use for what a thing does, and what stands in while there is none.
-  const CLIPS = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall'], climb: ['climb'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide'], push: ['push'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead'], on: ['on', 'open', 'active'], off: ['off', 'closed'], talk: ['talk'] };
-  const ALSO = { fall: ['jump'], climb: ['run', 'walk'], wall: ['fall', 'jump'], push: ['run', 'walk'], die: ['hurt'], off: ['idle'], talk: ['idle'] };
+  const CLIPS = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall'], climb: ['climb'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide'], push: ['push'], swim: ['swim'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead'], on: ['on', 'open', 'active'], off: ['off', 'closed'], talk: ['talk'] };
+  const ALSO = { fall: ['jump'], climb: ['run', 'walk'], wall: ['fall', 'jump'], push: ['run', 'walk'], swim: ['run', 'walk', 'jump'], die: ['hurt'], off: ['idle'], talk: ['idle'] };
   const SAY = {}; for (const m in CLIPS) SAY[m] = CLIPS[m].concat(ALSO[m] || []);
   const ONCE = { attack: 1, hurt: 1, die: 1, on: 1 }, WAYS = { u: ['up', 'back', 'north'], d: ['down', 'front', 'south'], s: ['side', 'right', 'east'] };
   const key = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -36,7 +36,7 @@ function pickselEngine() {
   /* Which pictures show it: the way it faces first, then the movement alone, then what comes closest. The editor asks the same question.
      → [clip name, or '*' for all the unnamed and '.' for the first of them · only its first picture · found under its own name] */
   function clipFor(s, m, side, face) {
-    const k = m + (side ? '' : ' ' + face), had = s.looks[k]; if (had) return had; const c = s.clip, dir = side ? [] : WAYS[face] || WAYS.s, moving = m === 'run' || m === 'climb' || m === 'push';
+    const k = m + (side ? '' : ' ' + face), had = s.looks[k]; if (had) return had; const c = s.clip, dir = side ? [] : WAYS[face] || WAYS.s, moving = m === 'run' || m === 'climb' || m === 'push' || m === 'swim';
     const turned = (l, ways = dir) => { for (const n of l) for (const d of ways) { if (c[n + '-' + d]) return n + '-' + d; if (c[d + '-' + n]) return d + '-' + n; } return null; }, other = l => side ? null : turned(l, WAYS.d) || turned(l, WAYS.s) || turned(l, WAYS.u); // legs that move the wrong way beat legs that do not move
     const own = m => { const l = SAY[m] || [m]; return turned(l) || (m === 'idle' ? turned(SAY.run) : null) || l.find(n => c[n]) || (m === 'run' || m === 'idle' || m === 'push' ? dir.find(d => c[d]) : null) || null; };
     let tag = own(m), as = m; const mine = !!tag; if (!tag) tag = other(SAY[m] || [m]); if (!tag && !(moving && s.free > 1)) { tag = own('idle') || other(SAY.idle) || other(SAY.run); as = 'idle'; }
@@ -112,12 +112,14 @@ function pickselEngine() {
 
     /* ---------- moving on a grid of whole pixels ---------- */
     const wallAt = (cx, cy) => cx < 0 || cy < 0 || cx >= cols || cy >= rows ? 0 : walls[cy * cols + cx];
+    // Water: there at this height, in the middle of the body. What falls into it sinks slowly.
+    const sea = (e, y) => wallAt(Math.floor(midX(e) / tw), Math.floor(y / th)) === 5, dive = (v, to, soft = .3) => v > to ? Math.max(to, v - Math.max(G * .6, (v - to) * .12)) : Math.min(to, v + G * soft), fall = (e, most) => sea(e, midY(e)) ? dive(e.vy, 2 * U / 60) : Math.min(e.vy + G, most * U / 60);
     // The edges of a room are walls, except where a way out is set, the open sky, and real pits.
     function outside(e, x, y) {
       const X = w.R.exits || {}, me = e === w.hero;
       if (x < 0) return !(me && X.l != null); if (x + e.w > RW) return !(me && X.r != null);
       if (y < 0 && !side) return !(me && X.u != null);
-      if (y + e.h > RH) return side && pit ? false : !(me && X.d != null);
+      if (y + e.h > RH) return side && pit && !sea(e, RH - 1) ? false : !(me && X.d != null);
       return false;
     }
     function blocked(e, x, y) { // would it be inside something hard there? What is solid in the top row goes on upward, so nobody walks over the wall of a level.
@@ -190,7 +192,7 @@ function pickselEngine() {
       const from = w.room, old = w.hero, R = pack.rooms[i]; w.room = i; w.R = R; w.rt = 0; w.near = null; w.ending = null; w.fx = []; hard = [];
       side = R.view !== 'top'; w.side = side; ({ tw, th, cols, rows, w: RW, h: RH } = R); T = Math.max(tw, th);
       const ts = pack.tilesets[R.ts], props = ts ? ts.props || [] : []; walls = R.tiles ? Array.from(R.tiles, t => t < 0 ? 0 : props[t] || 0) : new Array(cols * rows).fill(0); w.walls = walls;
-      { const last = walls.slice((rows - 1) * cols), solid = last.filter(t => t === 1 || t === 2).length; pit = R.floor === 'pit' || (R.floor !== 'floor' && solid > 0 && solid < cols); }
+      { const last = walls.slice((rows - 1) * cols), solid = last.filter(t => t === 1 || t === 2 || t === 5).length; pit = R.floor === 'pit' || (R.floor !== 'floor' && solid > 0 && solid < cols); }
       const gone = goneIn(i), turned = w.turned[rid(i)] || {}; w.ents = []; w.hero = null; let spot = null;
       for (const o of R.objs) {
         if (gone[o.id]) continue;
@@ -337,6 +339,13 @@ function pickselEngine() {
         else if (P.a) { e.climb = 0; if (!I.d) jump(e, a.jump * .8); }
         else { e.vy = 0; const v = (I.d - I.u) * 4.5 * U / 60; e.vx = 0; moveX(e, want * max * .5); const b = v && moveY(e, v); e.going = v || want; if (I.d && b) e.climb = 0; e.ground = false; e.air = 0; e.left = a.jumps - 1; e.dashes = 1; if (e.climb) return; }
       }
+      // Water carries: slower, but free to go up and down. A tap on jump is a stroke, holding it (or up) rises to the top and stays there. With the head out, jump is a real jump.
+      const wet = sea(e, e.y + e.h * .55), top = wet && !sea(e, e.y); if (wet !== !!e.wet) { e.wet = wet; if (Math.abs(e.vy) > 5 * U / 60) { sfx('splash'); puff(midX(e), e.y + e.h * .5, 9, '#fff', 1.1); } }
+      if (wet) {
+        const slow = max * .6, up = I.u || I.a, to = (up ? top ? 0 : -4.2 : I.d ? 4.2 : 2) * U / 60; if (!(e.lock > 0)) e.vx += clamp(want * slow - e.vx, -slow / 8, slow / 8); e.grip = 0; e.left = a.jumps - 1; e.dashes = 1; e.air = top ? 0 : 9; e.going = want || I.u || I.a || I.d;
+        if (e.buf > 0 && a.jump > 0) { if (top) jump(e, a.jump); else { e.vy = -leap(.5); e.buf = 0; e.rise = 0; sfx('swim'); } } else e.vy = dive(e.vy, to, top && up ? 1.2 : .3);
+        if (!top && w.t % 50 === 0 && !pack.calm) w.fx.push({ x: midX(e) + dir * e.w * .3, y: e.y + 3, vx: 0, vy: -.3, n: 30, c: '#fff', up: 1 }); return drift(e);
+      }
       const acc = max / (e.ground ? 5 : 8); if (!(e.lock > 0)) e.vx += clamp(want * max * (e.pushing > 0 ? .5 : 1) - e.vx, -acc, acc);
       // Walls can be climbed, the edge of the room cannot, and neither can the sky above it.
       const grip = a.wall && !e.ground && e.y + e.h > 0 ? (e.x + e.w < RW && blocked(e, e.x + 1, e.y) ? 1 : e.x > 0 && blocked(e, e.x - 1, e.y) ? -1 : 0) : 0; e.grip = grip && want === grip && e.vy > 0 ? grip : 0;
@@ -349,7 +358,10 @@ function pickselEngine() {
       if (e.rise && !I.a && e.vy < 0) { e.vy *= .45; e.rise = 0; } if (e.vy >= 0) e.rise = 0; // let go early, jump lower
       e.vy = Math.min(e.vy + G * (e.vy > 0 ? 1.2 : 1), 21 * U / 60);
       if (P.d && e.ground && !blocked(e, e.x, e.y + 1)) { e.y++; e.air = 9; } // down through a ledge
-      if (moveX(e, e.vx)) e.vx = 0;
+      drift(e);
+    }
+    function drift(e) { // goes where it is going, and notes what it stands on
+      const a = w.abil; if (moveX(e, e.vx)) e.vx = 0;
       const vy = e.vy, b = moveY(e, vy);
       if (b) { e.vy = 0; if (vy > 0) { if (e.air > 8 && vy > G * 14) { sfx('land'); puff(midX(e), e.y + e.h, 4, '#fff', .5); } } else { e.rise = 0; if (b.k === 'block') { if (b.p.does === 'break') smash(b); fire('hit', b); } } }
       const g = e.vy >= 0 && grounded(e); e.ground = !!g;
@@ -362,7 +374,7 @@ function pickselEngine() {
       let dx = I.r - I.l, dy = I.d - I.u; if (e.swing > 6) dx = dy = 0; if (e.lock > 0) { dx = e.kx; dy = e.ky; }
       else if (dx || dy) { const keep = (e.face === 'l' && dx < 0) || (e.face === 'r' && dx > 0) || (e.face === 'u' && dy < 0) || (e.face === 'd' && dy > 0); if (!keep) e.face = dx ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 'u' : 'd'; e.flip = dx ? dx < 0 : e.flip; }
       if (P.c && a.dash && !e.dash && !(e.cool2 > 0) && (dx || dy)) { e.dash = 9; e.cool2 = 26; sfx('dash'); } if (e.cool2 > 0) e.cool2--; if (e.dash > 0) e.dash--;
-      const v = a.speed * U / 60 * (e.dash > 0 ? 2.4 : e.lock > 0 ? 1.5 : 1) / (dx && dy ? Math.SQRT2 : 1); e.going = dx || dy;
+      const v = a.speed * U / 60 * (e.dash > 0 ? 2.4 : e.lock > 0 ? 1.5 : 1) * ((e.wet = sea(e, e.y + e.h - 1)) ? .6 : 1) / (dx && dy ? Math.SQRT2 : 1); e.going = dx || dy;
       const bx = dx && moveX(e, dx * v), by = dy && moveY(e, dy * v);
       e.rise = dy < 0; e.into = dy < 0 && by || null; if (bx && !dy) corner(e, dx, 0); if (by && !dx) corner(e, 0, dy); // a thumb is never lined up exactly with a doorway
       const b = bx && bx.k === 'block' ? bx : by && by.k === 'block' ? by : null;
@@ -453,7 +465,7 @@ function pickselEngine() {
           if (p.move === 'patrol') { if (e.ground && !turn) { const probe = { ...e, x: foot, w: 1 }; turn = !blocked(probe, probe.x, e.y + 1) && !ledge(probe) && !blocked(probe, probe.x, e.y + 2); } if (turn || (moveX(e, d * sp))) e.flip = !e.flip; e.going = 1; } else e.going = 0;
         } else if (p.move === 'chase') { if (Math.abs(dx) > 3) { face(dx); const b = moveX(e, Math.sign(dx) * sp); if (b && e.ground) e.vy = -leap(1.3); } e.going = 1; }
         else if (p.move === 'hop') { if (e.ground) { e.t++; if (sees) face(dx); if (e.t > 52) { e.t = 0; e.vy = -leap(1.7); e.ground = false; } } else if (moveX(e, (e.flip ? -1 : 1) * sp * 1.5)) e.flip = !e.flip; }
-        e.vy = Math.min(e.vy + G, 20 * U / 60); if (moveY(e, e.vy)) e.vy = 0; e.ground = !!(e.vy >= 0 && grounded(e)); if (e.y > RH + 40) { drop(e); return; }
+        e.vy = fall(e, 20); if (moveY(e, e.vy)) e.vy = 0; e.ground = !!(e.vy >= 0 && grounded(e)); if (e.y > RH + 40) { drop(e); return; }
       } else if (!side && p.move !== 'still') {
         let X = 0, Y = 0;
         if ((p.move === 'chase' || p.move === 'hop') && sees) { X = Math.abs(dx) > 2 ? Math.sign(dx) : 0; Y = Math.abs(dy) > 2 ? Math.sign(dy) : 0; }
@@ -469,7 +481,7 @@ function pickselEngine() {
       const p = e.p;
       if (p.does === 'move') { if (p.ch && !w.sw[p.ch]) return; const [X, Y] = path(e, p); shove(e, e.hx + X - e.x, e.hy + Y - e.y); }
       else if (p.does === 'crumble') { if (e.tim > 0 && --e.tim === 0) { if (e.hard) { e.hard = 0; e.on = 1; e.tim = 170; sfx('step'); puff(midX(e), midY(e), 6, S[e.s].c); } else if (w.hero && hit(w.hero, e)) e.tim = 1; else { e.hard = p.thin ? 2 : 1; e.on = 0; } } }
-      else if (p.does === 'push' && side) { e.vy = Math.min(e.vy + G, 20 * U / 60); if (moveY(e, e.vy)) { e.vy = 0; } }
+      else if (p.does === 'push' && side) { e.vy = fall(e, 20); if (moveY(e, e.vy)) { e.vy = 0; } }
       else if (p.does === 'gate' && !(e.on && w.open[e.id])) { const open = p.ch ? !!w.sw[p.ch] : p.v >= 0 && met(p) && (!p.use || (w.hero && close(w.hero, e, 2))); if (open !== !!e.on) { if (open) { e.on = 1; e.hard = 0; sfx('door'); if (p.v >= 0 && p.use && !p.ch) { setVar(p.v, w.vars[p.v] - need(p)); w.open[e.id] = 1; } } else if (p.ch && !(w.hero && hit(w.hero, e))) { e.on = 0; e.hard = 1; sfx('door'); } } }
     }
     function needs(p) { const v = V[p.v] || { name: '' }, n = need(p) - w.vars[p.v]; talk((p.say || 'Needs ' + (n > 1 ? n + ' more ' : 'a ') + v.name) + '', null); sfx('clink'); }
@@ -496,7 +508,7 @@ function pickselEngine() {
     }
     function step(I = {}) {
       const J = { l: +!!I.l, r: +!!I.r, u: +!!I.u, d: +!!I.d, a: +!!I.a, b: +!!I.b, c: +!!I.c, tap: I.tap, pick: I.pick }, was = w.prev || {}, P = { a: J.a && !was.a, b: J.b && !was.b, c: J.c && !was.c, u: J.u && !was.u, d: J.d && !was.d }; w.prev = J; w.t++;
-      for (const f of w.fx) { f.x += f.vx; f.y += f.vy; f.vy += .02; f.n--; } if (w.fx.length) w.fx = w.fx.filter(f => f.n > 0);
+      for (const f of w.fx) { f.x += f.vx; f.y += f.vy; if (!f.up) f.vy += .02; f.n--; } if (w.fx.length) w.fx = w.fx.filter(f => f.n > 0);
       if (w.shake > 0) w.shake--; for (const e of w.ents) pose(e);
       if (w.fade) { if (++w.fade.n === 14 && w.fade.to) { const f = w.fade.to; w.fade = null; f(); w.fade = { n: 14 }; } if (w.fade.n >= 28) w.fade = null; if (w.fade && w.fade.n < 20) return; }
       if (w.state !== 'play') { w.end++; return; }
@@ -530,7 +542,7 @@ function pickselEngine() {
           if (b || --e.n <= 0) { if (e.mine && b && b.k) strike(b, 1, Math.sign(e.vx)); puff(midX(e), midY(e), 3, '#fff', .6); drop(e); continue; }
           if (e.mine) { const f = w.ents.find(o => o !== e && !o.hid && !o.dead && (o.k === 'enemy' || (o.k === 'switch' && o.p.how === 'hit') || (o.k !== 'player' && o.k !== 'shot' && o.rules.some(r => r.on && r.on.e === 'hit'))) && hit(e, o)); if (f) { strike(f, 1, Math.sign(e.vx)); drop(e); } }
           else if (h && !h.dead && hit(e, h)) { if (!(h.inv > 0)) hurt(1, e); drop(e); }
-        } else if (e.falls) { e.vy = Math.min(e.vy + G, 12 * U / 60); if (moveY(e, e.vy)) { e.vy = 0; } }
+        } else if (e.falls) { e.vy = fall(e, 12); if (moveY(e, e.vy)) { e.vy = 0; } }
         for (const r of e.rules) if (r.on && r.on.e === 'meet') { const o = w.ents.find(o => o.s === r.on.s && o !== e && !o.hid && !o.dead && (e.hard || o.hard ? close(e, o, 1) : hit(e, o))); const k = 'm' + r.on.s; if (o && !e[k]) fire('meet', e, r.on.s); e[k] = !!o; }
       }
       if (h && !h.dead && w.hero === h) {
@@ -552,10 +564,10 @@ function pickselEngine() {
       let m = 'idle'; if (e.play && !clipFor(sp, e.play, side, e.face)[2]) e.play = null;
       if (e.play) m = e.play;
       else if (e.dead) m = 'die'; else if (e.pain > 0) m = 'hurt';
-      else if (e.k === 'player' && side) m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.climb ? 'climb' : e.grip ? 'wall' : e.air > 3 ? (e.vy < 0 ? 'jump' : 'fall') : e.pushing > 0 ? 'push' : Math.abs(e.vx) > .2 ? 'run' : 'idle';
-      else if (e.k === 'player' || e.k === 'enemy' || e.k === 'hazard') m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.k === 'enemy' && side && e.p.move === 'hop' && !e.ground ? 'jump' : e.pushing > 0 ? 'push' : e.going ? 'run' : 'idle';
+      else if (e.k === 'player' && side) m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.climb ? 'climb' : e.wet && !e.ground ? 'swim' : e.grip ? 'wall' : e.air > 3 ? (e.vy < 0 ? 'jump' : 'fall') : e.pushing > 0 ? 'push' : Math.abs(e.vx) > .2 ? 'run' : 'idle';
+      else if (e.k === 'player' || e.k === 'enemy' || e.k === 'hazard') m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.k === 'enemy' && side && e.p.move === 'hop' && !e.ground ? 'jump' : e.pushing > 0 ? 'push' : e.going ? e.wet && e.k === 'player' ? 'swim' : 'run' : 'idle';
       else if (e.k === 'check' || e.k === 'switch' || (e.k === 'block' && (e.p.does === 'gate' || e.p.does === 'crumble'))) m = e.on ? 'on' : 'off'; else if (w.say && w.say.id === e.id && !(w.say.n >= (w.say.pages[w.say.p] || '').length)) m = 'talk';
-      const [t, first] = clipFor(sp, m, side, e.face); e.still = first || (m === 'climb' && !e.going);
+      const [t, first] = clipFor(sp, m, side, e.face); e.still = first || ((m === 'climb' || m === 'swim') && !e.going);
       if (t !== e.tag) { e.tag = t; e.at = 0; } e.mode = m;
       if (e.play && !e.loop && e.at > span(sp, c[t])) e.play = null;
     }
@@ -653,8 +665,19 @@ function pickselEngine() {
     g.putImageData(d, 0, 0); return im[m] = c;
   }
 
+  // Water and rivers: the inside of a ground travels, its shore stays where it is. Made from the one picture that was drawn: a column for every cell that moves, a row for every step.
+  function flowing(pack, o, mood = 0) {
+    const m = pack.pals[mood] ? mood : 0, im = o.fl || (o.fl = []); if (im[m]) return im[m];
+    const tw = o.w / o.cols, th = o.h / Math.max(1, Math.ceil(o.n / o.cols)), W = tw * o.flow.length, F = clamp(Math.floor(6e6 / (W * th)), 4, 32), c = document.createElement('canvas'), H = c.height = th * F, g = (c.width = W, c.getContext('2d')), d = g.createImageData(W, H), out = new Uint32Array(d.data.buffer), pal = pack.pals[m], mod = (a, n) => ((a % n) + n) % n;
+    const px = (t, x, y) => o.px[(Math.floor(t / o.cols) * th + y) * o.w + (t % o.cols) * tw + x];
+    o.flow.forEach(([t, base, way], i) => { for (let f = 0; f < F; f++) for (let y = 0; y < th; y++) {
+      const wave = Math.round(Math.sin((f / F + y / th) * 6.2832) * Math.max(1, tw / 13)), go = Math.round(f / F * 2 * tw), fall = Math.round(f / F * 3 * th), dx = way === 1 ? wave : way === 2 ? go : way === 3 ? -go : 0, dy = way === 4 ? -fall : way === 5 ? fall : 0;
+      for (let x = 0; x < tw; x++) { const v = px(t, x, y); out[(f * th + y) * W + i * tw + x] = pal[v === px(base, x, y) ? px(base, mod(x + dx, tw), mod(y + dy, th)) : v]; }
+    } }); g.putImageData(d, 0, 0); return im[m] = { pic: c, steps: F, at: new Map(o.flow.map((q, i) => [q[0], i])) };
+  }
+
   /* ================= sound ================= */
-  const EV = { jump: 'Jump', coin: 'Coin', hurt: 'Hurt', hit: 'Hurt', shoot: 'Shoot', swing: 'Shoot', boom: 'Boom', power: 'Power', heart: 'Power', talk: 'Talk', door: 'Door', spring: 'Spring', land: 'Land', win: 'Win', lose: 'Lose', check: 'Power', switch: 'Blip', blip: 'Blip', step: 'Step', dash: 'Shoot', clink: 'Blip' };
+  const EV = { jump: 'Jump', coin: 'Coin', hurt: 'Hurt', hit: 'Hurt', shoot: 'Shoot', swing: 'Shoot', boom: 'Boom', power: 'Power', heart: 'Power', talk: 'Talk', door: 'Door', spring: 'Spring', land: 'Land', win: 'Win', lose: 'Lose', check: 'Power', switch: 'Blip', blip: 'Blip', step: 'Step', dash: 'Shoot', clink: 'Blip', splash: 'Splash', swim: 'Swim' };
   function sound(pack, synthFn) {
     const RATE = 32000, api = { sfx: true, music: true, ready: false }; if (!synthFn) return Object.assign(api, { play() {}, song() {}, unlock() {}, close() {}, stop() {}, pause() {} });
     const syn = synthFn(), bufs = new Map(), songs = new Map(), lastAt = {}, keyOf = i => i >= 0 && pack.songs && pack.songs[i] ? JSON.stringify(pack.songs[i]) : ''; let ac = null, out = null, bus = null, now = null, want = -1, key = '', shut = false;
@@ -832,8 +855,12 @@ function pickselEngine() {
       const R = w.R, g = wg; if (!R || !vw) return; follow(); let cx = Math.round(cam.x), cy = Math.round(cam.y); if (w.shake > 0 && !paused) { const k = w.shake > 12 ? 3 : 2; cx += (w.t % 4 < 2 ? 1 : -1) * Math.min(k, w.shake >> 1); cy += (w.t % 3 ? 1 : -1) * Math.min(1, w.shake >> 2); } cam.rx = cx; cam.ry = cy;
       g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(-cam.ra, w.side && R.h >= vh ? -vh : 0, R.w + cam.ra + cam.rb, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
       const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || (e.k === 'door' && !e.hard) ? 1 : 2, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
-      const ts = pack.tilesets[R.ts]; if (ts && ts.px && R.tiles) { const pic = picture(pack, ts, R.mood), { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)); for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t >= 0 && t < m) g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); } }
-      const rank = e => flat(e) > 8 ? 2 : e === w.hero ? 1 : 0; front.sort(w.side ? (a, b) => rank(a) - rank(b) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); for (const e of front) thing(g, e, cx, cy);
+      const ts = pack.tilesets[R.ts], cells = only => { // the tiles in view; only: just those that do this
+        if (!ts || !ts.px || !R.tiles) return; const pic = picture(pack, ts, R.mood), fl = ts.flow && !pack.calm ? flowing(pack, ts, R.mood) : null, { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)), fr = fl ? Math.floor(w.t / 128 * fl.steps) % fl.steps : 0;
+        for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t < 0 || t >= m || (only && ts.props[t] !== only)) continue; const i = fl ? fl.at.get(t) : undefined; if (i !== undefined) g.drawImage(fl.pic, i * tw, fr * th, tw, th, x * tw, y * th, tw, th); else g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); }
+      }; cells();
+      const rank = e => flat(e) > 8 ? 2 : e === w.hero ? 1 : 0; front.sort(w.side ? (a, b) => rank(a) - rank(b) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); const dip = w.side && ts && (ts.props || []).includes(5); let k = 0; for (; k < front.length && rank(front[k]) < 2; k++) thing(g, front[k], cx, cy);
+      if (dip) { g.globalAlpha = .45; cells(5); g.globalAlpha = 1; } for (; k < front.length; k++) thing(g, front[k], cx, cy); // who is in the water is seen through it
       const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
       for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
       g.restore(); if (marked) { const e = w.ents.find(o => o.id === marked); if (e && pack.sprites[e.s]) { const [x, y] = w.at(e), sp = pack.sprites[e.s]; g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(x - 1.5, y - 1.5, sp.w + 3, sp.h + 3); } }
@@ -892,7 +919,7 @@ function pickselEngine() {
       setMenu(v ? { title: 'Paused', rows: [['Resume', () => pause(false)], ['Back to checkpoint', () => { const d = w.save(); d.hearts = w.max; begin(d); }], ...toggles(), ['Start over', () => begin()], ...(opt.onExit ? [[opt.exit || 'Quit', () => opt.onExit()]] : [])] } : null);
     }
     function flush() { for (const o of w.out) { if (o[0] === 's') snd.play(o[1]); else if (o[0] === 'm') snd.song(o[1]); else if (o[0] === 'save') { if (opt.save) try { localStorage.setItem(saveKey, JSON.stringify(w.save())); } catch {} } } w.out.length = 0; }
-    function prep() { w.usables = pack.sprites.some(q => q.role && /talk|door|switch/.test(q.role.k)) || pack.sprites.some(q => (q.rules || []).some(r => r.on && r.on.e === 'use')); w.ladders = pack.tilesets.some(t => (t.props || []).includes(4)); }
+    function prep() { w.usables = pack.sprites.some(q => q.role && /talk|door|switch/.test(q.role.k)) || pack.sprites.some(q => (q.rules || []).some(r => r.on && r.on.e === 'use')); w.ladders = pack.tilesets.some(t => (t.props || []).some(k => k > 3)); }
     let roomWas = -1, sizeWas = 0;
     function frame(t) {
       raf = requestAnimationFrame(frame); if (dead) return; if (!W || !H) { last = 0; return; } let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60;

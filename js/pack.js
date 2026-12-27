@@ -2,7 +2,7 @@
 /* Picksel — Pack: the project, compiled into what the engine plays. Only what the game can reach goes in.
    Colors become numbers, so a room can wear any mood without storing its art twice. */
 
-const WALLS = { solid: 1, oneway: 2, hurt: 3, ladder: 4 };
+const WALLS = { solid: 1, oneway: 2, hurt: 3, ladder: 4, water: 5 };
 function opaqueBox(arr, w, hh) {
   let x0 = w, y0 = hh, x1 = -1, y1 = -1; for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) if (arr[y * w + x] >>> 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
   return x1 < 0 ? [0, 0, w, hh] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
@@ -54,8 +54,8 @@ function buildPack(opts = {}) {
   }
   for (const ts of new Set(rooms.map(r => r.ts).filter(Boolean))) { // only the tiles these rooms use, edges finished
     const mine = rooms.filter(r => r.ts === ts), B = expandTiles(ts, mine.map(r => r.a), true), props = B.kinds.map(k => WALLS[k] || 0); if (props.includes(3)) danger = true;
-    for (const { a, out } of mine) { out.ts = sets.length; out.tiles = B.at(a); const ground = Array.from(out.tiles.subarray((a.rows - 1) * a.cols), v => v < 0 ? 0 : props[v]).filter(v => v === 1 || v === 2).length; if (out.view === 'side' && (out.floor === 'pit' || (!out.floor && ground && ground < a.cols))) danger = true; }
-    sets.push({ w: B.w, h: B.h, cols: B.cols, n: B.n, props, px: number(B.arr), ...(B.durs ? { durs: B.durs } : {}) });
+    for (const { a, out } of mine) { out.ts = sets.length; out.tiles = B.at(a); const ground = Array.from(out.tiles.subarray((a.rows - 1) * a.cols), v => v < 0 ? 0 : props[v]).filter(v => v === 1 || v === 2 || v === 5).length; if (out.view === 'side' && (out.floor === 'pit' || (!out.floor && ground && ground < a.cols))) danger = true; }
+    sets.push({ w: B.w, h: B.h, cols: B.cols, n: B.n, props, px: number(B.arr), ...(B.durs ? { durs: B.durs } : {}), ...(B.flow ? { flow: B.flow } : {}) });
   }
   if (/"a":"hurt"/.test(JSON.stringify([rules, rooms.map(r => r.out.rules), sprites.map(s => s.out.rules), rooms.map(r => r.out.objs)]))) danger = true;
   const ev = {}; for (const [k, id] of Object.entries(g.ev || {})) ev[k] = id === '-' ? -1 : soundAt(id); for (const k of Object.keys(ev)) if (ev[k] === -1 && g.ev[k] !== '-') delete ev[k];
@@ -80,7 +80,7 @@ function paintedOver(a) {
 // Short names for things, so a link carries no bookkeeping.
 function slimPack(p) {
   const ids = new Map(), short = id => { if (!ids.has(id)) ids.set(id, ids.size.toString(36)); return ids.get(id); }; for (const r of p.rooms) for (const o of r.objs) short(o.id);
-  const go = l => (l || []).forEach(a => { if (a.at) a.at = ids.get(a.at) || ''; if (a.o) a.o.forEach(q => go(q.do)); }), rules = l => (l || []).forEach(r => { go(r.do); go(r.el); }), q = { ...p, sprites: p.sprites.map((s, i) => ({ ...clone({ ...s, px: 0, im: 0, lit: 0, clip: 0 }), id: '' + i, px: s.px })), rooms: p.rooms.map((r, i) => ({ ...clone({ ...r, tiles: 0 }), id: '' + i, tiles: r.tiles })), tilesets: p.tilesets.map(t => ({ w: t.w, h: t.h, cols: t.cols, n: t.n, props: t.props, px: t.px, ...(t.durs ? { durs: t.durs } : {}) })), vars: p.vars.map((v, i) => ({ ...v, id: '' + i })), rules: clone(p.rules) };
+  const go = l => (l || []).forEach(a => { if (a.at) a.at = ids.get(a.at) || ''; if (a.o) a.o.forEach(q => go(q.do)); }), rules = l => (l || []).forEach(r => { go(r.do); go(r.el); }), q = { ...p, sprites: p.sprites.map((s, i) => ({ ...clone({ ...s, px: 0, im: 0, lit: 0, clip: 0 }), id: '' + i, px: s.px })), rooms: p.rooms.map((r, i) => ({ ...clone({ ...r, tiles: 0 }), id: '' + i, tiles: r.tiles })), tilesets: p.tilesets.map(t => ({ w: t.w, h: t.h, cols: t.cols, n: t.n, props: t.props, px: t.px, ...(t.durs ? { durs: t.durs } : {}), ...(t.flow ? { flow: t.flow } : {}) })), vars: p.vars.map((v, i) => ({ ...v, id: '' + i })), rules: clone(p.rules) };
   rules(q.rules); for (const s of q.sprites) { delete s.im; delete s.lit; delete s.clip; delete s.rest; delete s.free; delete s.looks; delete s.per; delete s.foot; rules(s.rules); if (s.role.at) s.role.at = ids.get(s.role.at) || ''; if (!s.rules.length) delete s.rules; if (!s.tags.length) delete s.tags; }
   for (const r of q.rooms) { rules(r.rules); if (!r.rules.length) delete r.rules; for (const o of r.objs) { o.id = ids.get(o.id); if (o.p && o.p.at) o.p.at = ids.get(o.p.at) || ''; if (o.r) rules(o.r); } } delete q.at; for (const k of Object.keys(q)) if (q[k] === '' || q[k] == null || (Array.isArray(q[k]) && !q[k].length && !['vars', 'sprites', 'tilesets'].includes(k))) delete q[k];
   let n = 7; for (const ch of JSON.stringify(q.rooms, (k, v) => k === 'tiles' ? undefined : v)) n = (Math.imul(n, 31) + ch.charCodeAt(0)) | 0; q.id = p.id + '.' + (n >>> 0).toString(36); return q;

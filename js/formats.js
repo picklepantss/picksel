@@ -290,7 +290,7 @@ const Formats = (() => {
     }
     L.push('', '[resource]', `tile_size = Vector2i(${tw}, ${th})`);
     if (phys) L.push('physics_layer_0/collision_layer = 1');
-    if (kinds) L.push('custom_data_layer_0/name = "kind"', 'custom_data_layer_0/type = 4'); // "hurt" and "ladder"
+    if (kinds) L.push('custom_data_layer_0/name = "kind"', 'custom_data_layer_0/type = 4'); // "hurt", "ladder" and "water"
     L.push('sources/0 = SubResource("TileSetAtlasSource_1")', '');
     return L.join('\n');
   }
