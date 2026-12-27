@@ -16,7 +16,7 @@ function drawObjs(out, a, back) {
   for (const o of a.objects) {
     if (!!o.back !== back) continue;
     const A = objSrc(o); if (!A) continue;
-    const px = composite(0, { float: false }, A), loop = roleOf(A).k === 'scenery' && paramsOf(A, o).loop; // hills that repeat in the game repeat here too
+    const px = composite(0, { float: false }, A), loop = objLoops(o, A); // hills that repeat in the game repeat here too
     for (let left = loop ? o.x - Math.ceil(o.x / A.w) * A.w : o.x; left < W; left += A.w) {
       for (let y = Math.max(0, -o.y), y1 = Math.min(A.h, H - o.y); y < y1; y++) for (let x = Math.max(0, -left), x1 = Math.min(A.w, W - left); x < x1; x++) {
         const s = px[y * A.w + (o.flip ? A.w - 1 - x : x)]; if (s >>> 24) blendPx(out, (o.y + y) * W + left + x, s, 255);
@@ -37,14 +37,18 @@ function roomArr(a) {
 }
 
 /* ---------- Objects tool ---------- */
+// A finger means what can be seen under it, as in the game. Something small also answers from close by, because something large can be touched anywhere.
+// Last comes the dashed frame, for what is empty or see-through at that place.
 function objHit(x, y) {
-  const os = objsOf(doc).filter(o => !o.back || S.moveBackdrop), slop = Math.max(0, 10 / view.zoom), X = x, Y = y;
-  const order = [...os.filter(o => !o.back).reverse(), ...os.filter(o => o.back).reverse()];
-  const sel = order.find(o => o.id === objSel); // the selected one wins its own box
-  const inside = (o, m) => { const A = objSrc(o); return A && X >= o.x - m && Y >= o.y - m && X < o.x + A.w + m && Y < o.y + A.h + m; };
-  if (sel && inside(sel, slop)) return sel;
-  return order.find(o => inside(o, 0)) || order.find(o => inside(o, slop)) || null;
+  const m = 10 / view.zoom, r = Math.ceil(m), X = Math.floor(x), Y = Math.floor(y), T = S.moveBackdrop ? tilesArr(doc) : null, all = objsOf(doc).filter(o => objSrc(o) && (!o.back || S.moveBackdrop)), order = [...all.filter(o => !o.back).reverse(), ...all.filter(o => o.back).reverse()];
+  const near = order.filter(o => { const A = objSrc(o); return objLoops(o, A) || (x >= o.x - m && x < o.x + A.w + m && y >= o.y - m && y < o.y + A.h + m); }).map(o => { const A = objSrc(o), b = pictureBox(A), loop = objLoops(o, A); return { o, A, px: composite(0, { float: false }, A), loop, small: !loop && Math.max(b[2], b[3]) * view.zoom <= 56, b: [o.x + (o.flip ? A.w - b[0] - b[2] : b[0]), o.y + b[1], b[2], b[3]], d: Infinity }; });
+  const at = (X, Y) => near.find(({ o, A, px, loop }) => { let u = X - o.x; const v = Y - o.y; if (loop) u = ((u % A.w) + A.w) % A.w; return u >= 0 && v >= 0 && u < A.w && v < A.h && px[v * A.w + (o.flip ? A.w - 1 - u : u)] >>> 24 && !(o.back && X >= 0 && Y >= 0 && X < doc.w && Y < doc.h && T[Y * doc.w + X] >>> 24); });
+  const here = at(X, Y); for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = Math.hypot(i, j), q = d <= m && at(X + i, Y + j); if (q && d < q.d) q.d = d; }
+  for (const q of near) if (q.small) { const [a, b, c, h] = q.b, d = Math.hypot(Math.max(a - X, 0, X - a - c + 1), Math.max(b - Y, 0, Y - b - h + 1)); if (d > m || d >= q.d) continue; let see = false; for (let v = 0; v < h && !see; v++) for (let u = 0; u < c && !see; u++) see = at(a + u, b + v) === q; if (see) q.d = d; }
+  const by = near.filter(q => q.d < Infinity).sort((a, b) => a.d - b.d), tiny = by.find(q => q.small && (!here || q.d <= m * .6)), q = here && here.small ? here : tiny || here || by[0]; if (q) return q.o;
+  const inside = (o, m) => { const A = objSrc(o); return x >= o.x - m && y >= o.y - m && x < o.x + A.w + m && y < o.y + A.h + m; }; return order.find(o => inside(o, 0)) || order.find(o => inside(o, m)) || null;
 }
+const objLoops = (o, A) => roleOf(A).k === 'scenery' && !!paramsOf(A, o).loop;
 function objPlaceAt(o, A, x, y) {
   let nx = Math.round(x), ny = Math.round(y);
   if (S.objGrid) { const tw = doc.tile.w, th = doc.tile.h; nx = Math.round(nx / tw) * tw; ny = Math.round((ny + A.h) / th) * th - A.h; } // sits on the tile line
@@ -61,14 +65,16 @@ function standAt(r, A, x, y, id) {
 }
 function objBegin(x, y) {
   const same_ = stampSource && objsOf(doc).findLast(o => { const A = o.src === stampSource && objSrc(o); return A && Math.abs(x - o.x - A.w / 2) < A.w * .3 && Math.abs(y - o.y - A.h / 2) < A.h * .3; }); // nobody wants two in the same place
-  const before = cloneObjs(doc.objects), hit = stampSource ? same_ : objHit(x, y);
-  if (hit) {
-    const was = objSel; objSel = hit.id;
-    stroke = { tool: 'objects', o: hit, before, dx: x - hit.x, dy: y - hit.y, t0: now(), moved: false, again: was === hit.id, label: 'Move object' };
+  const before = cloneObjs(doc.objects), hit = stampSource ? same_ : objHit(x, y), was = !stampSource && objsOf(doc).find(o => o.id === objSel), W = was && objSrc(was), m = 10 / view.zoom;
+  // what is chosen can be dragged even where something else lies over it. A tap there chooses the other one
+  const keep = W && x >= was.x - m && y >= was.y - m && x < was.x + W.w + m && y < was.y + W.h + m && (!hit || W.w * W.h <= objSrc(hit).w * objSrc(hit).h * 4) ? was : null, o_ = keep || hit;
+  if (o_) {
+    const again = objSel === o_.id; objSel = o_.id;
+    stroke = { tool: 'objects', o: o_, other: hit && hit !== o_ ? hit.id : null, before, dx: x - o_.x, dy: y - o_.y, t0: now(), moved: false, again, label: 'Move object' };
     buildOpts(); req(); return;
   }
   const A = project.assets.find(a => a.id === stampSource && a.kind === 'sprite');
-  if (!A) { objSel = null; stroke = { tool: 'none' }; buildOpts(); req(); if (!partSources().length) newThing(); return; }
+  if (!A) { objSel = null; stroke = S.cursorMode ? { tool: 'none' } : { tool: 'look', x, y }; buildOpts(); req(); if (!partSources().length) newThing(); return; } // nothing there: the finger moves the view
   const o = { id: nid(), src: A.id, x: 0, y: 0, flip: false, back: false };
   objPlaceAt(o, A, x - A.w / 2, y - A.h / 2); objsOf(doc).push(o); objSel = o.id;
   stroke = { tool: 'objects', o, before, dx: A.w / 2, dy: A.h / 2, t0: now(), moved: true, label: 'Place ' + A.name };
@@ -79,7 +85,7 @@ function objMove(x, y) {
   const px = s.o.x, py = s.o.y; objPlaceAt(s.o, A, x - s.dx, y - s.dy);
   if (px !== s.o.x || py !== s.o.y) { s.moved = true; dirty(true); }
 }
-function objEnd(s) { objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) openBehavior(A, doc, s.o.id); } // tap once to select, once more to see what it does
+function objEnd(s) { if (!s.moved && s.other) { objSel = s.other; buildOpts(); req(); return; } objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) openBehavior(A, doc, s.o.id); } // tap once to select, once more to see what it does
 function objCancel(s) { doc.objects = s.before; req(); }
 function objCommit(before, label) {
   const after = cloneObjs(doc.objects);
@@ -126,7 +132,9 @@ function objTray(w) {
   }
   const add = h('button', { class: 'tr', title: 'New thing', 'aria-label': 'New thing', html: I('plus') }); add.onclick = () => newThing(); w.append(add);
 }
-function assetThumb(A, size, f = 0) {
+// A flag is shown raised, although it starts lowered: that is how one knows it.
+const faceOf = a => { const t = (a.role || {}).k === 'check' && (a.tags || []).find(t => t.name === 'On'); return t && t.from < a.frames.length ? t.from : 0; };
+function assetThumb(A, size, f = faceOf(A)) {
   const c = document.createElement('canvas'), src = arrToCanvas(mapArr(composite(f, { float: false }, A), displayFn()), A.w, A.h), s = Math.min(size / A.w, size / A.h);
   if (s >= 1) { c.width = A.w; c.height = A.h; } else { c.width = Math.max(1, Math.round(A.w * s * 2)); c.height = Math.max(1, Math.round(A.h * s * 2)); }
   const x = c.getContext('2d'); x.imageSmoothingEnabled = s < 1; x.drawImage(src, 0, 0, c.width, c.height);

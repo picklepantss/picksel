@@ -12,10 +12,11 @@ const { phone } = require('./phone.cjs');
     const hero = () => p.evaluate(() => { const h = run.api.world.hero; return [h.x, h.y]; });
     await text('Side-view adventure', 900); const mid = await p.evaluate(() => [innerWidth / 2, innerHeight / 2]); await tap(...mid); await wait(600);
     // stand near the first enemy, on the ground
-    await p.evaluate(() => { const w = run.api.world, e = w.ents.find(e => e.k === 'enemy'); w.hero.x = e.x - 70; w.hero.y = e.y + e.h - w.hero.h; w.hero.vx = w.hero.vy = 0; w.hero.safe = [w.hero.x, w.hero.y]; e.p.speed = 0; e.x += 9; }); await wait(200);
+    await p.evaluate(() => { const w = run.api.world, e = w.ents.find(e => e.k === 'enemy'); w.hero.x = e.x - (innerWidth > innerHeight ? 40 : 70); w.hero.y = e.y + e.h - w.hero.h; w.hero.vx = w.hero.vy = 0; w.hero.safe = [w.hero.x, w.hero.y]; e.p.speed = 0; e.x += 9; }); await wait(200);
     await press('#pkGame .pkp', 250); assert(await p.evaluate(() => run.api.paused)); const spot = await hero();
 
     // how it acts
+    for (let i = 0; i < 8 && !await p.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y), r = document.querySelector('.peBar').getBoundingClientRect(); return el && el.className === 'peView' && !(r.left > 0 && x > r.left - 30); }, (await slime()).at); i++) { await p.evaluate(() => run.api.look(-60, 0)); await wait(200); } // on its side a small phone shows less: look around first (aim.cjs does it by finger)
     let s = await slime(); await tap(...s.at); await wait(200); assert.equal(await p.evaluate(() => run.sel && run.sel.ent && run.sel.ent.id), s.id, 'a tap selects what is under the finger');
     await text('Behavior', 400); const was = await p.evaluate(() => paramsOf(project.assets.find(a => a.name === 'Slime')).speed);
     await tap(...await box(p.locator('.gDial').filter({ hasText: 'Speed' }).locator('button').last())); await wait(200); await press('#sheetClose', 400);
@@ -36,8 +37,11 @@ const { phone } = require('./phone.cjs');
 
     // a tile
     await press('#pkGame .pkp', 250); const ground = await p.evaluate(() => { const w = run.api.world, r = run.api.root.getBoundingClientRect(), h = w.hero, R = hereRoom(), cx = Math.floor((h.x + h.w / 2) / R.tile.w), cy = Math.floor((h.y + h.h + 2) / R.tile.h), k = run.api.scale, b = run.api.where(h); return [r.left + b.x + b.w / 2, r.top + b.y + b.h + 6 * k, R.tiles[cy * R.cols + cx]]; });
-    await tap(ground[0], ground[1]); await wait(200); assert(await p.evaluate(() => run.sel && run.sel.tile != null), 'the ground can be tapped too'); await text('Edit tile', 500); assert.equal(await p.evaluate(() => doc.kind), 'tileset');
-    await press('#bGame', 400); await press('#pkGame .pkp', 250); await text('Edit', 300); assert.equal(await p.evaluate(() => doc.kind), 'map', 'Edit goes to the room');
+    await tap(ground[0], ground[1]); await wait(200); assert(await p.evaluate(() => run.sel && run.sel.tile != null), 'the ground can be tapped too');
+    const keys = () => p.evaluate(() => [...document.querySelectorAll('#pkEdit button')].map(b => { const r = b.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top); }).join(' ')), does = () => p.evaluate(() => { const ts = tsOf(hereRoom()); return (ts.tileProps || {})[tileBase(ts, run.sel.tile)] || ''; }), kind = await does(), places = await keys();
+    await press('#pkEdit .six button:has-text("Hurts")', 250); assert.notEqual(await does(), kind, 'the tile does something else now'); assert.equal(await keys(), places, 'after the first change nothing jumps under the finger'); await press('#pkEdit [aria-label="Undo"]', 250); assert.equal(await does(), kind, 'and undo brings it back');
+    await text('Edit tile', 500); assert.equal(await p.evaluate(() => doc.kind), 'tileset');
+    await press('#bGame', 400); await press('#pkGame .pkp', 250); await text('Stop', 300); assert.equal(await p.evaluate(() => doc.kind), 'map', 'Stop goes to the room');
     assert.deepEqual(t.errors, []); console.log('Pause, tap, change, go on: behavior, place, art and tiles');
   } finally { await t.browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

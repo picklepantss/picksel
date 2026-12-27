@@ -48,7 +48,7 @@ const fs = require('node:fs');
     await tap('Add runner and 6 coins');
     await p.waitForSelector('#pkGame');
     assert.deepEqual(await p.evaluate(()=>[run.api.mode,run.api.world.total.reduce((a,b)=>a+b,0),!!run.api.world.hero]),['play',6,true]);
-    await p.locator('.pkp').tap(); await p.locator('#pkEdit').getByRole('button',{name:'Edit',exact:true}).tap();
+    await p.locator('.pkp').tap(); await p.locator('#pkEdit').getByRole('button',{name:'Stop',exact:true}).tap();
     assert(await p.evaluate(()=>window.__picksel.saveNow()));
     await p.reload();
     await p.waitForFunction(()=>window.__picksel?.doc.kind==='map');

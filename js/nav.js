@@ -63,7 +63,7 @@ function toggleZoomMemory() {
   navMem = { zoom: view.zoom, ox: view.ox, oy: view.oy }; fit(); toast('Whole canvas · tap again to go back');
 }
 {
-  const n = $('nav');
+  const n = ownTouch($('nav'));
   n.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation(); try { n.setPointerCapture(e.pointerId); } catch {}
     if (navDown || drawHeld || ptrs.size) return;

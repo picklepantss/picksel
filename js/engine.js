@@ -735,8 +735,8 @@ function pickselEngine() {
     root.innerHTML = `<style>${CSS}</style><canvas></canvas><canvas></canvas><div class="pkq"></div><div class="pkc"><div class="pks"><svg viewBox="0 0 24 24" fill="#fff"><path d="M3.2 12l3-2.6v5.2zM20.8 12l-3-2.6v5.2z"/><path class="ud" d="M12 3.2l2.6 3H9.4zM12 20.8l2.6-3H9.4z"/></svg></div><div class="pkn"></div><div class="pkb"></div><div class="pkb"></div><div class="pkb"></div></div><button class="pkp" aria-label="Pause"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>`;
     (opt.host || doc.body).append(root);
     const [wc, uc] = root.querySelectorAll('canvas'), probe = root.querySelector('.pkq'), pads = root.querySelector('.pkc'), stickEl = root.querySelector('.pks'), nub = root.querySelector('.pkn'), btns = [...root.querySelectorAll('.pkb')], pauseBtn = root.querySelector('.pkp'), wg = wc.getContext('2d'), ug = uc.getContext('2d');
-    const saveKey = 'picksel.save.' + (pack.id || pack.name); let W = 0, H = 0, dpr = 1, portrait = true, inset = { t: 0, r: 0, b: 0, l: 0 }, areaH = 0, s = 1, u = 1, vw = 0, vh = 0, uw = 0, uh = 0, cam = { x: 0, y: 0, snap: true };
-    let w = fresh(), mode = 'play', menu = null, paused = false, raf = 0, last = 0, acc = 0, marked = null, dead = false, touchy = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window, flashT = 0, helped = 0;
+    const saveKey = 'picksel.save.' + (pack.id || pack.name); let W = 0, H = 0, dpr = 1, portrait = true, inset = { t: 0, r: 0, b: 0, l: 0 }, areaH = 0, s = 1, u = 1, vw = 0, vh = 0, uw = 0, uh = 0, cam = { x: 0, y: 0, snap: true, over: [0, 0] };
+    let w = fresh(), mode = 'play', menu = null, paused = false, raf = 0, last = 0, acc = 0, marked = null, markedCell = null, dead = false, touchy = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window, flashT = 0, helped = 0;
     function fresh() { const x = world(pack, { seed: opt.seed || (Date.now() % 2147483000) + 7 }); cam.snap = true; return x; }
     const stored = () => { if (!opt.save) return null; try { return JSON.parse(localStorage.getItem(saveKey)); } catch { return null; } };
 
@@ -751,7 +751,7 @@ function pickselEngine() {
       if (wc.width !== vw || wc.height !== vh) { wc.width = vw; wc.height = vh; } if (uc.width !== uw || uc.height !== uh) { uc.width = uw; uc.height = uh; }
       wc.style.cssText = `left:0;top:0;width:${vw * s / dpr}px;height:${vh * s / dpr}px`; uc.style.cssText = `left:0;top:0;width:${uw * u / dpr}px;height:${uh * u / dpr}px`; w.sayW = sayBox().tw; cam.snap = true; place();
     }
-    let home = { x: 0, y: 0 }, spots = [], stick = null; const RAD = 46;
+    let home = { x: 0, y: 0 }, spots = [], stick = null, hand = null; const RAD = 46;
     function wanted() { // only the buttons this game needs right now
       const a = w.abil, top = !w.side, near = w.near, out = [];
       if (oneTouch()) return out; if (!w.side) out.push(['a', near ? w.label(near) : a.attack === 'shoot' ? 'Shoot' : a.attack ? 'Hit' : w.usables ? 'Use' : '', !!near]); else { if (a.jump > 0) out.push(['a', 'Jump', false]); out.push(['b', near ? w.label(near) : a.attack === 'shoot' ? 'Shoot' : a.attack ? 'Hit' : '', !!near]); }
@@ -787,6 +787,7 @@ function pickselEngine() {
       if (menu) { menuDown(x, y); return; } if (paused) { if (opt.onPick) opt.onPick(pick(x, y), x, y); return; } if (mode !== 'play') return;
       if (w.say) { const o = optionAt(x, y); if (o >= 0) pickNow = o; else tapNow = true; return; }
       try { root.setPointerCapture(e.pointerId); } catch {}
+      if (!w.hero && (w.R.w > vw || w.R.h > vh)) { if (!hand) hand = { id: e.pointerId, x, y, X: x, Y: y, far: false }; return; }
       if (oneTouch()) { if (!tapThing(x, y)) press(e.pointerId, 'a'); return; }
       if (e.pointerType === 'touch' && padsOn()) {
         const low = portrait ? y > areaH - 6 : true;
@@ -796,10 +797,10 @@ function pickselEngine() {
       tapThing(x, y);
     });
     root.addEventListener('pointermove', e => {
-      const [x, y] = local(e); if (stick && stick.id === e.pointerId) { const list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const c of list) { const q = local(c); steer(q[0], q[1]); } steer(x, y); }
+      const [x, y] = local(e); if (hand && hand.id === e.pointerId) { if (hand.far || Math.hypot(x - hand.x, y - hand.y) > 9) { api.look(x - hand.X, y - hand.Y); hand.far = true; hand.X = x; hand.Y = y; } return; } if (stick && stick.id === e.pointerId) { const list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const c of list) { const q = local(c); steer(q[0], q[1]); } steer(x, y); }
       else if (held.has(e.pointerId) && !oneTouch()) { const b = nearest(x, y, 40); if (b && b.k !== held.get(e.pointerId)) press(e.pointerId, b.k); }
     });
-    const up = e => { if (stick && stick.id === e.pointerId) { stick = null; showStick(); } if (held.delete(e.pointerId)) lit(); }; for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(t, up);
+    const up = e => { if (hand && hand.id === e.pointerId) { const q = hand; hand = null; if (!q.far && e.type === 'pointerup' && mode === 'play' && !paused) tapThing(q.x, q.y); return; } if (stick && stick.id === e.pointerId) { stick = null; showStick(); } if (held.delete(e.pointerId)) lit(); }; for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(t, up);
     for (const t of ['touchstart', 'touchmove']) root.addEventListener(t, e => { if (!e.target.closest('button')) e.preventDefault(); }, { passive: false }); // no magnifier, no scrolling, no back swipe
     root.addEventListener('touchend', () => snd.unlock()); root.addEventListener('contextmenu', e => e.preventDefault()); pauseBtn.onclick = () => { snd.unlock(); pause(true); };
     const KEYS = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', Space: 'a', KeyZ: 'a', KeyK: 'a', KeyX: 'b', KeyJ: 'b', Enter: 'b', KeyC: 'c', KeyL: 'c', ShiftLeft: 'c' };
@@ -808,7 +809,7 @@ function pickselEngine() {
       if (opt.keys === false && paused) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (downNow && !e.repeat) { if (paused) { if (!opt.onPause) pause(false); } else pause(true); } e.preventDefault(); e.stopImmediatePropagation(); return; } if (!k) return; e.preventDefault(); e.stopImmediatePropagation(); snd.unlock(); if (touchy && downNow) { touchy = false; layout(); }
       if (downNow && !e.repeat) { if (menu) { menuKey(k); return; } keys.add(e.code); tapped.add(k); } else if (!downNow) keys.delete(e.code);
     }
-    const onBlur = () => { keys.clear(); held.clear(); stick = null; lit(); }, onHide = () => { if (doc.hidden) { onBlur(); snd.pause(true); if (mode === 'play' && !menu && !paused) pause(true); } else { snd.pause(false); last = 0; } };
+    const onBlur = () => { keys.clear(); held.clear(); stick = hand = null; lit(); }, onHide = () => { if (doc.hidden) { onBlur(); snd.pause(true); if (mode === 'play' && !menu && !paused) pause(true); } else { snd.pause(false); last = 0; } };
     window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKey, true); window.addEventListener('blur', onBlur); doc.addEventListener('visibilitychange', onHide);
     const sizer = new ResizeObserver(layout); sizer.observe(root);
     let gpWas = {};
@@ -820,33 +821,44 @@ function pickselEngine() {
 
     /* ---------- the picture ---------- */
     const toArt = (x, y) => [x * dpr / s + cam.rx, y * dpr / s + cam.ry];
-    function pick(x, y, m = 6) { // topmost thing under a finger, generous by a few points
-      if (y > areaH) return null; const [X, Y] = toArt(x, y), slop = m * dpr / s, list = w.ents.filter(e => e.s >= 0 && !(e.hid && !paused)).reverse(); const box = (e, k) => { const [a, b] = w.at(e), sp = pack.sprites[e.s]; return X >= a - k && Y >= b - k && X < a + sp.w + k && Y < b + sp.h + k; }, area = e => pack.sprites[e.s].w * pack.sprites[e.s].h;
-      return list.filter(e => box(e, 0)).sort((a, b) => a.back - b.back || area(a) - area(b))[0] || list.filter(e => !e.back && box(e, slop))[0] || null;
+    // Far hills and drifting clouds are drawn away from where they stand, and an open gate is not drawn at all.
+    const shown = e => { let [x, y] = w.at(e); if (e.k === 'scenery') { const p = e.p; x += Math.round(cam.rx * p.far + w.t * p.drift * T() / 60); if (p.far) y += Math.round(Math.max(0, cam.ry) * p.far); } return [x, y]; }, repeats = e => e.k === 'scenery' && e.p.loop;
+    const unseen = e => { const sp = pack.sprites[e.s], c = sp && sp.clip; return !sp || !sp.px || (e.hid && !(paused && opt.onPick)) || (e.k === 'zone' && !(paused && opt.onPick)) || (e.k === 'block' && !c.on && !c.open && ((e.on && (e.p.does === 'gate' || e.p.does === 'crumble')) || (e.on !== 0 && !!w.open[e.id]))); };
+    const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || (e.k === 'door' && !e.hard) ? 1 : 2, rank = e => flat(e) > 8 ? 2 : e === w.hero ? 1 : 0;
+    const inFront = () => w.ents.filter(e => !e.back).sort(w.side ? (a, b) => rank(a) - rank(b) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h);
+    // A finger means what can be seen under it. Something small also answers from close by, because something large can be touched anywhere. The best guess comes first; null stands for the ground.
+    function picks(x, y, m = 6) {
+      if (y > areaH || !w.R) return []; const k = dpr / s, r = Math.ceil(m * k), [X, Y] = toArt(x, y).map(Math.floor), { tiles, cols, rows, tw, th } = w.R, ts = pack.tilesets[w.R.ts];
+      const close = e => { if (e.s < 0 || unseen(e)) return false; const sp = pack.sprites[e.s], [a, b] = shown(e); return (repeats(e) || (X >= a - r && X < a + sp.w + r)) && Y >= b - r && Y < b + sp.h + r; }, F = inFront().reverse().filter(close), B = w.ents.filter(e => e.back && close(e)).reverse();
+      const solid_ = (e, X, Y) => { const sp = pack.sprites[e.s], [a, b] = shown(e), v = Y - b; let u = X - a; if (repeats(e)) u = ((u % sp.w) + sp.w) % sp.w; return u >= 0 && v >= 0 && u < sp.w && v < sp.h && !!sp.px[(w.frame(e) * sp.h + v) * sp.w + (e.flip ? sp.w - 1 - u : u)]; };
+      const ground = (X, Y) => { const c = Math.floor(X / tw), q = Math.floor(Y / th), t = ts && ts.px && tiles && c >= 0 && q >= 0 && c < cols && q < rows ? tiles[q * cols + c] : -1; return t >= 0 && !!ts.px[(Math.floor(t / ts.cols) * th + Y - q * th) * ts.w + (t % ts.cols) * tw + X - c * tw]; };
+      const at = (X, Y) => F.find(e => solid_(e, X, Y)) || (ground(X, Y) ? 1 : B.find(e => solid_(e, X, Y)) || 0), here = at(X, Y), far = new Map(); for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = Math.hypot(i, j), e = d <= m * k && at(X + i, Y + j); if (e && e !== 1 && !(far.get(e) <= d)) far.set(e, d); }
+      const frame_ = e => { const sp = pack.sprites[e.s], [a, b] = shown(e), q = sp.box || [0, 0, sp.w, sp.h]; return [a + (e.flip ? sp.w - q[0] - q[2] : q[0]), b + q[1], q[2], q[3]]; }, small = e => { const q = pack.sprites[e.s].box; return !!q && !repeats(e) && Math.max(q[2], q[3]) / k <= 56; };
+      for (const e of [...F, ...B]) if (small(e)) { const [a, b, c, h] = frame_(e), d = Math.hypot(Math.max(a - X, 0, X - a - c + 1), Math.max(b - Y, 0, Y - b - h + 1)); if (d > m * k || far.get(e) <= d) continue; let see = false; for (let v = 0; v < h && !see; v++) for (let u = 0; u < c && !see; u++) see = at(a + u, b + v) === e; if (see) far.set(e, d); } // a coin that shows its edge is still as large as a coin
+      const near = [...far.keys()].sort((a, b) => far.get(a) - far.get(b)), list = [], put = e => { if (!list.includes(e)) list.push(e); };
+      if (here && here !== 1 && small(here)) put(here); for (const e of near) if (small(e) && (!here || far.get(e) <= m * k * .6)) put(e); if (here === 1) put(null); else if (here && !here.back) put(here); for (const e of near) if (!e.back) put(e); if (here && here !== 1) put(here); near.forEach(put);
+      for (const e of w.ents) if (e.k === 'zone' && e.s >= 0 && !e.hid) { const sp = pack.sprites[e.s], [a, b] = w.at(e); if (X >= a && Y >= b && X < a + sp.w && Y < b + sp.h) put(e); } return list; // a zone is not seen, but it can be meant
     }
-    function tapThing(x, y) { const e = pick(x, y, 12); if (!e || !w.tap(e.id)) return false; return true; }
+    const pick = (x, y, m) => picks(x, y, m)[0] || null, tapThing = (x, y) => picks(x, y, 12).some(e => e && w.tap(e.id));
     // Held sideways, the thumbs lie on the picture. The view may look past the room's edges, where the ground just goes on, so the hero never stands under a thumb.
     function rims() {
       if (portrait || !touchy || !w.hero || oneTouch()) return [0, 0]; const k = dpr / s, a = (Math.max(inset.l, 10) + 158) * k, b = (Math.max(inset.r, 10) + (w.abil.attack || w.abil.dash || w.usables ? 186 : 112)) * k, q = clamp((vw - 7 * w.U) / (a + b), 0, 1); return [Math.round(a * q), Math.round(b * q)];
     }
     function follow() {
-      const h = w.hero, R = w.R, [ra, rb] = rims(); let tx, ty;
-      if (h) { const look = w.side ? (h.flip ? -1 : 1) * (vw - ra - rb) * .07 : 0; cam.lx = cam.snap ? look : (cam.lx || 0) + (look - (cam.lx || 0)) * .05; tx = h.x + h.w / 2 + cam.lx - (vw + ra - rb) / 2; ty = h.y + h.h / 2 - vh / 2 - (w.side ? vh * .06 : 0); if (w.side && !cam.snap && !h.ground && Math.abs(ty - cam.y) < vh * .16) ty = cam.y; } else { tx = (R.w - vw) / 2; ty = (R.h - vh) / 2; }
-      const fit = (v, len, room, a, b) => room + a + b <= len ? (room - len + b - a) / 2 : clamp(v, -a, room - len + b); tx = fit(tx, vw, R.w, ra, rb); ty = fit(ty, vh, R.h, 0, 0); cam.ra = ra; cam.rb = rb;
+      const h = w.hero, R = w.R, [ra, rb] = rims(), free = (paused || !h) && cam.free; let tx, ty;
+      if (free) { tx = free.x; ty = free.y; if (free.now) { free.now = 0; cam.snap = true; } } else if (h) { const look = w.side ? (h.flip ? -1 : 1) * (vw - ra - rb) * .07 : 0; cam.lx = cam.snap ? look : (cam.lx || 0) + (look - (cam.lx || 0)) * .05; tx = h.x + h.w / 2 + cam.lx - (vw + ra - rb) / 2; ty = h.y + h.h / 2 - vh / 2 - (w.side ? vh * .06 : 0); if (w.side && !cam.snap && !h.ground && Math.abs(ty - cam.y) < vh * .16) ty = cam.y; } else { tx = (R.w - vw) / 2; ty = (R.h - vh) / 2; }
+      const fit = (v, len, room, a, b, more) => { const mid = (room - len + b - a) / 2, whole = room + a + b <= len; return clamp(v, whole ? mid : -a, (whole ? mid : room - len + b) + more); }, over = free && paused ? cam.over : [0, 0], k = dpr / s; tx = fit(tx, vw, R.w, ra, rb, Math.max(0, over[0] * k - rb)); ty = fit(ty, vh, R.h, 0, 0, over[1] * k); cam.ra = ra; cam.rb = rb; if (free) { free.x = tx; free.y = ty; }
       if (cam.snap) { cam.x = tx; cam.y = ty; cam.snap = false; } else { cam.x += (tx - cam.x) * .2; cam.y += (ty - cam.y) * (h && h.ground ? .12 : .2); if (Math.abs(tx - cam.x) < .5) cam.x = tx; if (Math.abs(ty - cam.y) < .5) cam.y = ty; }
     }
     function white(sp) { if (!sp.lit) { const q = picture(pack, sp), c = sp.lit = doc.createElement('canvas'); c.width = q.width; c.height = q.height; const g = c.getContext('2d'); g.drawImage(q, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } return sp.lit; }
     function thing(g, e, cx, cy) {
-      if (e.hid) { if (!paused || !opt.onPick) return; g.globalAlpha = .4; }
       if (e.s < 0) { g.fillStyle = ui.hi; g.fillRect(e.x, e.y, e.w, e.h); g.fillStyle = '#fff'; g.fillRect(e.x + 1, e.y + 1, Math.max(1, e.w - 2), Math.max(1, e.h - 2)); g.globalAlpha = 1; return; }
-      const sp = pack.sprites[e.s], p = e.p; if (!sp || !sp.px) return; if (e.k === 'zone' && !(paused && opt.onPick)) return; if (e.k === 'block' && e.on && (p.does === 'gate' || p.does === 'crumble') && !sp.clip.on && !sp.clip.open) return; if (e.on !== 0 && w.open[e.id] && e.k === 'block' && !sp.clip.on && !sp.clip.open) return;
+      if (unseen(e)) return; const sp = pack.sprites[e.s], p = e.p;
       if (e === w.hero && e.inv > 0 && !e.dead && (e.inv >> 2) % 2) return; if (e.dead && e !== w.hero && !sp.clip.die && !sp.clip.dead && e.dead % 4 > 1) return;
-      const f = w.frame(e), pic = e.pain > 6 && e !== w.hero ? white(sp) : picture(pack, sp, w.R.mood), sx = (f % sp.per) * sp.w, sy = Math.floor(f / sp.per) * sp.h; let [x, y] = w.at(e);
+      const f = w.frame(e), pic = e.pain > 6 && e !== w.hero ? white(sp) : picture(pack, sp, w.R.mood), sx = (f % sp.per) * sp.w, sy = Math.floor(f / sp.per) * sp.h; let [x, y] = shown(e); if (e.hid) g.globalAlpha = .4;
       if (e.k === 'pickup' && p.bob && !e.falls) y += Math.round(Math.sin(w.t / 16 + e.hx) * 1.4); if (e.k === 'spring' && e.bump > 0) y -= Math.round(Math.sin(e.bump / 3.2) * 2); if (e.k === 'block' && p.does === 'crumble' && e.tim > 0 && e.hard) x += w.t % 4 < 2 ? -1 : 1;
       const draw = (X, Y) => { if (e.flip) { g.save(); g.translate(X + sp.w, Y); g.scale(-1, 1); g.drawImage(pic, sx, sy, sp.w, sp.h, 0, 0, sp.w, sp.h); g.restore(); } else g.drawImage(pic, sx, sy, sp.w, sp.h, X, Y, sp.w, sp.h); };
-      if (e.k === 'scenery' && (p.far || p.loop || p.drift)) {
-        x += Math.round(cx * p.far + w.t * p.drift * T() / 60); if (p.far) y += Math.round(Math.max(0, cy) * p.far); if (p.loop) { const step = sp.w; let X = x - Math.ceil((x - cx) / step) * step; for (; X < cx + vw; X += step) if (X + step > cx) draw(X, y); } else if (x < cx + vw && x + sp.w > cx) draw(x, y);
-      } else if (x < cx + vw && y < cy + vh && x + sp.w > cx && y + sp.h > cy) draw(x, y);
+      if (repeats(e)) { for (let X = x - Math.ceil((x - cx) / sp.w) * sp.w; X < cx + vw; X += sp.w) if (X + sp.w > cx) draw(X, y); } else if (x < cx + vw && y < cy + vh && x + sp.w > cx && y + sp.h > cy) draw(x, y);
       g.globalAlpha = 1;
     }
     const T = () => Math.max(w.R.tw, w.R.th);
@@ -854,16 +866,16 @@ function pickselEngine() {
     function paint() {
       const R = w.R, g = wg; if (!R || !vw) return; follow(); let cx = Math.round(cam.x), cy = Math.round(cam.y); if (w.shake > 0 && !paused) { const k = w.shake > 12 ? 3 : 2; cx += (w.t % 4 < 2 ? 1 : -1) * Math.min(k, w.shake >> 1); cy += (w.t % 3 ? 1 : -1) * Math.min(1, w.shake >> 2); } cam.rx = cx; cam.ry = cy;
       g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(-cam.ra, w.side && R.h >= vh ? -vh : 0, R.w + cam.ra + cam.rb, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
-      const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || (e.k === 'door' && !e.hard) ? 1 : 2, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
+      const front = inFront(); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
       const ts = pack.tilesets[R.ts], cells = only => { // the tiles in view; only: just those that do this
         if (!ts || !ts.px || !R.tiles) return; const pic = picture(pack, ts, R.mood), fl = ts.flow && !pack.calm ? flowing(pack, ts, R.mood) : null, { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)), fr = fl ? Math.floor(w.t / 128 * fl.steps) % fl.steps : 0;
         for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t < 0 || t >= m || (only && ts.props[t] !== only)) continue; const i = fl ? fl.at.get(t) : undefined; if (i !== undefined) g.drawImage(fl.pic, i * tw, fr * th, tw, th, x * tw, y * th, tw, th); else g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); }
       }; cells();
-      const rank = e => flat(e) > 8 ? 2 : e === w.hero ? 1 : 0; front.sort(w.side ? (a, b) => rank(a) - rank(b) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); const dip = w.side && ts && (ts.props || []).includes(5); let k = 0; for (; k < front.length && rank(front[k]) < 2; k++) thing(g, front[k], cx, cy);
+      const dip = w.side && ts && (ts.props || []).includes(5); let k = 0; for (; k < front.length && rank(front[k]) < 2; k++) thing(g, front[k], cx, cy);
       if (dip) { g.globalAlpha = .45; cells(5); g.globalAlpha = 1; } for (; k < front.length; k++) thing(g, front[k], cx, cy); // who is in the water is seen through it
       const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
       for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
-      g.restore(); if (marked) { const e = w.ents.find(o => o.id === marked); if (e && pack.sprites[e.s]) { const [x, y] = w.at(e), sp = pack.sprites[e.s]; g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(x - 1.5, y - 1.5, sp.w + 3, sp.h + 3); } }
+      g.restore(); if (markedCell) { g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(markedCell[0] * R.tw + .5, markedCell[1] * R.th + .5, R.tw - 1, R.th - 1); } if (marked) { const e = w.ents.find(o => o.id === marked); if (e && pack.sprites[e.s]) { const [x, y] = shown(e), sp = pack.sprites[e.s], all = repeats(e); g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(all ? cx + .5 : x - 1.5, y - 1.5, all ? vw - 1 : sp.w + 3, sp.h + 3); } }
     }
 
     /* ---------- numbers, words and menus over it ---------- */
@@ -915,7 +927,7 @@ function pickselEngine() {
       setMenu({ big: 1, title: won ? pack.won || 'You did it!' : pack.lost || 'Game over', sub: won ? ['Time ' + clock(w.time), ...some].join('  ·  ').replace(/·/g, '•') : '', rows: [...(won ? [] : stored() ? [['Continue', () => begin(stored())]] : []), ['Play again', () => begin()], ...(opt.onExit ? [[opt.exit || 'Back', () => opt.onExit()]] : [])] }); if (opt.onEnd) opt.onEnd(won);
     }
     function pause(v) {
-      if (mode !== 'play' || paused === v) return; paused = v; onBlur(); acc = 0; if (opt.onPause) { pauseBtn.style.display = v ? 'none' : ''; place(); opt.onPause(v, api); return; }
+      if (mode !== 'play' || paused === v) return; paused = v; cam.free = null; onBlur(); acc = 0; if (opt.onPause) { pauseBtn.style.display = v ? 'none' : ''; place(); opt.onPause(v, api); return; }
       setMenu(v ? { title: 'Paused', rows: [['Resume', () => pause(false)], ['Back to checkpoint', () => { const d = w.save(); d.hearts = w.max; begin(d); }], ...toggles(), ['Start over', () => begin()], ...(opt.onExit ? [[opt.exit || 'Quit', () => opt.onExit()]] : [])] } : null);
     }
     function flush() { for (const o of w.out) { if (o[0] === 's') snd.play(o[1]); else if (o[0] === 'm') snd.song(o[1]); else if (o[0] === 'save') { if (opt.save) try { localStorage.setItem(saveKey, JSON.stringify(w.save())); } catch {} } } w.out.length = 0; }
@@ -924,12 +936,18 @@ function pickselEngine() {
     function frame(t) {
       raf = requestAnimationFrame(frame); if (dead) return; if (!W || !H) { last = 0; return; } let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60;
       if (mode === 'play' && !paused) { acc += dt; let n = 0; while (acc >= 1000 / 60 - .01 && n++ < 6) { w.step(input()); acc -= 1000 / 60; flush(); } if (n > 5) acc = 0; }
-      if (w.room !== roomWas || w.U !== sizeWas) { roomWas = w.room; sizeWas = w.U; cam.snap = true; layout(); } if (padsOn() && sig() !== padSig) place(); paint(); overlay(); if (mode === 'play' && w.state !== 'play' && w.end > (w.state === 'won' ? 50 : 40)) finish(w.state === 'won');
+      if (w.room !== roomWas || w.U !== sizeWas) { roomWas = w.room; sizeWas = w.U; cam.snap = true; cam.free = null; layout(); } if (padsOn() && sig() !== padSig) place(); paint(); overlay(); if (mode === 'play' && w.state !== 'play' && w.end > (w.state === 'won' ? 50 : 40)) finish(w.state === 'won');
     }
     const api = {
-      root, sound: snd, pick, point: toArt, pause, layout, get world() { return w; }, get paused() { return paused; }, get mode() { return mode; }, mark(id) { marked = id; },
+      root, sound: snd, pick, point: toArt, pause, layout, get world() { return w; }, get paused() { return paused; }, get mode() { return mode; }, mark(id, cell) { marked = id; markedCell = cell || null; },
       restart() { begin(); }, title, close() { dead = true; cancelAnimationFrame(raf); sizer.disconnect(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKey, true); window.removeEventListener('blur', onBlur); doc.removeEventListener('visibilitychange', onHide); snd.close(); root.remove(); },
-      where(e) { const [x, y] = w.at(e), sp = pack.sprites[e.s]; return { x: (x - cam.rx) * s / dpr, y: (y - cam.ry) * s / dpr, w: sp.w * s / dpr, h: sp.h * s / dpr }; }, get scale() { return s / dpr; }, get answers() { const k = u / dpr; return (menu ? menu.hits || [] : w.say ? optRects : []).map(r => r.map(v => v * k)); }, get choices() { return menu ? menu.rows.map(r => typeof r[0] === 'function' ? r[0]() : r[0]) : []; }, // for tests
+      look(dx, dy) { const f = cam.free || (cam.free = { x: cam.x, y: cam.y }), k = dpr / s; f.x -= dx * k; f.y -= dy * k; f.now = 1; }, // the finger holds the picture
+      // A page lies over the game, this far in from the right and from below. What it is about moves out from under it.
+      cover(right, below, b, m = 14) {
+        cam.over = [right, below]; const f = cam.free || (cam.free = { x: cam.x, y: cam.y }), k = dpr / s; if (!b) return; const go = (at, len, end) => len + m * 2 > end ? 0 : at + len + m > end ? at + len + m - end : at < m ? at - m : 0;
+        f.x += go(b.x + (cam.rx - f.x) / k, b.w, W - right) * k; f.y += go(b.y + (cam.ry - f.y) / k, b.h, areaH - below) * k;
+      },
+      where(e) { const [x, y] = shown(e), sp = pack.sprites[e.s], k = s / dpr, all = repeats(e); return { x: all ? 0 : (x - cam.rx) * k, y: (y - cam.ry) * k, w: (all ? vw : sp.w) * k, h: sp.h * k }; }, get scale() { return s / dpr; }, get answers() { const k = u / dpr; return (menu ? menu.hits || [] : w.say ? optRects : []).map(r => r.map(v => v * k)); }, get choices() { return menu ? menu.rows.map(r => typeof r[0] === 'function' ? r[0]() : r[0]) : []; }, // for tests
       get view() { return { W, H, areaH, portrait, vw, vh, s, u }; },
       swap(next) { const old = w; pack = next; snd.use(pack); w = world(pack, { seed: 9 }); prep(); const kept = w.adopt(old); if (w.R && w.R.song != null) snd.song(w.R.song); cam.snap = true; if (!kept) w = fresh(); layout(); return kept; },
     };

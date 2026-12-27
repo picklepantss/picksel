@@ -214,7 +214,7 @@ cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 // auto-pan when drawing near the edge
 function startAutoPan() { if (autoPanOn || !S.autoPan) return; autoPanOn = true; requestAnimationFrame(autoPanTick); }
 function autoPanTick() {
-  if (!stroke || !S.autoPan || S.cursorMode || !lastScreen || lastScreen.type === 'mouse') { autoPanOn = false; return; }
+  if (!stroke || stroke.tool === 'look' || !S.autoPan || S.cursorMode || !lastScreen || lastScreen.type === 'mouse') { autoPanOn = false; return; }
   // A stationary touch at the rim must still be a dot or an eyedropper.
   const pointer = ptrs.get(strokePtr);
   if (!pointer || settle || Math.hypot(pointer.x - pointer.sx, pointer.y - pointer.sy) < 4) { requestAnimationFrame(autoPanTick); return; }
@@ -260,7 +260,7 @@ function steerCursor(dx, dy, e) {
 const drawBtn = $('drawBtn');
 let drawTouch = null;
 drawBtn.setAttribute('aria-label', 'Draw at cursor. Drag to paint.');
-drawBtn.addEventListener('pointerdown', e => {
+ownTouch(drawBtn).addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
   if (stroke || drawHeld || (gmode && gmode !== 'cursor')) return;
   try { drawBtn.setPointerCapture(e.pointerId); } catch {}

@@ -66,7 +66,7 @@ async function openLight() {
     p.y = clamp(Math.floor((e.clientY-r.top)*height/r.height), 0, height-1);
     update();
   }
-  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); position(e); };
+  ownTouch(canvas).onpointerdown = e => { canvas.setPointerCapture(e.pointerId); position(e); };
   canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) position(e); };
   function keys(e) {
     e.stopPropagation();

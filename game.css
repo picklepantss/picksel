@@ -7,6 +7,7 @@
 .peTop,.peRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .peCard{padding-top:8px}
 .peCard .peRow{margin-top:8px}
+.peTop [hidden]{display:none}
 .peCard .peRow .btn{flex:1 1 auto;padding:0 10px}
 .peHead{display:flex;gap:10px;align-items:center}
 .peHead .t{min-width:0;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -18,7 +19,10 @@
 #bGame.go{background:var(--acc);color:#14200a}
 @media (orientation:landscape) and (max-height:500px){
   #pkEdit{flex-direction:row}
-  .peBar{width:268px;flex:none;border-radius:16px 0 0 16px;overflow-y:auto;padding:calc(var(--st) + 8px) calc(var(--sr) + 8px) calc(var(--sb) + 8px) 10px}
+  .peBar{width:calc(282px + var(--sr));flex:none;border-radius:16px 0 0 16px;overflow-y:auto;padding:calc(var(--st) + 8px) calc(var(--sr) + 8px) calc(var(--sb) + 8px) 10px}
+  .peTop{flex-wrap:nowrap;gap:5px}
+  .peStop span{display:none}
+  .peTop .peStop{padding:0 13px}
 }
 
 /* ---------- pieces shared by the game sheets ---------- */
@@ -87,8 +91,11 @@ small.gHint{display:block;margin-top:5px}
 #dlg .gChoose .acts{position:sticky;bottom:-16px;background:var(--panel);margin:10px -16px -16px;padding:10px 16px 16px}
 
 /* ---------- animations ---------- */
-.gHead4{display:flex;align-items:flex-end;justify-content:space-between;margin-top:6px}
-.gHead4 .btn{margin-bottom:4px}
+.gHead4{display:flex;align-items:center;justify-content:space-between;margin:10px 0 4px}
+.gHead4 h4{margin:0}
+.gKeys{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0;font-size:14px;line-height:1.3}
+.gKeys dt{font-weight:500}
+.gKeys dd{margin:0;color:var(--dim)}
 .gMoves{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:7px}
 .gMove{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;background:var(--panel2);border-radius:12px;padding:6px 6px 8px;border:2px solid transparent;min-width:0;text-align:center}
 .gMove b{font-size:13px;font-weight:600;margin-top:4px;max-width:100%}
@@ -124,7 +131,7 @@ small.gHint{display:block;margin-top:5px}
 .gCard{position:relative;background:var(--panel2);border-radius:12px;padding:5px;border:2px solid transparent;min-width:0}
 .gCard .pic{height:58px}
 .gCard.map .pic{height:68px}
-.gCard b{display:block;font-size:12.5px;font-weight:500;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gCard b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:12.5px;line-height:1.2;font-weight:500;margin-top:5px;overflow:hidden;overflow-wrap:anywhere}
 .gCard.cur{border-color:var(--acc)}
 .gCard>.gIcon{position:absolute;right:8px;top:8px;width:22px;height:22px;border-radius:7px;background:#000a}
 .gCard>.gIcon svg{width:15px;height:15px}
@@ -137,7 +144,7 @@ small.gHint{display:block;margin-top:5px}
 .gNav span{flex:1;min-width:0}
 .gNav b,.gNav small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gNav b{font-weight:500}
-.gNav small{color:var(--dim);font-size:13px}
+.gNav small{color:var(--dim);font-size:13px;white-space:normal;line-height:1.25;margin-top:1px}
 .gNav em{font-style:normal;color:var(--dim);font-size:20px}
 
 /* ---------- sounds ---------- */
@@ -223,7 +230,7 @@ small.gHint{display:block;margin-top:5px}
 .groundView{display:block;margin:0 auto;border-radius:10px;image-rendering:pixelated;background:#14171d}
 /* ---------- starting something ---------- */
 .gStarts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.gStart{background:var(--panel2);border-radius:14px;padding:6px 6px 9px;text-align:left}
+.gStart{background:var(--panel2);border-radius:14px;padding:6px 6px 9px;text-align:left;display:flex;flex-direction:column}
 .gStart .pic{display:block;aspect-ratio:1.62;border-radius:10px;overflow:hidden;background:#14171d}
 .gStart .pic canvas,.gStart .pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
 .gStart b{display:block;margin:7px 4px 1px;font-size:14px}

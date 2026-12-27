@@ -18,7 +18,7 @@ const { phone } = require('./phone.cjs');
     const x0 = g.moving, stick = await p.evaluate(() => { const r = document.querySelector('.pks').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
     await t.send('touchStart', [stick]); await t.send('touchMove', [[stick[0] + 40, stick[1]]]); await wait(500); await t.send('touchEnd', []); g = await game(); assert(g.moving > x0 + 20, 'the left thumb walks');
     await t.rotate('landscape');
-    await press('.pkp'); await wait(200); await press('#pkEdit .btn:has-text("Edit") >> nth=-1'); await wait(300);
+    await press('.pkp'); await wait(200); await press('#pkEdit .btn:has-text("Stop")'); await wait(300);
     // Rotating never leaves the room off screen: it covers the middle of the stage, with tiles big enough to touch.
     await p.waitForFunction(() => { const z = view.zoom, W = stage.clientWidth / 2, Hh = stage.clientHeight / 2; return view.ox < W && view.oy < Hh && view.ox + doc.w * z > W && view.oy + doc.h * z > Hh && doc.tile.w * z >= 30; });
     assert.equal(await p.evaluate(() => doc.name), 'Lantern Lane');

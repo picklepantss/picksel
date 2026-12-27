@@ -40,7 +40,7 @@ function dragBar(label, v, { min = 0, max = 1, step = .01, zero = min, fmt = x =
   el.addEventListener('pointerup', e => { if (!d || d.id !== e.pointerId) return; const q = d; d = null; if (!q.moved) set(min + (e.clientX - el.getBoundingClientRect().left) / q.w * (max - min)); if (v !== q.from && done) done(v); });
   el.addEventListener('pointercancel', () => { if (!d) return; const q = d; d = null; if (v !== q.from) { v = q.from; paint(); if (on) on(v); } });
   el.addEventListener('keydown', e => { const k = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (k && set(v + k * Math.max(step, (max - min) / 50))) { e.preventDefault(); if (done) done(v); } });
-  paint(); return el;
+  paint(); return ownTouch(el, () => d && d.moved);
 }
 
 /* ---------- the list of everything that can be heard ---------- */
@@ -177,7 +177,7 @@ function tuneGrid() {
 function gridTouch(box) {
   const cell = e => { const z = gridSize(), r = tn.box.getBoundingClientRect(), x = e.clientX - r.left - z.key, y = e.clientY - r.top; return { z, s: clamp(Math.floor(x / z.cw), 0, z.cols - 1) + z.from, r: clamp(z.low + z.rows - 1 - Math.floor(y / z.rh), z.low, z.low + z.rows - 1), onKey: x < -4 }; };
   const trim = g => { if (tn.track === 0) { g.list = g.base.filter(n => n === g.n || !(n.r === g.n.r && n.s < g.n.s + g.n.l && n.s + n.l > g.n.s)); return; } g.list = []; for (const n of g.base) { if (n === g.n) { g.list.push(n); continue; } if (n.s >= g.n.s && n.s < g.n.s + g.n.l) continue; if (n.s < g.n.s && n.s + n.l > g.n.s) g.list.push({ ...n, l: g.n.s - n.s }); else g.list.push(n); } }; // one chord and one bass note at a time
-  box.addEventListener('pointerdown', e => {
+  ownTouch(box).addEventListener('pointerdown', e => {
     if (e.target.closest('button') || tn.g) return; e.preventDefault(); const st = box.querySelector('.tStart'); if (st) st.remove(); const s = tuneSong(), c = cell(e), t = tn.track, base = readTrack(s, s.pats[tunePart(s)][t], t); if (c.onKey) { hearNote(t, c.r, 2); return; } try { box.setPointerCapture(e.pointerId); } catch {}
     if (t === 3) { const on = !base.some(n => n.s === c.s && n.r === c.r); tn.g = { id: e.pointerId, list: base, on, r: c.r, seen: new Set() }; dab(c); return; }
     const hit = base.filter(n => n.r === c.r && c.s >= n.s && c.s < n.s + n.l).pop(), n = hit || { s: c.s, l: Math.min(tn.len, 16 - c.s), r: c.r }; if (!hit) base.push(n); n.raw = null; tn.g = { id: e.pointerId, base, list: base, n, hit: !!hit, x: e.clientX, y: e.clientY, l: n.l, r: n.r, moved: false }; trim(tn.g); hearNote(t, n.r, n.l); tuneGrid();

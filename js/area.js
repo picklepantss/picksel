@@ -41,7 +41,7 @@ function areaSheet(b, a, k, get, set) {
     size.textContent = `${w} × ${hh} pixels`;
   };
   const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / s, (e.clientY - r.top) / s]; }, end = keep => { if (!g) return; const was = g.q; g = null; if (!keep) q = was; else if (!same(q, was)) { set('area', q.slice()); all.disabled = false; } draw(); };
-  cv.onpointerdown = e => {
+  ownTouch(cv).onpointerdown = e => {
     if (g) return; e.preventDefault(); cv.setPointerCapture(e.pointerId); const [X, Y] = at(e); let c = null, near = 30 / s; for (const p of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const d = Math.hypot(q[0] + p[0] * q[2] + (p[0] ? 9 : -9) / s - X, q[1] + p[1] * q[3] + (p[1] ? 9 : -9) / s - Y); if (d < near) { near = d; c = p; } }
     g = { id: e.pointerId, X, Y, q: q.slice(), c, inside: X >= q[0] && Y >= q[1] && X < q[0] + q[2] && Y < q[1] + q[3] }; draw();
   };

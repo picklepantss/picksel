@@ -30,7 +30,7 @@ function moreSheet(b) {
   const po = h('select', {}, h('option', { value: 'auto' }, 'Auto (when a Pencil is used)'), h('option', { value: 'on' }, 'Always — fingers only pan'), h('option', { value: 'off' }, 'Never — fingers draw too'));
   po.value = S.penOnly; po.onchange = () => { S.penOnly = po.value; saveS(); };
   b.append(h('label', { class: 'f' }, h('span', {}, 'Pencil-only drawing'), po));
-  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, '2-finger tap = undo · 3-finger tap = redo · 3-finger slide = scrub history · pinch = zoom · 2-finger drag = pan · 2-finger hold = quick ring · hold a tool while you draw to borrow it · long-press undo = history'));
+  b.append(h('h4', {}, 'What fingers can do'), h('dl', { class: 'gKeys' }, [['Two, tap', 'Undo'], ['Three, tap', 'Redo'], ['Three, slide', 'Back and forth in time'], ['Pinch', 'Zoom'], ['Two, drag', 'Move the view'], ['Two, hold', 'A ring of tools and colors'], ['Hold a tool', 'Borrow it while you draw'], ['Hold Undo', 'Every step as a list']].flatMap(([a, c]) => [h('dt', {}, a), h('dd', {}, c)])));
   b.append(h('h4', {}, 'Reference image (not exported)'));
   b.append(h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { doc.ref = null; dirty(); renderSheet(); }, 'dan') : null));
   if (doc.ref) {
@@ -41,7 +41,7 @@ function moreSheet(b) {
   }
   b.append(h('h4', {}, 'Effects (current layer)'), h('div', { class: 'row' },
     btn('Lighting…', openLight), btn('Adjust colors…', adjustDialog), btn('Outline', () => effect('outline')), btn('Inner outline', () => effect('inline')), btn('Snap to palette', () => effect('snap')), btn('Replace color…', replaceColor)));
-  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin-top:18px' }, `Picksel ${VERSION} · Shortcuts: B E D S G L U O I M V tools · X swap · [ ] size · , . frames · Space pan`));
+  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin-top:18px' }, `Picksel ${VERSION} · Shortcuts: B E D S G L U O W I M V tools · X swap · [ ] size · , . frames · Space pan`));
 }
 function applyCursorMode() { drawBtn.style.display = S.cursorMode ? 'block' : 'none'; document.body.classList.toggle('cursor', !!S.cursorMode); req(); }
 async function effect(kind) {

@@ -50,29 +50,47 @@ function backHook() {
 /* ---------- a paused game is an editor ---------- */
 function pausePanel(v) {
   const old = $('pkEdit'); if (old) old.remove(); if (!run) return; run.sel = null; if (run.api) run.api.mark(null); if (!v) { closeSheet(); return; }
-  const view_ = h('div', { class: 'peView' }), card = h('div', { class: 'peCard' }), el = h('div', { id: 'pkEdit' }, view_, h('div', { class: 'peBar' },
-    h('div', { class: 'peTop' }, btn('Resume', resumePlay, 'pri', 'play'), h('button', { class: 'btn', title: 'Start the room again', 'aria-label': 'Start again', onclick: () => { const o = run.opts, t = run.test; closePlay(); if (t) openPlay('room'); else if (o.room) { if (roomFor(doc) !== o.room) switchAsset(o.room.id); openPlay('room'); } else openPlay('start'); }, html: I('restart') }), run.undo = h('button', { class: 'btn', title: 'Undo', 'aria-label': 'Undo', onclick: () => { const id = run.sel && run.sel.ent && run.sel.ent.id; undo(); repack(); if (!run) return; const e = id && run.api.world.ents.find(x => x.id === id); select(e ? { ent: e } : null); }, html: I('undo') }), h('span', { style: 'flex:1' }), btn('Edit', () => leaveGame(() => { const r = hereRoom(); if (r) studioJump(r, 'objects'); }, true), '', 'close')), card));
-  document.body.append(el); run.card = card; peCard(); let d = null;
+  const view_ = ownTouch(h('div', { class: 'peView' })), card = h('div', { class: 'peCard' }), el = h('div', { id: 'pkEdit' }, view_, h('div', { class: 'peBar' },
+    h('div', { class: 'peTop' }, btn('Resume', resumePlay, 'pri', 'play'), h('button', { class: 'btn', title: 'Start the room again', 'aria-label': 'Start again', onclick: () => { const o = run.opts, t = run.test; closePlay(); if (t) openPlay('room'); else if (o.room) { if (roomFor(doc) !== o.room) switchAsset(o.room.id); openPlay('room'); } else openPlay('start'); }, html: I('restart') }), run.undo = h('button', { class: 'btn', title: 'Undo', 'aria-label': 'Undo', onclick: () => { const s = run.sel, id = s && s.ent && s.ent.id; undo(); repack(); if (!run) return; const e = id && run.api.world.ents.find(x => x.id === id); select(e ? { ent: e } : s && s.tile != null ? s : null); }, html: I('undo') }), h('span', { style: 'flex:1' }), btn('Stop', () => leaveGame(() => { const r = hereRoom(); if (r) studioJump(r, 'objects'); }, true), 'peStop', 'close')), card)); el.querySelector('.peStop').setAttribute('aria-label', 'Stop');
+  document.body.append(el); run.card = card; peCard(); peRoom(); let d = null;
   const at = e => { const r = run.api.root.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  view_.addEventListener('pointerdown', e => { e.preventDefault(); if (d) return; try { view_.setPointerCapture(e.pointerId); } catch {} const [x, y] = at(e), a = run.api, keep = run.sel && run.sel.ent && inBox(a.where(run.sel.ent), x, y) ? run.sel.ent : null, ent = keep || a.pick(x, y, 10); d = { id: e.pointerId, x, y, ent, moved: false, X: ent && ent.x, Y: ent && ent.y }; if (ent) select({ ent }); });
-  view_.addEventListener('pointermove', e => { if (!d || d.id !== e.pointerId) return; const [x, y] = at(e); if (!d.moved && Math.hypot(x - d.x, y - d.y) < 7) return; if (!d.moved) { d.moved = true; d.x0 = x; d.y0 = y; } if (!d.ent || (objOf(d.ent) == null && d.ent !== run.api.world.hero)) return; const k = run.api.scale; d.ent.x = d.X + Math.round((x - d.x0) / k); d.ent.y = d.Y + Math.round((y - d.y0) / k); });
+  // The finger moves what it touches. What is chosen may lie under something else; what fills the screen has to be chosen first. Everything else moves the view.
+  const size = e => { const b = run.api.where(e); return b.w * b.h; }, vast = e => { const b = run.api.where(e); return b.w > view_.clientWidth * .6 || b.h > view_.clientHeight * .6; };
+  view_.addEventListener('pointerdown', e => {
+    e.preventDefault(); if (d) return; try { view_.setPointerCapture(e.pointerId); } catch {} const [x, y] = at(e), a = run.api, hit = a.pick(x, y, 10), was = run.sel && run.sel.ent, held_ = was && inBox(a.where(was), x, y) && (hit ? size(was) <= size(hit) * 4 : !vast(was)), ent = held_ ? was : hit && (hit === was || !vast(hit)) ? hit : null;
+    d = { id: e.pointerId, x, y, hit, ent, moved: false, X: ent && ent.x, Y: ent && ent.y }; if (hit && (ent || !vast(hit))) a.mark(hit.id);
+  });
+  view_.addEventListener('pointermove', e => {
+    if (!d || d.id !== e.pointerId) return; const [x, y] = at(e), a = run.api; if (!d.moved) { if (Math.hypot(x - d.x, y - d.y) < 7) return; d.moved = true; d.from = a.point(x, y); d.lx = x; d.ly = y; if (d.ent && objOf(d.ent) == null && d.ent !== a.world.hero) d.ent = null; if (d.ent) a.mark(d.ent.id); else remark(); }
+    if (!d.ent) { a.look(x - d.lx, y - d.ly); d.lx = x; d.ly = y; return; } const [X, Y] = a.point(x, y); d.ent.x = d.X + Math.round(X - d.from[0]); d.ent.y = d.Y + Math.round(Y - d.from[1]);
+  });
   const up = e => {
-    if (!d || d.id !== e.pointerId) return; const q = d; d = null; const w = run.api.world; if (e.type === 'pointercancel') { if (q.ent) { q.ent.x = q.X; q.ent.y = q.Y; } return; }
-    if (q.ent && q.moved) { const dx = q.ent.x - q.X, dy = q.ent.y - q.Y; if (!dx && !dy) return; if (q.ent === w.hero) { w.unstick(q.ent); q.ent.vx = q.ent.vy = 0; q.ent.safe = [q.ent.x, q.ent.y]; peCard(); return; } const id = q.ent.id, W = run.pack.sprites[q.ent.s].w, drop = o => { o.x = q.ent.x - (o.flip ? W - q.ent.bx - q.ent.w : q.ent.bx); o.y = q.ent.y - q.ent.by; const A_ = assetById(o.src), y = A_ && standAt(run.test ? run.test.room : hereRoom(), A_, o.x, o.y, o.id); if (y != null) o.y = y; }; // it may have walked off since the start: where you drop it is where it begins
+    if (!d || d.id !== e.pointerId) return; const q = d; d = null; const w = run.api.world; if (e.type === 'pointercancel') { if (q.ent) { q.ent.x = q.X; q.ent.y = q.Y; } remark(); return; }
+    if (q.ent && q.moved) { const dx = q.ent.x - q.X, dy = q.ent.y - q.Y; if (!dx && !dy) return; if (q.ent === w.hero) { w.unstick(q.ent); q.ent.vx = q.ent.vy = 0; q.ent.safe = [q.ent.x, q.ent.y]; select({ ent: q.ent }); return; } const id = q.ent.id, W = run.pack.sprites[q.ent.s].w, drop = o => { o.x = q.ent.x - (o.flip ? W - q.ent.bx - q.ent.w : q.ent.bx); o.y = q.ent.y - q.ent.by; const A_ = assetById(o.src), y = A_ && standAt(run.test ? run.test.room : hereRoom(), A_, o.x, o.y, o.id); if (y != null) o.y = y; }; // it may have walked off since the start: where you drop it is where it begins
       if (run.test) { const o = run.test.room.objects.find(o => o.id === id); if (o) drop(o); } else objChange(hereRoom(), id, drop, 'Move ' + (assetById(objOf(q.ent).src) || { name: 'object' }).name); repack(); const again = run.api.world.ents.find(x => x.id === id); select(again ? { ent: again } : null); return; }
-    if (!q.ent && !q.moved) { const [X, Y] = run.api.point(q.x, q.y), r = hereRoom(), cx = Math.floor(X / r.tile.w), cy = Math.floor(Y / r.tile.h), t = cx >= 0 && cy >= 0 && cx < r.cols && cy < r.rows ? r.tiles[cy * r.cols + cx] : -1; select(t >= 0 && !run.test ? { tile: t, cx, cy } : null); }
+    if (!q.moved && q.hit) { select({ ent: q.hit }); return; }
+    if (!q.moved) { const [X, Y] = run.api.point(q.x, q.y), r = hereRoom(), cx = Math.floor(X / r.tile.w), cy = Math.floor(Y / r.tile.h), t = cx >= 0 && cy >= 0 && cx < r.cols && cy < r.rows ? r.tiles[cy * r.cols + cx] : -1; select(t >= 0 && !run.test ? { tile: t, cx, cy } : null); }
   };
   view_.addEventListener('pointerup', up); view_.addEventListener('pointercancel', up);
 }
 const inBox = (b, x, y) => x >= b.x - 8 && y >= b.y - 8 && x < b.x + b.w + 8 && y < b.y + b.h + 8;
 const hereRoom = () => { const id = run.api.world.R.id; return run.test && run.test.room.id === id ? run.test.room : assetById(id); };
 const objOf = e => { const r = hereRoom(); return r && (r.objects || []).find(o => o.id === e.id) || null; };
-function select(s) { run.sel = s; run.api.mark(s && s.ent ? s.ent.id : null); peCard(); }
+// Undo keeps its place, so nothing jumps under the finger after the first change.
+function peUndo() { if (!run || !run.undo || run.from == null) return; run.undo.hidden = !!run.test; run.undo.disabled = H.cur === run.from || !canUndo(); }
+function select(s) { run.sel = s; remark(); peCard(); peRoom(); }
+const remark = () => { const s = run.sel; run.api.mark(s && s.ent ? s.ent.id : null, s && s.tile != null ? [s.cx, s.cy] : null); };
+addEventListener('resize', () => requestAnimationFrame(() => { if (run && !run.hidden && run.api && run.api.paused) peRoom(); }));
+// The page at the edge covers some of the game: what it is about, or else the player, moves out from under it.
+function peRoom() {
+  const el = document.querySelector('.peBar'), a = run && run.api; if (!el || !a || !a.world.R) return; const r = el.getBoundingClientRect(), g = a.root.getBoundingClientRect(), v = a.view, beside = r.height > v.H * .8 && r.width < v.W * .8, s = run.sel, T = a.world.R, k = a.scale;
+  const [x, y] = a.point(0, 0), e = s && s.tile == null ? s.ent : a.world.hero, b = s && s.tile != null ? { x: (s.cx * T.tw - x) * k, y: (s.cy * T.th - y) * k, w: T.tw * k, h: T.th * k } : e && e.s >= 0 ? a.where(e) : null; a.cover(beside ? Math.max(0, g.right - r.left) : 0, beside ? 0 : Math.max(0, g.top + v.areaH - r.top), b);
+}
 function leaveGame(fn, stop) { if (stop && run.test) { closePlay(); return; } hidePlay(); fn(); if (!stop) toast('Tap ▶ to go on from the same spot'); }
 function peCard() {
-  const c = run.card, s = run.sel; if (!c) return; c.innerHTML = ''; if (run.from == null) run.from = H.cur; run.undo.style.display = !run.test && H.cur !== run.from && canUndo() ? '' : 'none'; const head = (pic, name, sub) => h('div', { class: 'peHead' }, h('div', { class: 'peThumb' }, pic), h('div', { class: 't' }, name, h('small', {}, sub))), row = (...k) => h('div', { class: 'peRow' }, ...k);
+  const c = run.card, s = run.sel; if (!c) return; c.innerHTML = ''; if (run.from == null) run.from = H.cur; peUndo(); const head = (pic, name, sub) => h('div', { class: 'peHead' }, h('div', { class: 'peThumb' }, pic), h('div', { class: 't' }, name, h('small', {}, sub))), row = (...k) => h('div', { class: 'peRow' }, ...k);
   if (!s) {
-    c.append(h('p', { class: 'peHint' }, 'Tap anything to change it, drag it to move it.'), row(run.test ? btn('Keep this room', keepTest, 'pri', 'plus') : btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room'), btn('Game', () => openHub(), '', 'gear'), btn('Sound ' + (run.api.sound.sfx ? 'on' : 'off'), () => { const v = !run.api.sound.sfx; run.api.sound.set('sfx', v); run.api.sound.set('music', v); peCard(); }, '', 'sound')));
+    c.append(h('p', { class: 'peHint' }, 'Tap anything to change it, drag it to move it. Drag anywhere else to look around.'), row(run.test ? btn('Keep this room', keepTest, 'pri', 'plus') : btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room'), btn('Game', () => openHub(), '', 'gear'), btn('Sound ' + (run.api.sound.sfx ? 'on' : 'off'), () => { const v = !run.api.sound.sfx; run.api.sound.set('sfx', v); run.api.sound.set('music', v); peCard(); }, '', 'sound')));
     return;
   }
   if (s.tile != null) {

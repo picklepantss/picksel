@@ -81,7 +81,7 @@ if (window.visualViewport) {
 {
   const s = $('sheet'); let d = null;
   const start = e => { if (wide() || e.target.closest('button')) return; d = { y: e.clientY, t: now(), dy: 0 }; try { s.setPointerCapture(e.pointerId); } catch {} s.style.transition = 'none'; };
-  s.querySelector('header').addEventListener('pointerdown', start); s.querySelector('.grab').addEventListener('pointerdown', start);
+  for (const el of [s.querySelector('header'), s.querySelector('.grab')]) ownTouch(el).addEventListener('pointerdown', start);
   s.addEventListener('pointermove', e => { if (!d) return; d.dy = Math.max(0, e.clientY - d.y); s.style.transform = `translateY(${d.dy}px)`; });
   const end = () => { if (!d) return; const fast = d.dy / Math.max(1, now() - d.t) > .5; s.style.transition = s.style.transform = ''; if (d.dy > 90 || (fast && d.dy > 24)) closeSheet(); d = null; };
   s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
@@ -105,7 +105,7 @@ for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type,
 
 /* ---------- one-thumb zoom: drag the lens up and down, tap it for the whole picture and back ---------- */
 {
-  const z = $('zoomBtn'); let d = null;
+  const z = ownTouch($('zoomBtn')); let d = null;
   z.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation(); if (stroke || ptrs.size) return;
     try { z.setPointerCapture(e.pointerId); } catch {}

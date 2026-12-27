@@ -123,7 +123,7 @@ function updTop() {
   if (doc.kind === 'map') lastRoomId = doc.id;
   $('bUndo').classList.toggle('dis', !canUndo() && !float); $('bRedo').classList.toggle('dis', !canRedo());
   $('docName').innerHTML = ''; $('docName').append(doc.name, h('small', {}, project.assets.length > 1 ? `${project.assets.indexOf(doc) + 1} of ${project.assets.length} ▾` : `${doc.w}×${doc.h} ▾`));
-  $('bAnim').classList.toggle('on', !!S.showTimeline);
+  $('bAnim').classList.toggle('on', !!S.showTimeline); peUndo();
 }
 function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
@@ -419,7 +419,7 @@ function colorSheet(b) {
   };
   const apply = () => { if (live && live.kind !== 'text') commitLive(); const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); if (swEdit) req(); };
   const drag = (el, fn) => {
-    el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); fn(e); });
+    ownTouch(el).addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); fn(e); });
     el.addEventListener('pointermove', e => { if (el.hasPointerCapture(e.pointerId)) fn(e); });
   };
   const rel = (el, e) => { const r = el.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };

@@ -149,6 +149,7 @@ function openScene(fresh = false) {
     }
     ctx.clearRect(0,0,W,Ht);ctx.drawImage(base,0,0);ctx.drawImage(sheet,0,0);
   }
+  ownTouch(cv);
   cv.onpointerdown=e=>{
     if(gesture || !e.isPrimary)return;
     const [a,b]=point(e);

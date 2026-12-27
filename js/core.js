@@ -1,7 +1,7 @@
 'use strict';
 /* Picksel — Core: utilities, constants, icons, settings, document model, compositing. Files share one global scope; load order is set in index.html. */
 const VERSION = '2.2.0';
-const WHATS_NEW = 'Make whole games: rooms, people, enemies, rules, sounds and music. Tap play, pause, tap what you want to change and go on. Send the game as a link.';
+const WHATS_NEW = 'Make whole games: rooms, people, enemies, rules, animations, sounds and music. Water to swim in, houses with doors, words as pixels. Tap play, pause, tap what you want to change and go on. Send the game as a link.';
 const $ = id => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -15,6 +15,8 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const now = () => performance.now();
+// What is dragged keeps its touches to itself. Saying so in the stylesheet is not enough: after a fast flick, some browsers would swallow the next tap.
+const ownTouch = (el, when) => { el.addEventListener('touchmove', e => { if (e.cancelable && (!when || when())) e.preventDefault(); }, { passive: false }); return el; };
 const pack = (r, g, b, a = 255) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
 const R = c => c & 255, G = c => (c >>> 8) & 255, B = c => (c >>> 16) & 255, A = c => c >>> 24;
 const hex2 = v => v.toString(16).padStart(2, '0');
