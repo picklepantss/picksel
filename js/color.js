@@ -54,7 +54,6 @@ const MOOD_PRESETS = {
   Overcast: { hue: 0, sat: 0.55, light: 0.86, tint: pack(108, 122, 137), tintAmt: 0.2 },
   'Bright noon': { hue: 0, sat: 1.1, light: 1.08, tint: pack(255, 242, 176), tintAmt: 0.12 },
   Sepia: { hue: 0, sat: 0.15, light: 0.95, tint: pack(138, 90, 43), tintAmt: 0.45 },
-  'Hit flash': { hue: 0, sat: 1, light: 1.2, tint: pack(255, 255, 255), tintAmt: 0.85 },
   Custom: { hue: 0, sat: 1, light: 1, tint: pack(255, 255, 255), tintAmt: 0 },
 };
 let moodVer = 0, mapCache = { key: '', fn: null }, swEdit = null;
@@ -121,6 +120,11 @@ function recolorEverywhere(from, to, label = 'Recolor') {
     for (const m of project.moods || []) if (m.over[fk] != null) { m.over[tk] = m.over[fk]; delete m.over[fk]; }
   });
   toast(px ? `Recolored ${px} pixel${px > 1 ? 's' : ''} across the project` : 'Swatch updated');
+}
+// Only in the thing on screen: all its layers and frames. The palette keeps the color, others may use it.
+function recolorHere(from, to) {
+  let n = 0; const fk = rgbKey(from), tk = rgbKey(to); structural(() => { for (const l of doc.layers) for (const c of l.cels) if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24 && (c[i] & 0xFFFFFF) === fk) { c[i] = (tk | (c[i] & 0xFF000000)) >>> 0; n++; } return n > 0; }, 'Recolor ' + doc.name);
+  toast(n ? `Recolored ${n} pixel${n > 1 ? 's' : ''} in ${doc.name}` : `${doc.name} does not use this color`);
 }
 function startSwatchEdit(i) {
   swEdit = { i, from: project.palette[i], prevFg: S.fg }; S.fg = project.palette[i]; saveS(); moodVer++;

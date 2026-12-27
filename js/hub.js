@@ -32,9 +32,16 @@ function assetMenu(a) {
     a.kind === 'sprite' && doc.kind === 'map' ? { label: 'Place it in ' + doc.name, fn: () => { closeSheet(); stampSource = S.objSrc = a.id; objSel = null; saveS(); setTool('objects'); toast('Tap the room to place ' + a.name); } } : null,
     { label: 'Rename…', fn: () => renameAsset(a) },
     { label: 'Duplicate', fn: () => { const c = copyAsset(a); addAsset(c, 'Duplicate ' + a.name); renderSheet(); } },
-    a.kind !== 'map' && !users ? { label: a.kind === 'tileset' ? 'Treat as a thing' : 'Treat as tiles', fn: () => { assetEdit(a, () => { a.kind = a.kind === 'tileset' ? 'sprite' : 'tileset'; }, 'Treat as ' + (a.kind === 'tileset' ? 'a thing' : 'tiles')); dirty(); refreshAll(); renderSheet(); } } : null,
+    a.kind !== 'map' && !users ? a.kind === 'tileset' ? { label: 'Treat as a thing', fn: () => treatAs(a, 'sprite', 'Treat as a thing') } : { label: 'Treat as tiles…', fn: () => asTiles(a) } : null,
     { label: 'Delete', danger: true, fn: () => { deleteAsset(a); renderSheet(); } },
   ]);
+}
+
+function treatAs(a, kind, label, tile) { assetEdit(a, () => { a.kind = kind; if (tile) a.tile = { w: tile[0], h: tile[1] }; }, label); dirty(); refreshAll(); renderSheet(); }
+// A picture that was drawn tile by tile becomes ground to build rooms from.
+async function asTiles(a) {
+  const own = `${a.tile.w}×${a.tile.h}`, sizes = [8, 16, 24, 32, 48].filter(t => a.w % t === 0 && a.h % t === 0).map(t => `${t}×${t}`); if (!sizes.includes(own) && a.tile.w <= a.w && a.tile.h <= a.h) sizes.push(own); if (!sizes.length) sizes.push(`${a.w}×${a.h}`);
+  const r = await ask('Treat as tiles', [{ key: 't', label: 'One tile is', type: 'select', value: sizes.includes(own) ? own : sizes.at(-1), options: sizes.map(s => [s, s]) }], 'OK', 'Rooms are built from them.'); if (r) treatAs(a, 'tileset', 'Treat as tiles', r.t.split('×').map(Number));
 }
 
 /* ---------- a new thing: draw it, or start from one that already works ---------- */

@@ -2,7 +2,7 @@
 /* Picksel — Repeat in place: one window becomes a row of windows, one brick a wall.
    Pull the green corner of a selection: evenly spaced copies follow, and the last one lands under the finger. */
 const REP_OUT = 12; // the corner sits this far outside the selection, so that the selection itself stays free to be moved
-const canRepeat = () => S.tool === 'select' && sel && !float && !live && !polySel && doc.kind !== 'map' && !(sel.x0 === 0 && sel.y0 === 0 && sel.x1 === doc.w - 1 && sel.y1 === doc.h - 1);
+const canRepeat = () => S.tool === 'select' && sel && !float && !live && doc.kind !== 'map' && !(sel.x0 === 0 && sel.y0 === 0 && sel.x1 === doc.w - 1 && sel.y1 === doc.h - 1);
 const repCorner = () => [sel.x1 + 1 + REP_OUT / view.zoom, sel.y1 + 1 + REP_OUT / view.zoom];
 const overRepeat = (x, y) => { if (!canRepeat()) return false; const p = repCorner(); return Math.hypot(p[0] - x, p[1] - y) * view.zoom < 22; };
 // Copies along one direction: as many as fit without coming closer than they are now, spread so that the last one ends at the finger.

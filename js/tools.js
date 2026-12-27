@@ -4,8 +4,8 @@
 let pattern = null;
 const PATTERNS = { 25: (x, y) => !(x & 1) && !(y & 1), 50: (x, y) => !((x + y) & 1), 75: (x, y) => !((x & 1) && (y & 1)) };
 function putPx(c, x, y, fn) {
-  const W = doc.w, H = doc.h;
-  if (S.wrap) { x = ((x % W) + W) % W; y = ((y % H) + H) % H; } else if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const W = doc.w, H = doc.h, r = doc.seam; if (r) { x = ((x % W) + W) % W; if (r > 1) y = ((y % H) + H) % H; } // a picture that repeats goes on at its other edge
+  if (x < 0 || y < 0 || x >= W || y >= H) return;
   const i = y * W + x;
   if (sel && !sel.mask[i]) return;
   if (pattern && !pattern(x, y)) return;
@@ -71,15 +71,15 @@ function flood(c, x, y, col, look = c) { // look: the picture that says where th
     if (!inside(i) || !sameColor(look[i], target) || (sel && !sel.mask[i])) continue;
     fill(i);
     const px = i % W, py = (i / W) | 0;
-    if (px > 0) st.push(i - 1); else if (S.wrap) st.push(i + W - 1);
-    if (px < W - 1) st.push(i + 1); else if (S.wrap) st.push(i - W + 1);
-    if (py > 0) st.push(i - W); else if (S.wrap) st.push(i + W * (H - 1));
-    if (py < H - 1) st.push(i + W); else if (S.wrap) st.push(i - W * (H - 1));
+    if (px > 0) st.push(i - 1); else if (doc.seam) st.push(i + W - 1);
+    if (px < W - 1) st.push(i + 1); else if (doc.seam) st.push(i - W + 1);
+    if (py > 0) st.push(i - W); else if (doc.seam > 1) st.push(i + W * (H - 1));
+    if (py < H - 1) st.push(i + W); else if (doc.seam > 1) st.push(i - W * (H - 1));
   }
 }
 // Tapped where this layer is empty, with nothing around to hold the color in: then what you see decides, so lines on another layer do. It still goes onto this layer.
 function fillLook(c, x, y) {
-  const W = doc.w, H = doc.h, i0 = y * W + x; if (doc.layers.length < 2 || !S.contiguous || S.wrap || x < 0 || y < 0 || x >= W || y >= H || c[i0] >>> 24) return c;
+  const W = doc.w, H = doc.h, i0 = y * W + x; if (doc.layers.length < 2 || !S.contiguous || doc.seam || x < 0 || y < 0 || x >= W || y >= H || c[i0] >>> 24) return c;
   const seen = new Uint8Array(W * H), todo = [i0]; let open = false; seen[i0] = 1;
   while (todo.length && !open) { const i = todo.pop(), px = i % W, py = (i / W) | 0; if (!px || !py || px === W - 1 || py === H - 1) open = true; for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < seen.length && !seen[j] && !(c[j] >>> 24) && (!sel || sel.mask[j])) { seen[j] = 1; todo.push(j); } }
   return open ? composite(cur.frame, { float: false }) : c;
@@ -116,7 +116,6 @@ function strokeBegin(x, y, e) {
   }
   if (t === 'select') {
     commitFloat();
-    if (S.selMode === 'poly') { stroke = { tool: 'none' }; polyTap(x, y); return; }
     stroke = { tool: t, sx: px, sy: py, ex: px, ey: py, t0: now(), moved: false };
     if (S.selMode === 'lasso') stroke.lasso = [[x, y]];
     if (S.selMode === 'wand') { wandSelect(px, py, S.selAdd); stroke.done = true; }
@@ -140,8 +139,7 @@ function strokeBegin(x, y, e) {
   stroke = { tool: t, committedLive, l, via: pt ? pt.via : null, lazy: { x, y }, f: cur.frame, c, before: c.slice(), wasNull, sx: px, sy: py, lx: px, ly: py, ex: px, ey: py, ppts: [], path: [[x, y]], mask: new Uint8Array(doc.w * doc.h), t0: now(), moved: false, fn: toolFn(t) };
   pattern = t === 'dither' || (t === 'fill' && S.ditherFill) ? PATTERNS[S.dither] : null;
   applyPressure(stroke, e);
-  if (t === 'line' && S.chain && lastLineEnd && lastLineEnd.l === l && !pt) { stroke.sx = lastLineEnd.p[0]; stroke.sy = lastLineEnd.p[1]; }
-  else if (SHAPE_TOOLS.includes(t) && S.snap !== false) { snapBaseFor(pt ? null : l, stroke.before); const sp = snapPoint(x, y); if (sp) { stroke.sx = sp[0]; stroke.sy = sp[1]; snapHint = { x: sp[0], y: sp[1], label: 'end' }; } }
+  if (SHAPE_TOOLS.includes(t) && S.snap !== false) { snapBaseFor(pt ? null : l, stroke.before); const sp = snapPoint(x, y); if (sp) { stroke.sx = sp[0]; stroke.sy = sp[1]; snapHint = { x: sp[0], y: sp[1], label: 'end' }; } }
   if (t === 'fill') flood(c, px, py, S.fg, pt ? c : fillLook(c, px, py));
   else if (t === 'spray') { sprayAt(stroke, x, y); const s0 = stroke; s0.sp = [x, y]; s0.sprayT = setInterval(() => { if (stroke !== s0) return clearInterval(s0.sprayT); sprayAt(s0, s0.sp[0], s0.sp[1]); if (s0.via) propagateTiles(s0); dirty(true); }, 60); }
   else if (t === 'gradient') { stroke.region = regionAt(c, px, py); applyGradient(stroke, x, y); }
@@ -179,7 +177,7 @@ function shapeTo(x, y, shift) {
     } else { const m = Math.max(Math.abs(dx), Math.abs(dy)); x1 = x0 + (Math.sign(dx) || 1) * m; y1 = y0 + (Math.sign(dy) || 1) * m; }
   }
   s.shape = [x0, y0, x1, y1];
-  rasterShape(s.c, s.tool, x0, y0, x1, y1, s.fn, S.filled && !s.noFill);
+  rasterShape(s.c, s.tool, x0, y0, x1, y1, s.fn, S.filled);
 }
 // Draw a line / rect / ellipse between two pixel corners into cel c.
 function rasterShape(c, kind, x0, y0, x1, y1, fn, filled) {
@@ -196,6 +194,7 @@ function rasterShape(c, kind, x0, y0, x1, y1, fn, filled) {
     for (const [q, [a2, b2]] of rows) for (let p = a2; p <= b2; p++) plot(c, p, q, fn);
   } else for (const [p, q] of pts) stamp(c, p, q, fn);
 }
+const trace = (s, x, y) => { const q = s.path.at(-1); if (Math.hypot(x - q[0], y - q[1]) >= .35) s.path.push([x, y]); }; // where the stroke went
 function strokeMove(x, y, e) {
   const s = stroke; if (!s) return;
   const px = Math.floor(x), py = Math.floor(y);
@@ -214,7 +213,7 @@ function strokeMove(x, y, e) {
     case 'move': {
       const dx = Math.round(x - s.sx), dy = Math.round(y - s.sy);
       if (s.mode === 'float') { if (float.x !== s.fx + dx || float.y !== s.fy + dy) { float.x = s.fx + dx; float.y = s.fy + dy; dirty(true); } }
-      else if (dx !== s.dx || dy !== s.dy) { s.dx = dx; s.dy = dy; shiftCel(s.c, s.base, dx, dy, S.wrap); dirty(true); }
+      else if (dx !== s.dx || dy !== s.dy) { s.dx = dx; s.dy = dy; shiftCel(s.c, s.base, dx, dy, doc.seam); dirty(true); }
       return;
     }
     case 'none': case 'fill': return;
@@ -225,7 +224,7 @@ function strokeMove(x, y, e) {
   }
   if (s.tool === 'spray') { s.sp = [x, y]; sprayAt(s, x, y); s.moved = true; if (s.via) propagateTiles(s); dirty(true); return; }
   if (s.tool === 'gradient') { applyGradient(s, x, y); s.moved = true; if (s.via) propagateTiles(s); dirty(true); return; }
-  if (BRUSH_TOOLS.includes(s.tool)) { [x, y] = stabilize(s, x, y); const qx = Math.floor(x), qy = Math.floor(y); applyPressure(s, e); noteStrokePoint(x, y);
+  if (BRUSH_TOOLS.includes(s.tool)) { [x, y] = stabilize(s, x, y); const qx = Math.floor(x), qy = Math.floor(y); applyPressure(s, e); trace(s, x, y);
     if (qx === s.lx && qy === s.ly) { req(); return; } s.moved = true; pattern = s.tool === 'dither' ? PATTERNS[S.dither] : null; brushTo(qx, qy); pattern = null; }
   else {
     let tx = px, ty = py;
@@ -235,17 +234,16 @@ function strokeMove(x, y, e) {
   if (s.via) propagateTiles(s);
   dirty(true);
 }
-function shiftCel(c, base, dx, dy, wrap) {
+function shiftCel(c, base, dx, dy, seam) {
   const W = doc.w, H = doc.h;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let sx = x - dx, sy = y - dy;
-    if (wrap) { sx = ((sx % W) + W) % W; sy = ((sy % H) + H) % H; } else if (sx < 0 || sy < 0 || sx >= W || sy >= H) { c[y * W + x] = 0; continue; }
-    c[y * W + x] = base[sy * W + sx];
+    let sx = x - dx, sy = y - dy; if (seam) sx = ((sx % W) + W) % W; if (seam > 1) sy = ((sy % H) + H) % H;
+    c[y * W + x] = sx < 0 || sy < 0 || sx >= W || sy >= H ? 0 : base[sy * W + sx];
   }
 }
 const TOOL_LABEL = { spray: 'Spray', gradient: 'Gradient', pencil: 'Pencil', eraser: 'Eraser', dither: 'Dither', shade: 'Shade', fill: 'Fill', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Text' };
 function strokeEnd() {
-  clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
+  snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
   if (s.path && s.path.length > 1 && BRUSH_TOOLS.includes(s.tool)) addSnapPts([s.path[0], s.path.at(-1)].map(p => [Math.floor(p[0]), Math.floor(p[1])]));
   if (s.sprayT) clearInterval(s.sprayT);
   switch (s.tool) {
@@ -276,7 +274,7 @@ function otherLayer(s) {
   const [l] = [...n].sort((a, b) => b[1] - a[1])[0] || []; if (!l) return; cur.layer = doc.layers.indexOf(l); compDirty = true; toast(`That is on “${l.name}”. Now you are on it too.`); if (sheetName === 'layers') renderSheet();
 }
 function strokeCancel() {
-  clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
+  snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
   if (s.tool === 'livepend' || s.tool === 'selmove') return;
   if (s.sprayT) clearInterval(s.sprayT);
   if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }, live.kind === 'repeat' ? { X: s.start.X, Y: s.start.Y } : null); liveDraw(); buildOpts(); return; }
@@ -294,7 +292,6 @@ function pickDoc(px, py) {
   if (px < 0 || py < 0 || px >= doc.w || py >= doc.h) return;
   ensureComp(); const c = compArr[py * doc.w + px];
   if (c >>> 24) setFG(c);
-  if (S.pickLayer) pickLayerAt(px, py);
 }
 function pickAt(cx, cy) { const d = screenToDoc(cx, cy); pickDoc(Math.floor(d.x), Math.floor(d.y)); }
 
@@ -306,7 +303,7 @@ function farOutside(x, y) {
 }
 // Is this point on the selected or floating pixels? Forgiving by a few points, because the finger covers the edge.
 function overSelection(p) {
-  if (S.selAdd || polySel || !(sel || float)) return false;
+  if (S.selAdd || !(sel || float)) return false;
   const m = 6 / view.zoom, x = p.x, y = p.y;
   if (float) return x >= float.x - m && y >= float.y - m && x < float.x + float.w + m && y < float.y + float.h + m;
   if (x < sel.x0 - m || y < sel.y0 - m || x > sel.x1 + 1 + m || y > sel.y1 + 1 + m) return false;

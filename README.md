@@ -48,8 +48,8 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 - **What you see is what you tap.** In a paused game and in a room a tap takes what your eye sees there, also when it is tiny, and never the hills behind it. Drag anywhere else to look around. What you chose moves out from under the page.
 - **Exact dots.** A magnifier shows the pixel under your finger, the first contact can be nudged into place, and lifting does not smear it.
 - **Precision cursor:** drag anywhere to aim, tap or drag DRAW to paint. The finger never covers the pixel.
-- Two fingers pinch and pan, **two-finger tap = undo, three-finger tap = redo**, three fingers sideways scrub through history. With one thumb: drag the lens to zoom, tap it for the whole picture, and use the small map to move.
-- **Quick ring:** hold two fingers still for your tools and colors, right where you are.
+- **Undo travels.** A tap is one step. Press it and pull your thumb away, and it takes more of them: the farther, the more, while the picture follows. Back at the button everything is as it was. Holding it opens the list of all steps.
+- Two fingers move and zoom, and a tap with two is Undo. With one thumb: drag the lens to zoom, tap it for the whole picture, and use the small map to move. Three fingers belong to iOS, which has its own menu there, so Picksel asks for none.
 - **Borrow a tool:** hold its button with one thumb, draw with the other hand, let go to return.
 - Any palette color is two taps away. Numbers have − and +, so the keyboard is rarely needed, and it never covers what you type.
 - Every control answers to a fingertip on every page, on small and large iPhones, upright and sideways. Pages open from below and swipe away.
@@ -59,18 +59,17 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 
 - **Tools:** pencil (pixel-perfect), eraser, dither, shade (steps along the color's own ramp), spray, fill (also dithered), gradient, line, rectangle, ellipse, text, eyedropper, select, move. Mirror on every brush and shape. Custom brushes from any selection.
 - **Shapes stay editable** after you lift: drag the ends, bend a line into a curve, drag corners. Ends and corners lock onto what is already there, and lines onto clean pixel angles (2:1, 1:2, 3:1…). Tap away to accept.
-- **Smart shapes:** draw a loop and hold still. It becomes a clean ellipse, rectangle or line.
-- **Selection:** box, lasso, polygon, wand. Copy, cut, flip, rotate, crop. **Transform…** scales and turns with RotSprite.
+- **Selection:** box, lasso and wand, added to each other. Copy, cut, flip, rotate, crop. **Transform…** scales and turns with RotSprite.
 - **Repeat:** select a window and pull its green corner. Evenly spaced copies follow, in any direction, and the last one lands under your finger.
-- **Layers:** opacity, lock, lock transparency, blend modes, merge. The eyedropper can also find a color's layer.
+- **Layers:** opacity, lock, lock transparency, blend modes, merge. *Pick by touch* finds the layer of what you tap.
 - **Animation:** timeline, onion skin, time per frame, named tags, reverse, ping-pong, live preview.
-- **Tiles without seams:** strokes wrap around the edges, with a 3×3 preview.
-- **Pixel lint** finds corner pixels, strays and colors that are not in the palette, and fixes them with one tap.
-- Steady strokes, Pencil pressure and hover, outline, color adjust, a reference image on top or behind.
+- **Pictures that repeat,** like walls and hills: sideways or all around. You see the neighbors, and strokes go on at the other edge.
+- **On a whole layer,** or only in the selection: outline, light, other colors, and *Snap to palette* for art that came in with too many of them. In one frame or in all.
+- Steady strokes, Pencil pressure and hover, a photo or sketch to draw from.
 
 ## Color
 
-- **Living palette:** hold a color → *Edit color everywhere*. Every pixel of it in the whole project follows, live and undoable.
+- **Living palette:** hold a color → *Edit color everywhere*. Every pixel of it in the whole project follows, live and undoable. Or recolor it in one picture only.
 - **Ramps** keep shades together. *New ramp…* builds one with cool shadows and warm lights.
 - **Moods:** Night, Dusk, Overcast, Bright noon, Sepia or your own relight the project without changing a pixel. A room can have its own mood in the game.
 - **Value check:** one tap to grayscale. Palettes come in as `.gpl`, `.hex` or `.pal`, or from the picture itself, and go out as `.gpl`.
@@ -96,7 +95,7 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 | **One file** | An `.html` for computers. An iPhone does not run it from Messages or Files. |
 | **.picksel** | The editable project, for another device or a friend who wants to go on with it. |
 
-**Import:** `.aseprite`, PNG, JPG, sprite sheets, palettes, `.picksel`. **Export:** PNG, GIF, `.aseprite`, and for Godot 4 SpriteFrames, TileSets with collision and whole rooms.
+**Import:** `.aseprite`, PNG, JPG, sprite sheets, palettes, `.picksel`. **Export:** PNG (one frame, all of them side by side, or one file each), GIF, `.aseprite`, and for Godot 4 SpriteFrames, TileSets with collision and whole rooms.
 
 ## What an iPhone does not allow here
 
@@ -110,7 +109,7 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 
 ## Tests
 
-`node tests/run.cjs` runs everything in about a minute with [Playwright](https://playwright.dev) and Chromium (set `CHROMIUM` to the browser if needed). `node tests/run.cjs reach touch` runs only those.
+`node tests/run.cjs` runs everything in about a minute and a half with [Playwright](https://playwright.dev) and Chromium (set `CHROMIUM` to the browser if needed). `node tests/run.cjs reach touch` runs only those.
 
 The tests use real touch events on emulated iPhones. They build a game from an empty project, play it to its end, fight by thumb, send it through a link, break the network and the storage, undo a hundred edits of every kind, measure every control and read every exported file back pixel for pixel. The engine has no screen and no clock of its own, so the same input always gives the same game: 30 small games and 30 rooms are played without a browser.
 
@@ -123,7 +122,7 @@ Two longer checks run on their own, a few minutes each. `node tests/long/press.c
 Plain JavaScript without a build step or dependencies. All files share one scope, and `index.html` sets their order. A new file goes there and into the list in `sw.js`. The version is in `js/core.js`, `sw.js` and `version.json`.
 
 - **Document:** `core` model and compositing · `history` branches · `color` palette, ramps, moods · `io` storage and files · `keep` backups and updates · `formats` file formats
-- **Drawing:** `tools` · `extra` live shapes, transform, gradient · `text` · `repeat` · `snap` · `assist` loupe, ring, lint, brushes · `render` · `nav` map · `animation` · `light`
+- **Drawing:** `tools` · `extra` live shapes, transform, gradient · `text` · `repeat` · `snap` · `assist` loupe, custom brushes · `render` · `nav` map · `animation` · `light`
 - **Touch and pages:** `input` · `touch` · `ui` · `panels` · `hub` project page
 - **Worlds:** `worlds` rooms and tiles · `terrain` ground · `objects` · `area` doorways and rooms behind them · `street` `house` `skyline` `stage` `scene`
 - **Games:** `engine` the game itself, with its letters · `synth` sounds and music · `codec` a game as text · `game` `pack` what goes into it · `parts` `starters` · `behavior` roles and rules · `motion` `moves` animations · `reach` `check` · `audio` editors · `play` · `share`

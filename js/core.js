@@ -96,10 +96,13 @@ const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];
 const S = Object.assign({
   tool: 'pencil', size: 1, round: false, pp: true, mirrorX: false, mirrorY: false, filled: false, contiguous: true,
   dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
-  onion: true, onionN: 1, grid: true, tileGrid: false, wrap: false, tiled: false, preview: false,
+  onion: true, onionN: 1, grid: true, tileGrid: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
-  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', chain: false, nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, showReach: false, reachBare: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false, hand: 'right',
+  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, showReach: false, reachBare: false, loupe: true, brushes: [], brush: null, brushColor: true, hand: 'right',
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
+// Tools and switches that are gone: what a phone still remembers of them must not stay switched on.
+for (const k of ['wrap', 'tiled', 'chain', 'smartSnap', 'lint', 'toolUse', 'pickLayer', 'isolate']) delete S[k];
+if (S.selMode === 'poly') S.selMode = 'lasso'; if (S.gradMode === 'smooth') S.gradMode = 'dither'; if (S.nav === 'on') S.nav = 'auto';
 let saveSTimer = 0;
 function flushSettings() {
   clearTimeout(saveSTimer);
@@ -153,7 +156,7 @@ function composite(f, opt = {}, a = doc) {
   const W = a.w, H = a.h, from = opt.from ?? 0, to = opt.to ?? a.layers.length - 1, out = a.kind === 'map' && from === 0 ? roomArr(a) : new Uint32Array(W * H);
   a.layers.forEach((l, li) => {
     if (!l.visible || li < from || li > to) return;
-    const c = l.cels[f], op = opt.display && S.isolate && a === doc && li !== cur.layer ? Math.round(l.opacity * 0.2) : l.opacity;
+    const c = l.cels[f], op = l.opacity;
     if (c) for (let i = 0; i < c.length; i++) if (c[i] >>> 24) blendPx(out, i, c[i], op, l.blend);
     if (float && a === doc && opt.float !== false && float.lid === l.id && float.frame === f) {
       for (let y = 0; y < float.h; y++) {

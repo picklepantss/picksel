@@ -1,73 +1,53 @@
 'use strict';
 /* Picksel — Canvas & settings sheet, file sheet. Files share one global scope; load order is set in index.html. */
-/* ---------------- sheets: canvas & settings ---------------- */
+/* ---------------- sheets: canvas & settings ----------------
+   First what changes the picture, then how you look at it, then how it answers to your fingers. */
 function moreSheet(b) {
-  b.append(btn('Edit animation range…', openAnimation, 'full', 'film'));
-  b.append(h('h4', {}, 'Canvas'), h('div', { class: 'row' }, doc.kind === 'map' ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), btn('Trim', trimCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)], btn('Fit view', fit)));
-  b.append(h('h4', {}, doc.kind === 'map' ? 'Tiles' : 'Tile mode — for seamless walls & tilesets'));
-  if (doc.kind === 'sprite') {
-    const upd = () => lookEdit('Tile size', () => { doc.tile = { w: Math.max(1, +tw.value || 16), h: Math.max(1, +th.value || 16) }; });
-    const tw = numField(doc.tile.w, { min: 1, max: 512, on: upd }), th = numField(doc.tile.h, { min: 1, max: 512, on: upd });
-    b.append(h('div', { class: 'grid2' }, h('div', { class: 'f' }, h('span', {}, 'Tile width'), tw), h('div', { class: 'f' }, h('span', {}, 'Tile height'), th)));
-  }
-  b.append(toggleRow('Tile grid', 'Shows tile boundaries', () => S.tileGrid, v => { S.tileGrid = v; saveS(); req(); }));
-  if (doc.kind !== 'map') b.append(toggleRow('Seamless wrap', 'Strokes, fills & move wrap around the edges', () => S.wrap, v => { S.wrap = v; saveS(); req(); buildOpts(); }),
-    toggleRow('Tiled preview', 'Repeats the canvas 3×3 around itself', () => S.tiled, v => { S.tiled = v; saveS(); req(); }));
-  b.append(h('h4', {}, 'View'),
-    toggleRow('Pixel grid', 'When zoomed in', () => S.grid, v => { S.grid = v; saveS(); req(); }),
-    toggleRow('Pixel lint', 'Flags corner pixels, strays and off-palette colors on the current layer', () => S.lint, v => { S.lint = v; saveS(); req(); }),
-    toggleRow('Value check', 'Grayscale view to judge light and dark', () => S.valueView, v => { S.valueView = v; saveS(); moodVer++; refreshColorUI(); }),
-    (() => { const ns = h('select', {}, h('option', { value: 'auto' }, 'Navigator: when zoomed in'), h('option', { value: 'on' }, 'Navigator: always'), h('option', { value: 'off' }, 'Navigator: off')); ns.value = S.nav || 'auto'; ns.onchange = () => { S.nav = ns.value; saveS(); req(); }; return h('label', { class: 'f' }, h('span', {}, 'Small map in the corner · tap it to open · drag to move · hold for a bird\'s-eye view · double-tap for everything'), ns); })(),
-    toggleRow('Preview window', 'Live mini preview; tap it to play/pause the loop', () => S.preview, v => { S.preview = v; saveS(); previewTick(); req(); }));
-  b.append(h('h4', {}, 'Touch & Pencil'),
-    h('div', { class: 'f' }, h('span', {}, 'Drawing hand · puts Undo, zoom and DRAW under your thumb'), segField([['left', 'Left'], ['right', 'Right']], S.hand || 'right', v => { S.hand = v; saveS(); applyHand(); req(); })),
-    toggleRow('Precision cursor', 'Drag to aim · tap DRAW for a dot, drag DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),
-    toggleRow('Smart snapping', 'Lines lock onto existing ends and clean pixel-art angles (2:1, 45°…)', () => S.snap !== false, v => { S.snap = v; saveS(); }),
-    toggleRow('Precision loupe', 'Magnifier above your finger while drawing and picking', () => S.loupe, v => { S.loupe = v; saveS(); }),
-    toggleRow('Smart shapes', 'Hold still at the end of a stroke to snap it to a line, rectangle or ellipse', () => S.smartSnap, v => { S.smartSnap = v; saveS(); }),
-    toggleRow('Long-press eyedropper', 'Hold a finger still to pick a color', () => S.longPress, v => { S.longPress = v; saveS(); }),
-    toggleRow('Follow while drawing', 'View pans when your stroke reaches the edge', () => S.autoPan, v => { S.autoPan = v; saveS(); }));
-  const po = h('select', {}, h('option', { value: 'auto' }, 'Auto (when a Pencil is used)'), h('option', { value: 'on' }, 'Always — fingers only pan'), h('option', { value: 'off' }, 'Never — fingers draw too'));
-  po.value = S.penOnly; po.onchange = () => { S.penOnly = po.value; saveS(); };
-  b.append(h('label', { class: 'f' }, h('span', {}, 'Pencil-only drawing'), po));
-  b.append(h('h4', {}, 'What fingers can do'), h('dl', { class: 'gKeys' }, [['Two, tap', 'Undo'], ['Three, tap', 'Redo'], ['Three, slide', 'Back and forth in time'], ['Pinch', 'Zoom'], ['Two, drag', 'Move the view'], ['Two, hold', 'A ring of tools and colors'], ['Hold a tool', 'Borrow it while you draw'], ['Hold Undo', 'Every step as a list']].flatMap(([a, c]) => [h('dt', {}, a), h('dd', {}, c)])));
-  b.append(h('h4', {}, 'Reference image (not exported)'));
-  b.append(h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { refEdit('Remove reference', null); renderSheet(); }, 'dan') : null));
+  const room = doc.kind === 'map', choice = (label, ...els) => h('div', { class: 'f' }, h('span', {}, label), ...els);
+  b.append(h('h4', {}, room ? 'This room' : 'This picture'), h('div', { class: 'row' }, room ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), btn('Trim', trimCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)]));
+  b.append(h('h4', {}, `On the layer “${L().name}”`), h('div', { class: 'row' }, btn('Lighting…', openLight), btn('Adjust colors…', adjustDialog), btn('Outline…', outlineLayer), btn('Snap to palette', snapToPalette)));
+  if (doc.kind === 'sprite') b.append(h('h4', {}, 'It repeats, like a wall or hills'), choice('You see its neighbors, and strokes go on at the other edge', segField([[0, 'No'], [1, 'Sideways'], [2, 'All around']], doc.seam || 0, v => {
+    lookEdit('Repeating picture', () => { if (v) doc.seam = v; else delete doc.seam; }); buildOpts(); if (v) zoomBox(-doc.w / 2, v > 1 ? -doc.h / 2 : 0, doc.w * 2, v > 1 ? doc.h * 2 : doc.h); else fit();
+  })));
+  b.append(h('h4', {}, 'A picture to draw from'), h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { refEdit('Remove reference', null); renderSheet(); }, 'dan') : null));
   if (doc.ref) {
     const ro = h('input', { type: 'range', min: 5, max: 100, value: Math.round(doc.ref.opacity * 100) }); ro.oninput = () => { doc.ref.opacity = ro.value / 100; dirty(true); };
-    b.append(h('label', { class: 'f' }, h('span', {}, 'Opacity'), ro),
-      toggleRow('Show reference', null, () => doc.ref.visible, v => { doc.ref.visible = v; dirty(true); }),
-      toggleRow('In front of art', 'Trace on top', () => doc.ref.front, v => { doc.ref.front = v; dirty(true); }));
+    b.append(h('label', { class: 'f' }, h('span', {}, 'How strongly it shows'), ro),
+      toggleRow('Show it', 'It never gets into your exports', () => doc.ref.visible, v => { doc.ref.visible = v; dirty(true); }),
+      toggleRow('In front of your drawing', 'To trace it', () => doc.ref.front, v => { doc.ref.front = v; dirty(true); }));
+  } else b.append(h('p', { class: 'gHint' }, 'A photo or sketch behind your drawing. It never gets into your exports.'));
+  b.append(h('h4', {}, 'What you see'), toggleRow(doc.kind === 'sprite' ? 'Pixel grid' : 'Grid', doc.kind === 'sprite' ? 'When you are close' : 'Its tiles, and single pixels when you are close', () => S.grid, v => { S.grid = v; saveS(); req(); }));
+  if (doc.kind === 'sprite') {
+    const { w, h: hh } = doc.tile, own = w === hh ? w : `${w}×${hh}`, sizes = [8, 16, 32]; if (S.tileGrid && !sizes.includes(own)) sizes.push(own);
+    b.append(choice('Guide lines, every … pixels', segField([[0, 'Off'], ...sizes.map(n => [n, n])], S.tileGrid ? own : 0, v => { S.tileGrid = !!v; saveS(); if (+v) lookEdit('Guide lines', () => { doc.tile = { w: +v, h: +v }; }); req(); })));
   }
-  b.append(h('h4', {}, 'Effects (current layer)'), h('div', { class: 'row' },
-    btn('Lighting…', openLight), btn('Adjust colors…', adjustDialog), btn('Outline', () => effect('outline')), btn('Inner outline', () => effect('inline')), btn('Snap to palette', () => effect('snap')), btn('Replace color…', replaceColor)));
-  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin-top:18px' }, `Picksel ${VERSION} · Shortcuts: B E D S G L U O W I M V tools · X swap · [ ] size · , . frames · Space pan`));
+  b.append(toggleRow('Small map', 'In the corner while you are close. Drag it to move, hold it for a look from above', () => S.nav !== 'off', v => { S.nav = v ? 'auto' : 'off'; saveS(); req(); }),
+    toggleRow('Preview window', 'The whole picture, small and moving. Tap it to pause', () => S.preview, v => { S.preview = v; saveS(); previewTick(); req(); }));
+  b.append(h('h4', {}, 'Your fingers'),
+    choice('Drawing hand · Undo and zoom come under its thumb', segField([['left', 'Left'], ['right', 'Right']], S.hand || 'right', v => { S.hand = v; saveS(); applyHand(); req(); })),
+    toggleRow('Precision cursor', 'Drag to aim · tap DRAW for a dot, drag DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),
+    toggleRow('Loupe', 'Shows what is under your finger', () => S.loupe, v => { S.loupe = v; saveS(); }),
+    toggleRow('Hold to pick a color', 'Keep a finger still on the picture', () => S.longPress, v => { S.longPress = v; saveS(); }),
+    toggleRow('Follow while drawing', 'The view moves on when your stroke reaches the edge', () => S.autoPan, v => { S.autoPan = v; saveS(); }));
+  if (penSeen || S.penOnly === 'on') b.append(toggleRow('Only the Pencil draws', 'Fingers move the view', penOnly, v => { S.penOnly = v ? 'auto' : 'off'; saveS(); }));
+  b.append(h('h4', {}, 'What fingers can do'), h('dl', { class: 'gKeys' }, [['Two, tap', 'Undo'], ['Two, drag or pinch', 'Move and zoom'], ['Pull away from Undo', 'The farther, the more steps'], ['Hold Undo', 'Every step as a list'], ['Hold a tool', 'Borrow it while you draw'], ['Slide on the lens', 'Zoom with one thumb']].flatMap(([a, c]) => [h('dt', {}, a), h('dd', {}, c)])));
+  if (matchMedia('(any-hover:hover)').matches) b.append(h('p', { class: 'gHint' }, 'Keys: B E D S G L U O W I M V tools · X swap colors · [ ] size · , . frames · Space moves the view'));
 }
 function applyCursorMode() { drawBtn.style.display = S.cursorMode ? 'block' : 'none'; document.body.classList.toggle('cursor', !!S.cursorMode); req(); }
-async function effect(kind) {
-  if (!canEdit()) return;
-  const r = await ask(kind === 'snap' ? 'Snap to palette' : kind === 'outline' ? 'Outline (uses current color)' : 'Inner outline (current color)', [{ key: 'scope', label: 'Apply to', type: 'select', value: 'cel', options: [['cel', 'This frame'], ['layer', 'All frames of this layer']] }]);
-  if (!r) return;
-  const W = doc.w, H = doc.h, l = L();
-  const run = c => {
-    if (kind === 'snap') { const p = doc.palette; if (!p.length) return; for (let i = 0; i < c.length; i++) { const v = c[i]; if (!(v >>> 24)) continue; let best = 0, bd = Infinity; for (let k = 0; k < p.length; k++) { const d = (R(v) - R(p[k])) ** 2 * 3 + (G(v) - G(p[k])) ** 2 * 4 + (B(v) - B(p[k])) ** 2 * 2; if (d < bd) { bd = d; best = k; } } c[i] = ((p[best] & 0xFFFFFF) | (v & 0xFF000000)) >>> 0; } return; }
-    const src = c.slice(), op = i => src[i] >>> 24;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x, n = [x > 0 && op(i - 1), x < W - 1 && op(i + 1), y > 0 && op(i - W), y < H - 1 && op(i + W)];
-      if (kind === 'outline') { if (!op(i) && n.some(Boolean)) c[i] = S.fg; }
-      else if (op(i) && (n.some(v => !v) )) c[i] = S.fg;
-    }
-  };
-  nextLabel = { outline: 'Outline', inline: 'Inner outline', snap: 'Snap to palette' }[kind];
-  if (r.scope === 'cel') { const c = l.cels[cur.frame]; if (!c) return toast('Nothing here'); const before = c.slice(); run(c); celUndo(l, cur.frame, before); dirty(); }
-  else structural(() => { for (const c of l.cels) if (c) run(c); });
+// One change to the drawing on this layer, in the selection if there is one: in this frame, or in all of them.
+async function onLayer(title, label, fields, change) {
+  if (!canEdit()) return; const l = L(); if (!l.cels.some(c => c)) return toast('Nothing is drawn on this layer');
+  const all = [...fields, ...(doc.frames.length > 1 ? [{ key: 'all', label: 'In', type: 'select', value: '', options: [['', 'This frame'], ['1', 'All frames']] }] : [])], r = all.length ? await ask(title, all) : {};
+  if (!r) return; commitFloat(); let n = 0; const c = l.cels[cur.frame]; if (!r.all && !c) return toast('Nothing is drawn in this frame');
+  const work = c => { const src = c.slice(); change(c, src, r); for (let i = 0; i < c.length; i++) if (c[i] !== src[i]) { if (sel && !sel.mask[i]) c[i] = src[i]; else n++; } return src; };
+  if (r.all) structural(() => { for (const c of l.cels) if (c) work(c); return n > 0; }, label); else { celUndo(l, cur.frame, work(c), label); dirty(); }
+  toast(n ? `${label} · ${n} pixel${n > 1 ? 's' : ''}` : 'Nothing to change');
 }
-async function replaceColor() {
-  if (!canEdit()) return;
-  const r = await ask('Replace color on this layer', [{ key: 'from', label: 'Find (hex)', value: hex(S.bg) }, { key: 'to', label: 'Replace with (hex)', value: hex(S.fg) }, { key: 'scope', label: 'Apply to', type: 'select', value: 'layer', options: [['cel', 'This frame'], ['layer', 'All frames'], ['all', 'All layers & frames']] }]);
-  if (!r) return; const a = fromHex(r.from), b = fromHex(r.to); if (a == null || b == null) return toast('Invalid hex');
-  nextLabel = 'Replace color'; structural(() => { for (const l of r.scope === 'all' ? doc.layers : [L()]) l.cels.forEach((c, f) => { if (!c || (r.scope === 'cel' && f !== cur.frame)) return; for (let i = 0; i < c.length; i++) if ((c[i] & 0xFFFFFF) === (a & 0xFFFFFF) && c[i] >>> 24) c[i] = ((b & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0; }); });
-}
+const outlineLayer = () => onLayer('Outline in your color', 'Outline', [{ key: 'where', label: 'Where', type: 'select', value: 'out', options: [['out', 'Around it'], ['in', 'On its edge']] }], (c, src, { where }) => {
+  const W = doc.w, H = doc.h, out = where === 'out', full = i => src[i] >>> 24 > 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (full(i) !== out && [x > 0 && full(i - 1), x < W - 1 && full(i + 1), y > 0 && full(i - W), y < H - 1 && full(i + W)].includes(out)) c[i] = S.fg; }
+});
+const snapToPalette = () => { const p = project.palette; if (!p.length) return toast('The palette is empty'); return onLayer('Snap to palette', 'Snap to palette', [], (c, src) => { const near = new Map(); for (let i = 0; i < c.length; i++) { const v = src[i]; if (!(v >>> 24)) continue; const k = v & 0xFFFFFF; if (!near.has(k)) near.set(k, nearest(v, p) & 0xFFFFFF); c[i] = (near.get(k) | (v & 0xFF000000)) >>> 0; } }); };
 function mapCels(fn, nw = doc.w, nh = doc.h) { for (const l of doc.layers) l.cels = l.cels.map(c => c ? fn(c) : null); doc.w = nw; doc.h = nh; }
 // A new canvas around the same picture, which moves by dx,dy in it. Rooms where the sprite stands follow, so nothing jumps there.
 function reframe(nw, nh, dx, dy, label) {
@@ -136,14 +116,14 @@ function fileSheet(b) {
   b.append(h('div', { class: 'item gGap' }, h('div', { class: 't', style: 'white-space:normal' }, 'Picksel ' + VERSION, h('small', {}, WHATS_NEW)), h('button', { class: 'btn', onclick: () => checkForUpdate(true) }, 'Check')));
 }
 function exportSheet(b) {
+  const many = doc.frames.length > 1, kind = doc.kind;
   b.append(h('div', { class: 'list' },
-    exportItem('PNG image', 'Current frame or all frames, scaled up', exportPNG),
-    exportItem('Animated GIF', 'Loops, scaled for sharing', exportGIF),
-    exportItem('Aseprite file', '.aseprite with layers, frames, tags & palette', exportAse),
-    exportItem('Godot SpriteFrames', 'Sheet PNG + .tres (tags → animations) + JSON, zipped', exportGodot),
-    doc.kind === 'map' ? exportItem('Godot room', 'TileMap scene + TileSet with collision + tileset PNG, zipped', exportRoom) : null,
-    exportItem('Godot TileSet', 'Tile atlas PNG + .tres using your tile size (with collision)', exportTileset),
-    exportItem('Picksel project', '.picksel backup — everything, reopen on any device', exportProject)));
+    exportItem('PNG', many ? 'This frame, all frames side by side, or one file each' : 'In any size, every pixel sharp', exportPNG),
+    many ? exportItem('Animated GIF', 'It moves everywhere, also in messages', exportGIF) : null,
+    exportItem('Aseprite', many ? '.aseprite with its layers, frames and animations' : '.aseprite with its layers and colors', exportAse),
+    kind === 'map' ? exportItem('Godot 4 room', 'A scene with its tiles, collision and things, in one zip', exportRoom)
+      : kind === 'tileset' ? exportItem('Godot 4 TileSet', 'The tiles as PNG and .tres, with collision, in one zip', exportTileset)
+      : exportItem('Godot 4 SpriteFrames', 'A sheet as PNG, .tres and .json, in one zip', exportGodot)));
 }
 const exportItem = (title, sub, fn) => { const it = h('div', { class: 'item', role: 'button', tabindex: '0', style: 'cursor:pointer' }, h('div', { class: 't' }, title, h('small', {}, sub))); it.onclick = madeFile(fn); return it; };
 function projectMenu(m) {
@@ -158,17 +138,10 @@ async function renameAsset(a) { const r = await ask('Rename asset', [{ key: 'n',
 
 function newProjectDialog() {
   return dialog((box, close) => {
-    const wI = h('input', { type: 'number', value: 32, inputmode: 'numeric' }), hI = h('input', { type: 'number', value: 32, inputmode: 'numeric' }), nI = h('input', { type: 'text', value: 'Untitled' });
-    const bgI = h('select', {}, h('option', { value: 't' }, 'Transparent'), h('option', { value: 'w' }, 'White'), h('option', { value: 'c' }, 'Current color'));
-    const pre = h('div', { class: 'presets' });
-    for (const [w, hh, lbl] of [[16, 16], [24, 24], [32, 32], [48, 48], [64, 64], [128, 128], [256, 256], [320, 180, '320×180'], [480, 270, '480×270']]) pre.append(chip(lbl || w + '', false, () => { wI.value = w; hI.value = hh; }));
-    box.append(h('h3', {}, 'New project'), pre, h('label', { class: 'f' }, h('span', {}, 'Name'), nI), h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', {}, 'Width'), wI), h('label', { class: 'f' }, h('span', {}, 'Height'), hI)), h('label', { class: 'f' }, h('span', {}, 'Background'), bgI),
+    const w = numField(32, { min: 1, max: 2048 }), hh = numField(32, { min: 1, max: 2048 }), name = h('input', { type: 'text', value: 'Untitled', enterkeyhint: 'done' });
+    box.append(h('h3', {}, 'New drawing'), h('div', { class: 'presets' }, [[256, 256], [320, 180], [480, 270]].map(([x, y]) => chip(`${x}×${y}`, false, () => { w.value = x; hh.value = y; }))), h('div', { class: 'grid2' }, field('Width', w), field('Height', hh)), h('label', { class: 'f' }, h('span', {}, 'Name'), name),
       h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn pri', onclick: async () => {
-        const w = clamp(Math.round(+wI.value || 32), 1, 2048), hh = clamp(Math.round(+hI.value || 32), 1, 2048);
-        if (!await saveBeforeSwitch()) return; doc = newDoc(w, hh, nI.value.trim() || 'Untitled');
-        if (bgI.value !== 't') doc.layers[0].cels[0] = new Uint32Array(w * hh).fill(bgI.value === 'w' ? 0xFFFFFFFF : S.fg);
-        setupDoc(); closeSheet(); close();
+        const x = +w.value, y = +hh.value, n = name.value.trim() || 'Untitled'; if (!await saveBeforeSwitch()) return; doc = newDoc(x, y, n); setupDoc(); closeSheet(); close();
       } }, 'Create')));
   });
 }
-

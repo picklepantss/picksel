@@ -5,7 +5,7 @@ const PLACES = {
   'the canvas': ['closeSheet(); setTool("pencil"); fit();', '#cv', .2, .6, 0], 'the lens': ['closeSheet();', '#zoomBtn', .5, .5, -150],
   'a color field': ['closeSheet(); openSheet("color", "Color", colorSheet);', '#sv', .1, .8, 0], 'the hue bar': ['closeSheet(); openSheet("color", "Color", colorSheet);', '#sheet .bar', .1, .8, 0], 'the head of a page': ['closeSheet(); openSheet("color", "Color", colorSheet);', '#sheet header', .3, .3, 40],
   'a street': ['closeSheet(); openScene();', '#scene canvas', .1, .6, 0], 'the draw button': ['$("scene").classList.contains("show") && [...document.querySelectorAll("#scene button")].find(b => /Done|Close/.test(b.textContent + b.ariaLabel)).click(); closeSheet(); S.cursorMode = true; applyCursorMode();', '#drawBtn', .5, .5, -150],
-  'the small map': [`S.cursorMode = false; applyCursorMode(); ${game} ${page} switchAsset(roomsOf()[0].id); homeView(); S.nav = 'on'; req();`, '#nav', .2, .8, 0],
+  'the small map': [`S.cursorMode = false; applyCursorMode(); ${game} ${page} switchAsset(roomsOf()[0].id); homeView(); req();`, '#nav', .2, .8, 0],
   'a dial': [`openHub(); openSounds(); soundsOf().push({ id: 'xx', name: 'Boing', p: clone(Synth.PRESETS.Jump) }); openSound('xx');`, '#sheet .gBar', .1, .8, 0], 'a tune': ['closeSheet(); openHub(); openSounds(); openSong(songsOf()[0].id);', '.tGrid', .3, .8, 0],
   'a paused game': [`closeSheet(); const d = document.querySelector('.tuneBox, #tune'); if (typeof closeTune === 'function') closeTune(); openPlay('room'); await new Promise(r => setTimeout(r, 400)); run.api.pause(true);`, '.peView', .3, .7, 0],
 };

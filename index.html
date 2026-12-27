@@ -41,19 +41,9 @@ svg{display:block}
 #hud{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#000d;color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;text-align:center;max-width:92%;overflow:hidden;text-overflow:ellipsis}
 #hud.show{opacity:1}
 #hud b{color:var(--acc);margin-right:6px}
-#hud i{font-style:normal;color:var(--dim);margin-left:6px}
 #hud small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
 #moodPill{position:absolute;left:8px;bottom:10px;background:#000c;color:#fff;border:1px solid var(--line);padding:0 14px;height:44px;border-radius:22px;font-size:13px;display:none}
-.lefty #moodPill,.lefty #lintPill{left:62px}
-#lintPill{position:absolute;left:8px;bottom:62px;background:#000c;color:#ffb020;border:1px solid var(--line);padding:0 14px;height:44px;border-radius:22px;font-size:13px;display:none}
-#ring{position:fixed;inset:0;z-index:35;display:none}
-#ring.show{display:block}
-.ring-bg{position:absolute;border-radius:50%;background:radial-gradient(circle,#16181cee 55%,#16181cbb 70%,transparent 72%)}
-.ring-it{position:absolute;width:50px;height:50px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;box-shadow:0 4px 14px #000a;border:1px solid var(--line)}
-.ring-it svg{width:24px;height:24px}
-.ring-it.on{background:var(--acc);color:#14200a}
-.ring-sw{position:absolute;width:32px;height:32px;border-radius:50%;border:2px solid #fff6;box-shadow:0 2px 8px #0008}
-.ring-mid{position:absolute;width:44px;height:44px;border-radius:50%;border:3px solid #fff}
+.lefty #moodPill{left:62px}
 #updPill{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;background:var(--acc);color:#14200a;font-weight:700;padding:0 16px;height:44px;border-radius:22px;font-size:13px;white-space:nowrap;display:none;box-shadow:0 4px 14px #0008}
 #flyout{position:fixed;z-index:36;display:none;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 10px 30px #000a;min-width:170px}
 .fly-it{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 14px;border-radius:10px;font-size:15px;white-space:nowrap}
@@ -257,7 +247,6 @@ label.f span{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
     <div id="zoomLbl"></div>
     <div id="hud"></div>
     <button id="moodPill"></button>
-    <button id="lintPill"></button>
     <button id="updPill"></button>
     <button id="zoomBtn" aria-label="Zoom. Drag up or down, tap for the whole picture"></button>
     <button id="drawBtn">DRAW</button>
@@ -270,7 +259,7 @@ label.f span{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
   </div>
   <div id="optRow">
     <div id="opts"></div>
-    <div id="hist"><button class="ib" id="bUndo" title="Undo" aria-label="Undo. Hold for history"></button><button class="ib" id="bRedo" title="Redo" aria-label="Redo"></button></div>
+    <div id="hist"><button class="ib" id="bUndo" title="Undo" aria-label="Undo. Hold for the list"></button><button class="ib" id="bRedo" title="Redo" aria-label="Redo"></button></div>
   </div>
   <div id="pal">
     <div id="colors"><button class="bgc" id="bgc"></button><button class="fgc" id="fgc"></button></div>
@@ -282,7 +271,6 @@ label.f span{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
 <div class="sheet" id="sheet"><div class="grab"></div><header><button class="ib" id="sheetBack" aria-label="Back"></button><h3 id="sheetTitle"></h3><button class="ib" id="sheetUndo" aria-label="Undo"></button><button class="ib" id="sheetClose" aria-label="Close"></button></header><div class="body" id="sheetBody"></div></div>
 <div id="dlg"><div class="box" id="dlgBox"></div></div>
 <div id="toast"></div>
-<div id="ring"></div>
 <div id="flyout"></div>
 <input type="file" id="fileIn" hidden>
 <script src="js/formats.js"></script>

@@ -99,7 +99,7 @@ function buildStatic() {
   $('bFile').innerHTML = I('menu'); $('bUndo').innerHTML = I('undo'); $('bRedo').innerHTML = I('redo');
   $('bAnim').innerHTML = I('film'); $('bLayers').innerHTML = I('layers'); $('bMore').innerHTML = I('more');
   $('bOnion').innerHTML = I('onion'); $('bAddFrame').innerHTML = I('plus');
-  longPress($('bUndo'), () => openHistory(), undo); longPress($('bRedo'), () => openHistory(), redo);
+  stepsBtn($('bUndo'), -1, undo); stepsBtn($('bRedo'), 1, redo);
   $('bFile').onclick = () => openSheet('file', 'Picksel  v' + VERSION, fileSheet);
   $('bLayers').onclick = () => openSheet('layers', 'Layers', layersSheet);
   $('bMore').onclick = () => openSheet('more', 'Canvas & settings', moreSheet);
@@ -112,10 +112,9 @@ function buildStatic() {
     () => { S.onion = !S.onion; saveS(); buildTimeline(); req(); });
   $('bAddFrame').onclick = () => addFrame(false);
   $('docName').onclick = openHub;
-  longPress($('fgc'), () => { const r = $('fgc').getBoundingClientRect(); openRing(r.left + r.width / 2, r.top - 120); }, () => openSheet('color', 'Color', colorSheet));
+  $('fgc').onclick = () => openSheet('color', 'Color', colorSheet);
   $('bgc').onclick = swapColors;
   $('moodPill').onclick = moodMenu;
-  $('lintPill').onclick = lintMenu;
   buildToolbar();
 
   const pv = $('preview'); pv.onclick = () => { previewPlaying = !previewPlaying; toast(previewPlaying ? 'Preview playing' : 'Preview paused'); };
@@ -135,9 +134,8 @@ function updTop() {
 function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
   if (live && id !== S.tool) commitLive();
-  if (id !== 'select' && polySel) polySel = null;
   if (id !== 'objects') stampSource = null; pickLayerNext = false;
-  S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1;
+  S.tool = id;
   const g = toolGroups().find(g => g.includes(id)); if (g) { S.groupSel = S.groupSel || {}; S.groupSel[g[0]] = id; }
   saveS(); buildToolbar();
   buildOpts(); if (doc && project && ($('pal').classList.contains('tray') || id === 'objects' || id === 'tiles')) buildPalette(); req();
@@ -146,7 +144,7 @@ function setSize(n) { S.size = clamp(n, 1, 32); saveS(); if (live) liveDraw(); b
 function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip' + (on ? ' on' : ''), title, html: icon ? I(icon) : '' }); if (label) c.append(h('span', {}, label)); c.onclick = fn; return c; }
 function buildOpts() { const o = $('opts'), key = [S.tool, doc.id, live && live.kind, !!(sel || float)].join(), at = o.dataset.key === key ? o.scrollLeft : 0; fillOpts(o); o.dataset.key = key; o.scrollLeft = at; fadeOpts(); }
 function fillOpts(o) {
-  o.innerHTML = ''; const t = S.tool, home = !live && !float && !sel && !polySel && cameFrom && assetById(cameFrom.id);
+  o.innerHTML = ''; const t = S.tool, home = !live && !float && !sel && cameFrom && assetById(cameFrom.id);
   const sep = () => h('div', { class: 'sep' }); if (home && home !== doc) o.append(chip('', false, () => studioJump(home, cameFrom.tool), 'back', 'Back to ' + home.name), sep());
   const cb = ['pencil', 'eraser', 'dither'].includes(t) ? customBrush() : null;
   if (['pencil', 'eraser', 'dither'].includes(t) && (S.brushes || []).length) {
@@ -158,7 +156,6 @@ function fillOpts(o) {
   if (live) liveOpts(o); if (live && ['repeat', 'text'].includes(live.kind)) return;
   if (t === 'text') o.append(h('span', { class: 'chip note' }, doc.kind === 'map' ? 'Tap where the words go · they become a thing' : 'Tap where the words go'));
   if (SHAPE_TOOLS.includes(t)) o.append(chip('Snap', S.snap !== false, () => { S.snap = S.snap === false; saveS(); buildOpts(); }, null, 'Lock onto ends and clean pixel angles'));
-  if (t === 'line') o.append(chip('Chain', S.chain, () => { S.chain = !S.chain; saveS(); buildOpts(); }, null, 'Each new line starts where the last one ended'));
   if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
     const n = h('b', {}, S.size + 'px'), step = d => { const was = S.size; S.size = clamp(S.size + d, 1, 32); saveS(); n.textContent = S.size + 'px'; if (live) liveDraw(); req(); if ((was > 2) !== (S.size > 2)) setTimeout(buildOpts, 420); };
     o.append(h('div', { class: 'stepper' }, holdBtn('−', () => step(-1), { 'aria-label': 'Smaller brush' }), n, holdBtn('+', () => step(1), { 'aria-label': 'Bigger brush' })));
@@ -170,13 +167,13 @@ function fillOpts(o) {
     if (penSeen && S.size > 1) o.append(chip('Pressure', S.pressure, () => { S.pressure = !S.pressure; saveS(); buildOpts(); }, null, 'Pencil pressure changes size'));
   }
   if (t === 'spray') o.append(chip('Density ' + ['', 'low', 'med', 'high'][S.sprayDensity || 1], false, () => { S.sprayDensity = (S.sprayDensity || 1) % 3 + 1; saveS(); buildOpts(); }));
-  if (t === 'gradient') { for (const [m, lbl] of [['dither', 'Dither'], ['ramp', 'Palette ramp'], ['smooth', 'Smooth']]) o.append(chip(lbl, S.gradMode === m, () => { S.gradMode = m; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip note' }, sel ? 'Fills the selection' : 'Fills the area you start in · main → secondary color')); }
+  if (t === 'gradient') { for (const [m, lbl] of [['dither', 'Dither'], ['ramp', 'Palette ramp']]) o.append(chip(lbl, S.gradMode === m, () => { S.gradMode = m; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip note' }, sel ? 'Fills the selection' : 'Fills the area you start in · main → secondary color')); }
   if (t === 'pencil' && !cb) o.append(chip('Pixel-perfect', S.pp, () => { S.pp = !S.pp; saveS(); buildOpts(); }));
   if (t === 'dither') for (const p of [25, 50, 75]) o.append(chip(p + '%', S.dither === p, () => { S.dither = p; saveS(); buildOpts(); }));
   if (t === 'shade') { o.append(chip('Darker', S.shadeDir === 1, () => { S.shadeDir = 1; saveS(); buildOpts(); }), chip('Lighter', S.shadeDir === -1, () => { S.shadeDir = -1; saveS(); buildOpts(); })); o.append(h('span', { class: 'chip note' }, 'Steps along palette order')); }
   if (!live && (t === 'rect' || t === 'ellipse')) o.append(chip('Filled', S.filled, () => { S.filled = !S.filled; saveS(); buildOpts(); }));
   if (t === 'fill' && doc.kind==='tileset') o.append(chip('This tile',S.tileFill!==false,()=>{S.tileFill=S.tileFill===false;saveS();buildOpts();}));
-  if (t === 'fill') o.append(chip('Contiguous', S.contiguous, () => { S.contiguous = !S.contiguous; saveS(); buildOpts(); }), chip('Dither fill', !!S.ditherFill, () => { S.ditherFill = !S.ditherFill; saveS(); buildOpts(); }));
+  if (t === 'fill') o.append(chip('This area only', S.contiguous, () => { S.contiguous = !S.contiguous; saveS(); buildOpts(); }), chip('Dither fill', !!S.ditherFill, () => { S.ditherFill = !S.ditherFill; saveS(); buildOpts(); }));
   if ([...BRUSH_TOOLS, ...SHAPE_TOOLS, 'spray'].includes(t)) {
     o.append(sep(), chip('', S.mirrorX, () => { S.mirrorX = !S.mirrorX; saveS(); buildOpts(); req(); }, 'mx', 'Mirror horizontally'),
       chip('', S.mirrorY, () => { S.mirrorY = !S.mirrorY; saveS(); buildOpts(); req(); }, 'my', 'Mirror vertically'));
@@ -184,7 +181,7 @@ function fillOpts(o) {
   if (t === 'tiles') return tilesOpts(o);
   if (t === 'objects') return objOpts(o);
   if (doc.kind === 'map' && [...BRUSH_TOOLS, ...SHAPE_TOOLS, 'fill', 'spray', 'gradient'].includes(t)) o.append(chip(S.paintTiles !== false ? 'Drawing on: tiles (all copies)' : 'Drawing on: room layer', S.paintTiles !== false, () => { S.paintTiles = S.paintTiles === false; saveS(); buildOpts(); }), h('div', { class: 'sep' }));
-  if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip note' }, 'Tip: long-press with any brush'));
+  if (t === 'picker') o.append(h('span', { class: 'chip note' }, 'Holding a finger still picks a color with any brush'));
   if (t === 'select' || t === 'move') {
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
     if (sel || float) o.append(chip('Copy', false, () => copySel(false)), ...(doc.kind === 'map' ? [] : [chip('Repeat', false, () => startRepeat())]), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
@@ -194,13 +191,11 @@ function fillOpts(o) {
     if (sel || float || clip) o.append(sep());
   }
   if (t === 'select') {
-    if (polySel) o.append(chip('✓ Close shape', true, closePoly), chip('Cancel', false, () => { polySel = null; buildOpts(); req(); }));
-    for (const [m, lbl] of [['rect', 'Box'], ['lasso', 'Lasso'], ['poly', 'Polygon'], ['wand', 'Wand']]) o.append(chip(lbl, S.selMode === m, () => { S.selMode = m; polySel = null; saveS(); buildOpts(); req(); }));
-    if (!polySel && S.selMode === 'poly') o.append(h('span', { class: 'chip note' }, 'Tap corners · tap the first to close'));
+    for (const [m, lbl] of [['rect', 'Box'], ['lasso', 'Lasso'], ['wand', 'Wand']]) o.append(chip(lbl, S.selMode === m, () => { S.selMode = m; saveS(); buildOpts(); req(); }));
     o.append(chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(), chip('All', false, selectAll));
     if (sel || float) o.append(chip('None', false, deselect), chip('Invert', false, invertSel));
   }
-  if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip note' }, S.wrap ? 'Drag to offset layer (wraps — check seams!)' : doc.layers.length > 1 ? `Drag to move “${L().name}”` : 'Drag to move layer'));
+  if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip note' }, doc.seam ? 'Drag: what leaves at one edge comes back at the other' : doc.layers.length > 1 ? `Drag to move “${L().name}”` : 'Drag to move layer'));
 }
 
 /* ---------------- colors & palette bar ---------------- */
@@ -220,6 +215,7 @@ function swatchMenu(i) {
   menu('Swatch ' + hex(c) + (m ? ` · ${m.name}: ${hex(moodColor(c, m))}` : ''), [
     { label: 'Edit color everywhere…', fn: () => startSwatchEdit(i) },
     S.fg !== c ? { label: 'Recolor everywhere with current color', fn: () => recolorEverywhere(c, S.fg) } : null,
+    S.fg !== c && doc.kind !== 'map' ? { label: `Recolor only in “${doc.name}”`, fn: () => recolorHere(c, S.fg) } : null,
     { label: 'Set as secondary color', fn: () => { S.bg = c; saveS(); updColors(); } },
     { label: 'Insert current color after', fn: () => palOp('Add color', () => { project.palette.splice(i + 1, 0, S.fg); }) },
     i > 0 ? (isRampStart(i)
@@ -375,11 +371,8 @@ function layersSheet(b) {
   b.append(h('h4', {}, `Opacity — ${L().name}`), op, h('div', { class: 'grid2', style: 'margin-top:8px;align-items:center' }, bl,
     chip(L().alphaLock ? '🔒 Transparency locked' : 'Lock transparency', !!L().alphaLock, () => { lookEdit('Lock transparency', () => { L().alphaLock = !L().alphaLock; }); renderSheet(); toast(L().alphaLock ? 'Painting only where pixels exist' : 'Transparency unlocked'); })));
   b.append(h('div', { class: 'row', style: 'margin-top:10px' },
-    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up', 'Move the layer up'), btn('', () => moveLayer(-1), '', 'down', 'Move the layer down'),
-    btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash')));
-  b.append(h('h4', {}, 'Find & focus'), h('div', { class: 'row' },
-    btn('Pick by touch', () => { pickLayerNext = true; if (!wide()) closeSheet(); toast('Tap the art to select its layer'); }),
-    chip(S.isolate ? 'Isolate: on' : 'Isolate', S.isolate, () => { S.isolate = !S.isolate; saveS(); compDirty = true; req(); renderSheet(); })));
+    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), ...(doc.layers.length < 2 ? [] : [btn('', () => moveLayer(1), '', 'up', 'Move the layer up'), btn('', () => moveLayer(-1), '', 'down', 'Move the layer down'),
+      btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash'), btn('Pick by touch', () => { pickLayerNext = true; if (!wide()) closeSheet(); toast('Tap the art to select its layer'); })])));
 }
 function addLayer() { nextLabel = 'Add layer'; structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
 function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const { id, cels, ...look } = s, l = { ...mkLayer('', 0), ...look, name: s.name + ' copy', cels: cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
@@ -453,8 +446,7 @@ function colorSheet(b) {
   b.append(h('h4', {}, 'This palette'), h('div', { class: 'row' },
     btn('Presets', () => menu('Load palette (art is untouched)', Object.keys(PALETTES).map(k => ({ label: k, fn: () => palOp('Load palette', () => { project.palette = hexList(PALETTES[k]); project.rampStarts = PRESET_RAMPS[k] ? hexList(PRESET_RAMPS[k]).map(rgbKey) : []; }) })))),
     btn('From sprite', extractPalette), btn('Import', () => pickFile('.gpl,.hex,.pal,.txt', importPaletteFile)),
-    btn('Export .gpl', () => deliver(new Blob([Formats.gpl(project.name, project.palette)], { type: 'text/plain' }), safeName(project.name) + '.gpl')),
-    btn('Clear', async () => { if (await confirmBox('Clear palette?', 'Removes all swatches (your art is untouched).', 'Clear', true)) palOp('Clear palette', () => { project.palette = []; project.rampStarts = []; }); }, 'dan')));
+    btn('Export .gpl', () => deliver(new Blob([Formats.gpl(project.name, project.palette)], { type: 'text/plain' }), safeName(project.name) + '.gpl'))));
   b.append(h('h4', {}, 'Moods — re-light the whole project'));
   const mr = h('div', { class: 'row' });
   mr.append(chip('Base', !project.activeMood, () => setMood(null)));

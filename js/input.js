@@ -105,7 +105,7 @@ cv.addEventListener('pointerdown', e => {
       if (S.cursorMode) { locateCursor(); gmode = 'cursor'; return; }
       // One-shot actions: aim with the loupe, slide to correct, lift to apply.
       if (!penOnly() && (pickLayerNext || S.tool === 'fill' || (S.tool === 'tiles' && ['pick','collide','fill'].includes(S.tileMode)) ||
-          (S.tool === 'select' && ['wand','poly'].includes(S.selMode) && !overSelection(screenToDoc(e.clientX, e.clientY))))) {
+          (S.tool === 'select' && S.selMode === 'wand' && !overSelection(screenToDoc(e.clientX, e.clientY))))) {
         gmode = 'tap'; settleBegin(e, false); loupePt = { x: e.clientX, y: e.clientY }; req(); startLP(e.pointerId); return;
       }
       if (penOnly()) { gmode = 'pan'; startLP(e.pointerId); return; }
@@ -116,9 +116,7 @@ cv.addEventListener('pointerdown', e => {
     strokePtr = null; lastScreen = null; loupePt = null; settle = null; drawShift = null;
     if (gmode !== 'gesture') gest = { n: t.length, t0: now(), moved: false };
     else gest.n = Math.max(gest.n, t.length);
-    gmode = 'gesture';
-    if (t.length >= 3 && !gest.scrub) scrubStart(); else if (!gest.scrub) gestureBase();
-    if (t.length === 2) { clearTimeout(gest.holdT); const g = gest; g.holdT = setTimeout(() => { if (gmode === 'gesture' && gest === g && !g.moved && !g.scrub && touches().length === 2) { g.ringed = true; g.moved = true; const q = touches(); openRing((q[0].x + q[1].x) / 2, (q[0].y + q[1].y) / 2); } }, 480); }
+    gmode = 'gesture'; gestureBase();
     return;
   }
   if (drawHeld || touches().length) { ptrs.delete(e.pointerId); return; }
@@ -154,9 +152,9 @@ cv.addEventListener('pointermove', e => {
     case 'tap': if (settle) { settleTrack(e); loupePt = settledPt(settle, { x: e.clientX, y: e.clientY }); if (Math.hypot(p.x - p.sx, p.y - p.sy) > SETTLE) { settle.rest = settle.rest || settle.pts[0]; loupePt = { x: e.clientX, y: e.clientY }; } req(); } break;
     case 'cursor':
       steerCursor(dx, dy, e); break;
-    case 'gesture': if (gest.scrub) scrubMove(); else gestureMove(); break;
+    case 'gesture': gestureMove(); break;
     case 'pick': (p.trail = p.trail || []).push({ x: e.clientX, y: e.clientY, t: now() }); pickAt(e.clientX, e.clientY); if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); } break;
-    case 'gestureEnd': break; // remaining fingers no longer share the scrub origin
+    case 'gestureEnd': break; // the finger that stays does not draw
   }
 });
 function pointerUp(e) {
@@ -181,13 +179,11 @@ function pointerUp(e) {
   }
   else if (gmode === 'gesture' || gmode === 'gestureEnd') {
     if (cancelled) gest.cancelled = true;
-    clearTimeout(gest.holdT);
     const rem = touches().length;
-    if (rem >= 2 && !gest.scrub) gestureBase();
+    if (rem >= 2) gestureBase();
     else if (rem >= 1) gmode = 'gestureEnd';
     else {
-      if (gest.scrub) { if (gest.moved) { scrubEnd(); gmode = null; gest = null; return; } gest.scrub = null; $('hud').classList.remove('show'); }
-      if (!gest.cancelled && !gest.moved && now() - gest.t0 < 380) { if (gest.n === 2) undo(); else if (gest.n >= 3) redo(); }
+      if (!gest.cancelled && !gest.moved && now() - gest.t0 < 380) { if (gest.n === 2) undo(); } // three fingers are iOS's own: its menu for copy, paste and undo
       else if (gest.lc) { const r = stageRect(); snapZoom(gest.lc.x + r.left, gest.lc.y + r.top); locateCursor(); }
       gmode = null; gest = null;
     }

@@ -43,7 +43,7 @@ async function phone(name = 'iphone15', { url = '', init, scale = 1 } = {}) {
     },
     tap: (x, y) => send('touchStart', [[x, y]]).then(() => wait(40)).then(() => send('touchEnd', [])),
     // Two fingers move the page until this place of the document is comfortably in view, the way a person would.
-    async see(x, y) { // never by less than 26 points: two fingers that hardly move are resting, and that opens the ring
+    async see(x, y) { // never by less than 26 points: two fingers that hardly move are a tap, and that is Undo
       for (let i = 0; i < 6; i++) {
         const v = await p.evaluate(([x, y]) => { const q = docToScreen({ x, y }), b = document.querySelector('#stage').getBoundingClientRect(), m = 58, go = (v, a, z) => v < a + m ? a + m - v : v > z - m ? z - m - v : 0; return { dx: go(q.x, b.left, b.right), dy: go(q.y, b.top, b.bottom), cx: b.left + b.width / 2, cy: b.top + b.height / 2, w: b.width, h: b.height }; }, [x, y]); if (Math.abs(v.dx) < 1 && Math.abs(v.dy) < 1) return;
         const far = (d, most) => d && Math.sign(d) * Math.max(26, Math.min(most, Math.abs(d) * 1.1)), dx = far(v.dx, v.w * .3), dy = far(v.dy, v.h * .3), at = k => [[v.cx - 40 + dx * (k - .5), v.cy + dy * (k - .5), 1], [v.cx + 40 + dx * (k - .5), v.cy + dy * (k - .5), 2]];

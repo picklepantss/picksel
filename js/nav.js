@@ -1,17 +1,15 @@
 'use strict';
-/* Picksel — Navigator: a live mini-map of the whole canvas while you're zoomed in.
-   Tap or drag it to move · hold it for a big bird's-eye view (slide, lift to land there at the same zoom) ·
-   double-tap it to see everything, double-tap again to jump back to where you were.
+/* Picksel — Small map: the whole canvas in the corner while you're zoomed in.
+   Tap or drag it to move · hold it for a look from above (slide, lift to land there at the same zoom).
    It is large only while the view moves. Then it folds into a small chip, so the corner is yours to draw in; a tap unfolds it. */
-let navBig = false, navMem = null, navTap = 0, navLP = 0, navDown = null;
-let navDoc = null, navTapOrigin = null, navTill = 0, navView = '', navNap = 0;
-const navSmall = () => !navBig && S.nav !== 'on' && !wide() && !(navDown && !navDown.woke) && now() >= navTill, navWake = (ms = 1900) => { navTill = Math.max(navTill, now() + ms); };
+let navBig = false, navMem = null, navLP = 0, navDown = null;
+let navDoc = null, navTill = 0, navView = '', navNap = 0;
+const navSmall = () => !navBig && !wide() && !(navDown && !navDown.woke) && now() >= navTill, navWake = (ms = 1900) => { navTill = Math.max(navTill, now() + ms); };
 const fitZoom = () => { const z = Math.min((stage.clientWidth - 40) / doc.w, (stage.clientHeight - 40) / doc.h); return z >= 1 ? Math.floor(z) : Math.max(.25, z); };
 const canvasFits = () => doc.w * view.zoom <= stage.clientWidth + 1 && doc.h * view.zoom <= stage.clientHeight + 1;
 function navVisible() {
-  if (doc !== navDoc) { navDoc = doc; navMem = navTapOrigin = null; navTap = 0; }
-  if (!doc || S.nav === 'off') return navBig;
-  return navBig || S.nav === 'on' || !!navMem || !canvasFits();
+  if (doc !== navDoc) { navDoc = doc; navMem = null; }
+  return navBig || (!!doc && S.nav !== 'off' && !canvasFits());
 }
 function navBox() {
   const W = stage.clientWidth, H = stage.clientHeight; if (navSmall()) return [44, 44];
@@ -79,15 +77,9 @@ function toggleZoomMemory() {
   const up = e => {
     if (!navDown || navDown.id !== e.pointerId) return; clearTimeout(navLP);
     const d = navDown; navDown = null; navWake(d.woke ? 2600 : 1900); req();
-    if (e.type !== 'pointerup') { navBig = false; navTap = 0; Object.assign(view, d.origin); req(); return; }
+    if (e.type !== 'pointerup') { navBig = false; Object.assign(view, d.origin); req(); return; }
     if (d.big) { navBig = false; navMem = null; navPanTo(e); locateCursor(); return; }
-    if (!d.moved) {
-      if (navTap && now() - navTap < 320) {
-        // Undo the first tap's pan before saving the original viewport.
-        Object.assign(view, navTapOrigin); navTap = 0; toggleZoomMemory();
-      }
-      else { navTapOrigin = d.origin; navTap = now(); if (!canvasFits() && !d.woke) navPanTo(e); }
-    }
+    if (!d.moved && !d.woke) navPanTo(e);
     locateCursor();
   };
   n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up); n.addEventListener('lostpointercapture', up);

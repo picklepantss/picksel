@@ -18,11 +18,11 @@ function dirty(local) { compDirty = true; if (!local) docVer++; req(); scheduleT
 const stack = { key: '', below: null, above: null };
 function ensureComp() {
   if (!compDirty && compArr) return;
-  if (doc.kind === 'map' || doc.layers.some(l => l.blend && l.blend !== 'normal')) { compArr = composite(cur.frame, { display: true }); arrToCanvas(compArr, doc.w, doc.h, compC); compDirty = false; return; }
-  const n = doc.layers.length, li = cur.layer, key = doc.id + ':' + docVer + ':' + cur.frame + ':' + li + ':' + n + ':' + !!S.isolate;
+  if (doc.kind === 'map' || doc.layers.some(l => l.blend && l.blend !== 'normal')) { compArr = composite(cur.frame); arrToCanvas(compArr, doc.w, doc.h, compC); compDirty = false; return; }
+  const n = doc.layers.length, li = cur.layer, key = doc.id + ':' + docVer + ':' + cur.frame + ':' + li + ':' + n;
   if (stack.key !== key) {
-    stack.below = li > 0 ? composite(cur.frame, { from: 0, to: li - 1, display: true }) : null;
-    stack.above = li < n - 1 ? composite(cur.frame, { from: li + 1, to: n - 1, display: true }) : null;
+    stack.below = li > 0 ? composite(cur.frame, { from: 0, to: li - 1 }) : null;
+    stack.above = li < n - 1 ? composite(cur.frame, { from: li + 1, to: n - 1 }) : null;
     stack.key = key;
   }
   const out = stack.below ? stack.below.slice() : new Uint32Array(doc.w * doc.h);
@@ -51,9 +51,9 @@ function render() {
   ensureComp();
   const mapFn = displayFn(), shownC = mapFn ? arrToCanvas(mapArr(compArr, mapFn), doc.w, doc.h, dispC) : compC;
   const z = view.zoom, ox = view.ox, oy = view.oy, dw = doc.w * z, dh = doc.h * z;
-  if (S.tiled) {
-    ctx.globalAlpha = 0.6;
-    for (let ty = -1; ty <= 1; ty++) for (let tx = -1; tx <= 1; tx++) if (tx || ty) {
+  if (doc.seam) { // a picture that repeats, with its neighbors
+    ctx.globalAlpha = 0.6; const v = doc.seam > 1 ? 1 : 0;
+    for (let ty = -v; ty <= v; ty++) for (let tx = -1; tx <= 1; tx++) if (tx || ty) {
       ctx.save(); ctx.translate(ox + tx * dw, oy + ty * dh); ctx.fillStyle = checkerPat; ctx.fillRect(0, 0, dw, dh); ctx.restore();
       ctx.drawImage(shownC, ox + tx * dw, oy + ty * dh, dw, dh);
     }
@@ -90,8 +90,8 @@ function render() {
     for (let y = y0; y <= y1; y++) { const Y = Math.round(oy + y * z) + .5; ctx.moveTo(ox + x0 * z, Y); ctx.lineTo(ox + x1 * z, Y); }
     ctx.stroke();
   }
-  if ((S.tileGrid || doc.kind === 'tileset' || doc.kind === 'map') && doc.tile.w > 0 && doc.tile.h > 0) {
-    ctx.strokeStyle = 'rgba(155,211,90,.6)'; ctx.beginPath();
+  if ((doc.kind === 'sprite' ? S.tileGrid : S.grid) && doc.tile.w * z > 5 && doc.tile.h * z > 5) {
+    ctx.strokeStyle = `rgba(155,211,90,${doc.kind === 'map' ? .32 : .6})`; ctx.beginPath();
     for (let x = 0; x <= doc.w; x += doc.tile.w) { const X = Math.round(ox + x * z) + .5; ctx.moveTo(X, oy); ctx.lineTo(X, oy + dh); }
     for (let y = 0; y <= doc.h; y += doc.tile.h) { const Y = Math.round(oy + y * z) + .5; ctx.moveTo(ox, Y); ctx.lineTo(ox + dw, Y); }
     ctx.stroke();
@@ -116,7 +116,6 @@ function render() {
   drawCollision(ctx); drawReach(ctx);
   drawTerrainMarks(ctx);
   drawObjSel(ctx);
-  drawLint(ctx);
   // brush preview / cursor
   const bp = S.cursorMode ? cursorPos : hover;
   if (bp && (BRUSH_TOOLS.includes(S.tool) || SHAPE_TOOLS.includes(S.tool) || S.tool === 'fill' || S.tool === 'picker')) {

@@ -50,11 +50,11 @@ function pushMeta(entry, label) {
   else { pushUndo(entry, label); lastEdit = bundle ? null : { key, node: H.cur, t: now() }; }
   scheduleSave(); updTop();
 }
-const grabMeta = a => clone({ name: a.name, kind: a.kind, role: a.role, rules: a.rules, game: a.game }), putMeta = (a, m) => { if (m.name) a.name = m.name; if (m.kind) a.kind = m.kind; for (const k of ['role', 'rules', 'game']) if (m[k] == null) delete a[k]; else a[k] = clone(m[k]); };
+const grabMeta = a => clone({ name: a.name, kind: a.kind, tile: a.tile, role: a.role, rules: a.rules, game: a.game }), putMeta = (a, m) => { if (m.name) a.name = m.name; if (m.kind) a.kind = m.kind; if (m.tile) a.tile = { ...m.tile }; for (const k of ['role', 'rules', 'game']) if (m[k] == null) delete a[k]; else a[k] = clone(m[k]); };
 function assetEdit(a, fn, label) { const before = grabMeta(a); fn(a); const after = grabMeta(a); if (!same(before, after)) pushMeta({ type: 'meta', aid: a.id, stay: true, before, after }, label); }
-// What a layer is like besides its pixels, and the size of the grid.
-const grabLook = a => ({ tile: { ...a.tile }, layers: a.layers.map(({ cels, ...l }) => l) });
-function putLook(a, s) { a.tile = { ...s.tile }; for (const q of s.layers) { const l = a.layers.find(l => l.id === q.id); if (!l) continue; for (const k of Object.keys(l)) if (k !== 'cels' && !(k in q)) delete l[k]; Object.assign(l, q); } }
+// What a layer is like besides its pixels, the size of the grid, and whether the picture repeats.
+const grabLook = a => ({ tile: { ...a.tile }, seam: a.seam || 0, layers: a.layers.map(({ cels, ...l }) => l) });
+function putLook(a, s) { a.tile = { ...s.tile }; if (s.seam) a.seam = s.seam; else delete a.seam; for (const q of s.layers) { const l = a.layers.find(l => l.id === q.id); if (!l) continue; for (const k of Object.keys(l)) if (k !== 'cels' && !(k in q)) delete l[k]; Object.assign(l, q); } }
 function lookEdit(label, fn) { const before = grabLook(doc); fn(); const after = grabLook(doc); if (!same(before, after)) pushMeta({ type: 'look', aid: doc.id, before, after }, label); dirty(); }
 const roleEdit = (a, fn, label = 'Behavior') => assetEdit(a, () => { const r = clone(roleOf(a)); fn(r); const d = PK.ROLES[r.k] || {}; for (const k of Object.keys(r)) if (k !== 'k' && (r[k] === undefined || (k in d && same(r[k], d[k])))) delete r[k]; a.role = r; }, label);
 const grabGame = () => clone({ game: gameOf(), sounds: soundsOf(), songs: songsOf() });

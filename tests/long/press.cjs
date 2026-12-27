@@ -29,7 +29,7 @@ const SETUP = async starter => {
 
   // whatever lies on top, and what can be pressed there
   const shown = e => { if (!e) return false; const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && e.getBoundingClientRect().width > 0; }, box = () => $('dlg').classList.contains('show');
-  const surface = () => box() ? $('dlgBox') : shown($('flyout')) ? $('flyout') : $('ring').classList.contains('show') ? $('ring') : $('scene') || (tn ? tn.el : sheetBuild ? $('sheet') : run && !run.hidden ? $('pkEdit') || $('pkGame') : $('app'));
+  const surface = () => box() ? $('dlgBox') : shown($('flyout')) ? $('flyout') : $('scene') || (tn ? tn.el : sheetBuild ? $('sheet') : run && !run.hidden ? $('pkEdit') || $('pkGame') : $('app'));
   // what VoiceOver would read: a field needs a label of its own, a button may simply say what it is
   const label = e => (e.getAttribute('aria-label') || e.title || (e.matches('input, select, textarea') ? (e.closest('label') || {}).textContent : e.textContent) || 'no name: ' + (e.id ? '#' + e.id : `${e.tagName.toLowerCase()}.${e.className} in ${e.parentElement.className || e.parentElement.id}`)).trim().replace(/\s+/g, ' ').slice(0, 60);
   const names = () => [...project.assets, ...soundsOf(), ...songsOf(), ...counters(), ...project.moods].map(q => q.name).filter(n => n.length > 2).sort((a, b) => b.length - a.length), kind = (s, l) => { for (const n of l) s = s.split(n).join('‹name›'); return s.replace(/#[\da-f]{6,8}\b/gi, '‹color›').replace(/\d+/g, '#'); };
@@ -48,7 +48,7 @@ const SETUP = async starter => {
     if (e.matches('textarea, input:not([type=checkbox])')) { e.focus({ preventScroll: true }); e.value = e.type === 'number' ? (+e.value || 0) + 2 : 'Käse & <b>' + e.value.slice(0, 5); tell('input', 'change'); return e.blur(); }
     e.dispatchEvent(new PointerEvent('pointerdown', at)); e.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 })); if (e.isConnected) e.dispatchEvent(new MouseEvent('click', { ...at, detail: 1, buttons: 0 }));
   };
-  const clear = () => { if (tn) closeTune(); if (run) closePlay(); $('dlg').classList.remove('show'); $('dlg').onclick = null; if ($('scene')) $('scene').leave(); closeFlyout(); $('ring').classList.remove('show'); if (held) held.stop(); };
+  const clear = () => { if (tn) closeTune(); if (run) closePlay(); $('dlg').classList.remove('show'); $('dlg').onclick = null; if ($('scene')) $('scene').leave(); closeFlyout(); if (held) held.stop(); };
   const reset = async () => { clear(); stroke = live = float = sel = null; stopPlay(); closeSheet(); for (const k in S) delete S[k]; Object.assign(S, JSON.parse(baseS)); applyCursorMode(); doc = hydrate(structuredClone(base)); setupDoc(); lastEdit = null; await rest(8); };
 
   const go = (a, tool, more) => () => { switchAsset(a().id); S.showTimeline = true; buildTimeline(); setTool(tool); if (more) more(); }, art = (tool, more) => go(() => sprites().find(a => a.name === 'Two layers'), tool, more), room = (tool, more) => go(() => roomsOf()[0], tool, more), ground = (tool, more) => go(tiles, tool, more), look = () => $('bLayers').click(), more = () => $('bMore').click(), all = (f, l) => Object.fromEntries(l.map(k => f(k)));

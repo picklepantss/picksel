@@ -47,7 +47,7 @@ function serializeAsset(a) {
   const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
   if (a.tileProps) extra.tileProps = { ...a.tileProps };
   if (a.objects && a.objects.length) extra.objects = cloneObjs(a.objects);
-  for (const k of ['role', 'rules', 'game', 'terrains']) if (a[k] != null) extra[k] = clone(a[k]);
+  for (const k of ['role', 'rules', 'game', 'terrains', 'seam']) if (a[k] != null) extra[k] = clone(a[k]);
   return { ...extra, id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels: l.cels.map(c => c && c.slice()) })) };
 }
@@ -134,7 +134,7 @@ const assetViews = new Map();
 function setupDoc(keepHistory) {
   if (run) closePlay(); // a game that still waits belongs to the project that was open
   cur = { layer: clamp(doc.layers.length - 1, 0, 99), frame: 0 }; sel = null; float = null; stroke = null;
-  live = null; lastLineEnd = null; stampSource = objSel = polySel = swEdit = null; pickLayerNext = false;
+  live = null; stampSource = objSel = swEdit = null; pickLayerNext = false;
   if (project.pending) {
     const f = project.pending, layer = doc.layers.findIndex(l => l.id === f.lid);
     if (layer >= 0 && doc.frames[f.frame]) { float = f; cur = { layer, frame: f.frame }; }
@@ -163,7 +163,7 @@ function switchAsset(id, fromHistory) {
   if (!fromHistory) commitFloat();
   if (playing) stopPlay();
   if (doc) assetViews.set(doc.id, { view: { ...view }, cur: { ...cur } });
-  if (a.kind === 'map') cameFrom = null; else if (doc && doc.kind === 'map') cameFrom = { id: doc.id, tool: ['tiles', 'objects'].includes(S.tool) ? S.tool : 'objects' }; stampSource = objSel = polySel = null; pickLayerNext = false;
+  if (a.kind === 'map') cameFrom = null; else if (doc && doc.kind === 'map') cameFrom = { id: doc.id, tool: ['tiles', 'objects'].includes(S.tool) ? S.tool : 'objects' }; stampSource = objSel = null; pickLayerNext = false;
   doc = a; project.active = id; sel = null; float = null;
   onionCache.clear(); compDirty = true; docVer++;
   const v = assetViews.get(id);
@@ -271,14 +271,14 @@ async function readPicksel(files, name) {
       }
       const id = nid(); layerOf.set(ai + ':' + li, id); layers.push({ id, name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
+    return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
       tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex, objects: A.objects };
   };
   const assets = [];
   for (const [i, A] of (p.assets || [p]).entries()) assets.push(await loadAsset(A, i));
   const ids = new Map(); // the game refers to things by id, so every new id has to reach it
   for (const a of assets) { if (a.was) ids.set(a.was, a.id); delete a.was; if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
-    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains']) if (!a[k]) delete a[k]; }
+    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains', 'seam']) if (!a[k]) delete a[k]; }
   for (const a of assets) { for (const k of ['role', 'rules', 'game']) if (a[k]) a[k] = remapIds(a[k], ids); for (const o of a.objects || []) { if (o.p) o.p = remapIds(o.p, ids); if (o.r) o.r = remapIds(o.r, ids); } }
   const at = clamp(p.active | 0, 0, assets.length - 1), out = { id: p.id || nid(), updated: p.updated, print: p.print, name: p.name || name || 'Untitled', created: p.created || Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[at].id, game: remapIds(p.game, ids), sounds: p.sounds, songs: p.songs };
   if (p.pending && layerOf.get(at + ':' + p.pending.layer)) { const f = p.pending; out.pending = { ...f, lid: layerOf.get(at + ':' + f.layer), data: Uint32Array.from(f.data), mask: Uint8Array.from(f.mask), before: f.before ? Uint32Array.from(f.before) : null }; delete out.pending.layer; }
@@ -314,9 +314,12 @@ function pictureOf(f, r) {
 }
 async function exportPNG() {
   commitFloat();
-  const r = await ask('Export PNG', [scaleField(doc.w <= 64 ? 8 : 1),
-    { key: 'which', label: 'Frames', type: 'select', value: 'cur', options: [['cur', 'Current frame'], ...(doc.frames.length > 1 ? [['all', 'All frames (zip of PNGs)']] : [])] }, ...skyField(), ...moodField()], 'Export');
-  if (!r) return; const s = +r.s, base = safeName(doc.name) + moodSuffix(r.mood);
+  const r = await ask('Export PNG', [...(doc.frames.length > 1 ? [{ key: 'which', label: 'What', type: 'select', value: 'cur', options: [['cur', 'This frame'], ['sheet', 'All frames in one picture'], ['all', 'All frames, one file each']] }] : []), scaleField(doc.w <= 64 ? 8 : 1), ...skyField(), ...moodField()], 'Export');
+  if (!r) return; let s = +r.s; const base = safeName(doc.name) + moodSuffix(r.mood);
+  if (r.which === 'sheet') { // side by side, the way every game engine reads them
+    const { px, sw, sh } = buildSheet(doc.frames.length * doc.w > 2048 ? 'grid' : 'row', 0, moodFnById(r.mood)); while (s > 1 && sw * sh * s * s > 16777216) s /= 2;
+    return deliver(await pngBlob(px, sw, sh, s), `${base}_sheet_${doc.w}x${doc.h}${s > 1 ? '@' + s + 'x' : ''}.png`);
+  }
   if (r.which === 'all') {
     const files = []; for (let f = 0; f < doc.frames.length; f++) files.push({ name: `${base}_${String(f).padStart(3, '0')}.png`, data: await Formats.png(pictureOf(f, r), doc.w, doc.h, s) });
     return deliver(Formats.zip(files), base + '_frames.zip');
@@ -334,7 +337,7 @@ function buildSheet(layout, pad, fn) {
 async function exportGodot() {
   commitFloat();
   const r = await ask('Godot SpriteFrames', [{ key: 'layout', label: 'Sheet layout', type: 'select', value: 'grid', options: [['grid', 'Grid'], ['row', 'Single row'], ['col', 'Single column']] }, { key: 'pad', label: 'Padding (px)', type: 'number', value: 0 }, { key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }, ...(project.moods.length ? [{ key: 'moods', label: 'Moods', type: 'select', value: 'all', options: [['all', 'Base + a sheet per mood (palette swaps)'], ['base', 'Base colors only']] }] : [])], 'Export',
-    doc.tags.length ? `Tags → animations: ${doc.tags.map(t => t.name).join(', ')}` : 'Tip: add tags in the timeline (frame menu) to get named animations like idle / walk.');
+    doc.tags.length ? `With its animations: ${doc.tags.map(t => t.name).join(', ')}` : 'Give it animations first (hold a frame, Animations…) and they arrive in Godot by name.');
   if (!r) return;
   const dir = godotDir(r.dir);
   const base = safeName(doc.name), { px, rects, sw, sh } = buildSheet(r.layout, Math.max(0, r.pad | 0)), durs = doc.frames.map(f => f.dur);
@@ -347,10 +350,10 @@ async function exportGodot() {
 function godotDir(v) { let d = (v || 'res://').trim(); if (!d.startsWith('res://')) d = 'res://' + d.replace(/^\/+/, ''); if (!d.endsWith('/')) d += '/'; S.godotDir = d; saveS(); return d.slice(6); }
 async function exportTileset() {
   commitFloat();
-  const rr = await ask('Godot TileSet', [{ key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }], 'Export', `Tile size ${doc.tile.w}×${doc.tile.h} (change in Canvas & settings → Tile mode)`);
+  const rr = await ask('Godot TileSet', [{ key: 'dir', label: 'Godot folder', value: S.godotDir || 'res://' }], 'Export', `Tiles of ${doc.tile.w}×${doc.tile.h} pixels`);
   if (!rr) return; const dir = godotDir(rr.dir);
   const tw = doc.tile.w, th = doc.tile.h, cols = Math.floor(doc.w / tw), rows = Math.floor(doc.h / th);
-  if (!cols || !rows) return toast('Canvas smaller than tile size');
+  if (!cols || !rows) return toast('It is smaller than one tile');
   const arr = composite(cur.frame), coords = [];
   for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) {
     let any = false; for (let y = 0; y < th && !any; y++) for (let x = 0; x < tw; x++) if (arr[(ty * th + y) * doc.w + tx * tw + x] >>> 24) { any = true; break; }
@@ -388,7 +391,7 @@ async function packProject(d, updated) {
       }
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    assets.push({ id: A.id, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains,
+    assets.push({ id: A.id, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, seam: A.seam,
       ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: idx(A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: idx(o.src) })).filter(o => o.src >= 0) } : {}) });
   }
   const f = d.pending, act = Math.max(0, idx(d.active)), pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL(), lifted = f && d.assets[act].layers.findIndex(l => l.id === f.lid);

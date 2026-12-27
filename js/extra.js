@@ -1,10 +1,10 @@
 'use strict';
-/* Picksel — Catch-up tools: grouped toolbar, curve pen, stabilizer & pressure, lasso/polygon selection,
+/* Picksel — More tools: grouped toolbar, live shapes and curves, stabilizer & pressure, lasso,
    free transform (RotSprite), gradient, spray, lock transparency, blend modes, color adjust. */
 
 /* ---------- grouped toolbar: related tools share one button; tap the active one to switch ---------- */
-const ART_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line', 'rect', 'ellipse', 'text'], ['picker'], ['select'], ['move']];
-const ROOM_GROUPS = [['objects'], ['tiles'], ['pencil', 'spray', 'dither', 'shade'], ['eraser'], ['fill', 'gradient', 'picker'], ['line', 'rect', 'ellipse', 'text'], ['select', 'move']];
+const ART_GROUPS = [['pencil'], ['eraser'], ['dither', 'spray', 'shade'], ['fill', 'gradient'], ['line', 'rect', 'ellipse', 'text'], ['picker'], ['select'], ['move']];
+const ROOM_GROUPS = [['objects'], ['tiles'], ['pencil', 'dither', 'spray', 'shade'], ['eraser'], ['fill', 'gradient', 'picker'], ['line', 'rect', 'ellipse', 'text'], ['select', 'move']];
 const toolGroups = () => doc && doc.kind === 'map' ? ROOM_GROUPS : ART_GROUPS;
 const toolName = t => (TOOLS.find(x => x[0] === t) || [t, t])[1];
 const groupTool = g => g.includes(S.tool) ? S.tool : g.includes((S.groupSel || {})[g[0]]) ? S.groupSel[g[0]] : g[0];
@@ -54,7 +54,7 @@ function applyPressure(s, e) {
 /* ---------- live shapes: lines, rectangles and ellipses stay editable after you lift ----------
    Drag an end to move it, drag the middle of a line to bend it into a curve, drag corners or the center of a
    rectangle/ellipse. Tap anywhere else to accept (and start the next shape). Undo or Cancel removes it. */
-let live = null, lastLineEnd = null;
+let live = null;
 const cen = (x, y) => [Math.floor(x) + .5, Math.floor(y) + .5];
 const cenP = p => [p[0] + .5, p[1] + .5];
 const bez = (a, b, c, d, t) => { const u = 1 - t; return [u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0], u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1]]; };
@@ -76,7 +76,7 @@ function ppFilter(pts) {
 }
 function makeLive(s) {
   const [x0, y0, x1, y1] = s.shape;
-  live = { kind: s.tool, l: s.l, f: s.f, c: s.c, before: s.before, wasNull: s.wasNull, col: S.fg, filled: S.filled && !s.noFill, a: [x0, y0], b: [x1, y1], bend: null };
+  live = { kind: s.tool, l: s.l, f: s.f, c: s.c, before: s.before, wasNull: s.wasNull, col: S.fg, filled: S.filled, a: [x0, y0], b: [x1, y1], bend: null };
   buildOpts(); req();
 }
 function liveDraw() {
@@ -140,7 +140,6 @@ function liveDrag(hit, x, y, st) {
 function commitLive() {
   if (!live) return; const k = live; live = null;
   if (k.kind === 'repeat') { if (k.X.n * k.Y.n > 1) { repDone(k); celUndo(k.l, k.f, k.before, 'Repeat'); } dirty(); buildOpts(); return; }
-  lastLineEnd = k.kind === 'line' ? { p: k.b.slice(), l: k.l } : null;
   addSnapPts(k.kind === 'line' ? [k.a, k.b] : [k.a, k.b, [k.a[0], k.b[1]], [k.b[0], k.a[1]]]);
   celUndo(k.l, k.f, k.wasNull ? null : k.before, k.kind === 'line' ? (k.bend ? 'Curve' : 'Line') : TOOL_LABEL[k.kind]);
   addRecent(k.col); dirty(); buildOpts();
@@ -153,8 +152,7 @@ function liveOpts(o) {
   o.append(h('span', { class: 'chip note' }, live.kind === 'line' ? 'Drag ends · drag middle to bend · tap away to accept' : 'Drag corners or center · tap away to accept'), h('div', { class: 'sep' }));
 }
 
-/* ---------- lasso & polygon selection ---------- */
-let polySel = null;
+/* ---------- lasso ---------- */
 function polyMask(pts) {
   const W = doc.w, H = doc.h, m = new Uint8Array(W * H); if (pts.length < 2) return m;
   let y0 = H, y1 = 0; for (const p of pts) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
@@ -168,13 +166,6 @@ function polyMask(pts) {
   return m;
 }
 function applyMaskSel(m, add) { if (add && sel) for (let i = 0; i < m.length; i++) if (sel.mask[i]) m[i] = 1; setSel(m); }
-function polyTap(x, y) {
-  if (!polySel) polySel = [];
-  const p = cen(x, y);
-  if (polySel.length >= 3 && Math.hypot(p[0] - polySel[0][0], p[1] - polySel[0][1]) * view.zoom < 26) return closePoly();
-  polySel.push(p); buildOpts(); req();
-}
-function closePoly() { if (polySel && polySel.length >= 3) applyMaskSel(polyMask(polySel), S.selAdd); polySel = null; buildOpts(); req(); }
 
 /* ---------- free transform with RotSprite ---------- */
 function scale2x(src, w, h) {
@@ -255,8 +246,7 @@ function applyGradient(s, x1, y1) {
     if (!s.region[i]) continue; if (lock && !(c[i] >>> 24)) continue;
     const x = i % W, y = (i / W) | 0, t = clamp(((x + .5 - ax) * dx + (y + .5 - ay) * dy) / L2, 0, 1), th = (BAYER[(y & 3) * 4 + (x & 3)] + .5) / 16;
     let col;
-    if (S.gradMode === 'smooth') col = pack(Math.round(R(fg) + (R(bg) - R(fg)) * t), Math.round(G(fg) + (G(bg) - G(fg)) * t), Math.round(B(fg) + (B(bg) - B(fg)) * t), Math.round(A(fg) + (A(bg) - A(fg)) * t));
-    else if (ramp) { const pos = t * (ramp.length - 1), k = Math.min(ramp.length - 2, Math.floor(pos)); col = th < pos - k ? ramp[k + 1] : ramp[k]; }
+    if (ramp) { const pos = t * (ramp.length - 1), k = Math.min(ramp.length - 2, Math.floor(pos)); col = th < pos - k ? ramp[k + 1] : ramp[k]; }
     else col = th < t ? bg : fg;
     c[i] = lock ? (((col & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0) : col;
   }
@@ -312,10 +302,6 @@ function drawExtras(ctx) {
     else if (live.kind !== 'line') { const t = hs; ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; const a = q(t[0].p), d = q(t[3].p); ctx.strokeRect(a[0], a[1], d[0] - a[0], d[1] - a[1]); ctx.restore(); }
     const armed = stroke && (stroke.tool === 'liveh' || (stroke.tool === 'livepend' && stroke.armed)) ? stroke.hit.id : null;
     if (live.kind !== 'text') for (const hh of hs) { const p = q(hh.p); ctx.beginPath(); ctx.arc(p[0], p[1], hh.id === armed ? 13 : hh.kind === 'ctl' ? 6 : hh.kind === 'mid' ? 8 : 9, 0, 7); ctx.fillStyle = hh.kind ? '#9bd35a' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.lineWidth = 1; }
-  }
-  if (polySel && polySel.length) {
-    const q = polySel.map(P); ctx.save(); ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(...q[0]); for (const p of q.slice(1)) ctx.lineTo(...p); ctx.stroke(); ctx.restore();
-    q.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0], p[1], i === 0 ? 9 : 5, 0, 7); ctx.fillStyle = i === 0 ? 'rgba(155,211,90,.9)' : '#fff'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.stroke(); });
   }
   if (stroke && stroke.lasso && stroke.lasso.length > 1) ants(c => { c.moveTo(...P(stroke.lasso[0])); for (const p of stroke.lasso.slice(1)) c.lineTo(...P(p)); });
   if (stroke && stroke.lazy && S.smooth && stroke.raw) {

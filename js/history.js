@@ -1,5 +1,5 @@
 'use strict';
-/* Picksel — Branching history tree, 3-finger scrub, history sheet. Files share one global scope; load order is set in index.html. */
+/* Picksel — Branching history tree, travelling through it with one thumb, history sheet. Files share one global scope; load order is set in index.html. */
 /* ---------------- history tree ----------------
    Every edit is a node. Undo walks to the parent, redo to the most recently visited child.
    Undoing and then editing starts a new branch: the old future is kept, never discarded. */
@@ -118,7 +118,6 @@ function canRedo() { return !!H && redoChild(hn(H.cur)) != null; }
 function undo() {
   if (stroke) return;
   if (live) return cancelLive();
-  if (polySel) { polySel = null; buildOpts(); req(); return; }
   if (float) { const f = float; float = null; const l = doc.layers.find(l => l.id === f.lid); if (l) l.cels[f.frame] = f.before ? f.before.slice() : null; sel = null; dirty(); buildOpts(); updTop(); return; }
   if (!stepBack()) return toast('Nothing to undo');
   afterHistoryMove(); flashHUD();
@@ -175,32 +174,48 @@ async function readHistory(id) {
 }
 const takeHistory = q => { if (q) H = q; else newHistory(); };
 
-/* history HUD + 3-finger scrub */
+/* where you are in it, for a moment */
 let hudT = 0;
-function flashHUD(scrub) {
-  const el = $('hud'); if (!el || !H) return;
-  const line = activeLine(), i = line.indexOf(H.cur), n = hn(H.cur);
-  const branches = [...line].filter(k => hn(k).children.length > 1).length;
-  el.innerHTML = `<b>${i} / ${line.length - 1}</b> ${n.name ? '★ ' + n.name : n.label}${branches ? ` <i>⑂ ${branches}</i>` : ''}${scrub ? '<small>slide to travel · lift to land</small>' : ''}`;
-  el.classList.add('show'); clearTimeout(hudT); hudT = setTimeout(() => el.classList.remove('show'), scrub ? 99999 : 1100);
+function flashHUD(stay) {
+  const el = $('hud'); if (!el || !H) return; const line = activeLine(), n = hn(H.cur);
+  el.replaceChildren(h('b', {}, `${line.indexOf(H.cur)} / ${line.length - 1}`), n.name ? '★ ' + n.name : n.label, ...(stay ? [h('small', {}, 'farther for more · back to the button for none')] : []));
+  el.classList.add('show'); $('toast').classList.remove('show'); clearTimeout(hudT); if (!stay) hudT = setTimeout(() => el.classList.remove('show'), 1100);
 }
-function scrubStart() { commitFloat(); gest.scrub = { x0: avgX(), line: activeLine(), i0: activeLine().indexOf(H.cur), i: activeLine().indexOf(H.cur) }; flashHUD(true); }
-function avgX() { const t = touches(); return t.reduce((a, p) => a + p.x, 0) / (t.length || 1); }
-function scrubMove() {
-  const s = gest.scrub; if (!s) return;
-  const step = clamp(Math.round((avgX() - s.x0) / 22), -s.i0, s.line.length - 1 - s.i0), target = s.i0 + step;
-  if (target === s.i) return;
-  while (s.i > target) { if (!stepBack()) break; s.i--; }
-  while (s.i < target) { const nx = s.line[s.i + 1]; hn(H.cur).redo = nx; if (!stepFwd()) break; s.i++; }
-  gest.moved = true; compDirty = true; req(); flashHUD(true);
+/* Undo and Redo: a tap is one step, holding still opens the list. Pull the thumb away, in any direction, and it takes more of them:
+   the farther the more, while the picture follows. Back at the button everything is as it was. */
+let journey = null;
+const strides = d => Math.floor(d < 106 ? (d + 2) / 18 : 6 + (d - 106) / 7); // exact at first, quicker farther out
+function travel(to) {
+  const s = journey; if (to === s.i) return;
+  while (s.i > to && stepBack()) s.i--;
+  while (s.i < to) { hn(H.cur).redo = s.line[s.i + 1]; if (!stepFwd()) break; s.i++; }
+  afterHistoryMove(); flashHUD(true);
 }
-function scrubEnd() { gest.scrub = null; afterHistoryMove(); flashHUD(); }
+function stepsBtn(el, dir, tap) {
+  let d = null, hold = 0;
+  ownTouch(el).addEventListener('pointerdown', e => {
+    if (d || journey) return; try { el.setPointerCapture(e.pointerId); } catch {}
+    d = { id: e.pointerId, x: e.clientX, y: e.clientY, listed: false }; hold = setTimeout(() => { if (d && !journey) { d.listed = true; openHistory(); } }, 480);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!d || d.id !== e.pointerId || d.listed) return; const far = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (!journey) { if (far < 16 || stroke) return; clearTimeout(hold); commitFloat(); const line = activeLine(), i = line.indexOf(H.cur); journey = { line, i, from: i }; flashHUD(true); }
+    travel(clamp(journey.from + dir * strides(far), 0, journey.line.length - 1));
+  });
+  const up = e => {
+    if (!d || d.id !== e.pointerId) return; const k = d; d = null; clearTimeout(hold);
+    if (journey) { journey = null; flashHUD(); } else if (e.type === 'pointerup' && !k.listed) tap();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, up);
+  el.addEventListener('click', e => { if (!e.detail) tap(); }); // keyboard and VoiceOver
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
 
 /* history sheet */
 const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + 'm ago' : s < 86400 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago'; };
 function historySheet(b) {
   const line = activeLine(), named = [...H.nodes.values()].filter(n => n.name).sort((a, c) => c.t - a.t);
-  b.append(h('p', { style: 'color:var(--dim);margin:0 0 8px;font-size:13px' }, 'Nothing is ever lost. Undo, then draw, and the old future becomes a branch. Drag three fingers sideways on the canvas to scrub. Long-press a step to name it.'));
+  b.append(h('p', { style: 'color:var(--dim);margin:0 0 8px;font-size:13px' }, 'Nothing is ever lost. Undo, then draw, and what you had undone stays here as a branch. Press Undo and pull your thumb away: the farther, the more steps. Hold a step here to name it.'));
   if (named.length) {
     b.append(h('h4', {}, 'Named states'));
     const l = h('div', { class: 'list' });
