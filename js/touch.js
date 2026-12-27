@@ -17,15 +17,18 @@ function holdBtn(label, fn, attrs = {}) {
   return b;
 }
 // − value + . The value can still be typed, but it never has to be.
+// iPhone's number pad has no minus: a field that goes below zero gets the keyboard that does.
 function numField(v, { min = 0, max = 9999, step = 1, unit = '', on } = {}) {
-  const inp = h('input', { type: 'number', inputmode: step % 1 ? 'decimal' : 'numeric', value: v, min, max, step });
+  const inp = h('input', { type: 'number', ...(min < 0 ? {} : { inputmode: step % 1 ? 'decimal' : 'numeric' }), value: v, min, max, step, enterkeyhint: 'done' });
   const fix = x => +clamp(Math.round(x / step) * step, min, max).toFixed(3);
   const set = x => { inp.value = fix(x); if (on) on(+inp.value); };
   inp.onchange = () => set(+inp.value || 0);
   const el = h('div', { class: 'num' }, holdBtn('−', () => set((+inp.value || 0) - step), { 'aria-label': 'Less' }), inp, unit ? h('i', {}, unit) : null, holdBtn('+', () => set((+inp.value || 0) + step), { 'aria-label': 'More' }));
-  Object.defineProperty(el, 'value', { get: () => inp.value, set: x => { inp.value = x; } });
+  Object.defineProperty(el, 'value', { get: () => String(fix(+inp.value || 0)), set: x => { inp.value = x; } });
   el.input = inp; return el;
 }
+// A number is there to be replaced: typing into it starts over.
+document.addEventListener('focusin', e => { const i = e.target; if (i.matches && i.matches('input[type=number]')) setTimeout(() => { if (document.activeElement === i) i.select(); }, 60); });
 // A few choices, all visible, one tap.
 function segField(options, value, on) {
   let cur = String(value ?? options[0][0]);

@@ -46,6 +46,15 @@ test('the ending waits for the last words', () => {
   w = PK.world(game([{ map: map.replace('G', '.') }], { o: { role: { v: 0 }, rules: [{ on: { e: 'gone' }, do: [{ a: 'say', t: 'All of them!' }] }] } })); play(w, '', 20); until(w, 'r', w => w.say); assert.equal(w.state, 'play'); play(w, '', 60); play(w, 'a'); until(w, '', w => w.state === 'won', 60);
   w = PK.world(game([{ map }, { map: map.replace('G', '.') }], { G: { rules: [{ on: { e: 'touch' }, do: [{ a: 'go', r: 1 }] }] } })); play(w, '', 20); until(w, 'r', w => w.room === 1); play(w, '', 60); assert.equal(w.state, 'play', 'a goal that leads on is the end of a level, not of the game');
 });
+test('collecting is the game, unless the coins are for something', () => {
+  const map = `
+    ........
+    P..o.T..
+    ########`, play2 = things => { const w = PK.world(game([{ map }], things)); play(w, '', 20); until(w, 'r', w => w.vars[0] === 1 || w.gone.r0 && w.gone.r0.o1); play(w, '', 60); return w; };
+  assert.equal(play2({ o: { role: { v: 0 } } }).state, 'won');
+  for (const rules of [[{ on: { e: 'use' }, if: [{ c: 'var', v: 0, n: 1 }], do: [{ a: 'give', what: 'jumps' }] }], [{ on: { e: 'use' }, do: [{ a: 'ask', t: '?', o: [{ t: 'Yes', do: [{ a: 'add', v: 0, n: -1 }] }] }] }]]) assert.equal(play2({ o: { role: { v: 0 } }, T: { rules } }).state, 'play', 'a trader wants them');
+  const w = PK.world(game([{ map: map.replace('T', 'D') }], { o: { role: { v: 1 } }, D: { role: { v: 1, n: 1 } } })); assert.equal(w.collect, false, 'a key is for its door');
+});
 test('forgives a late jump and an early one', () => {
   const m = [{ map: `
     ............
