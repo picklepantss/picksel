@@ -258,6 +258,8 @@ function markFrames() {
   const all = $('frames').querySelectorAll('.fr'); all.forEach((el, i) => el.classList.toggle('cur', i === cur.frame)); const t = doc.tags.find(t => cur.frame >= t.from && cur.frame <= t.to); for (const el of $('frames').querySelectorAll('.frTag')) el.classList.toggle('on', el.tag === t);
   const c = all[cur.frame]; if (c && c.scrollIntoView) { if (t && t.from === cur.frame && c.previousElementSibling) c.previousElementSibling.scrollIntoView({ block: 'nearest', inline: 'nearest' }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 }
+// The strip comes with a picture that has several frames and leaves with it, so a room keeps its height. In between its button shows and hides it.
+function stripFor() { const on = doc.frames.length > 1; if (on !== !!S.showTimeline) { S.showTimeline = on; saveS(); } $('timeline').classList.toggle('show', on); }
 function buildTimeline() {
   const tl = $('timeline'); tl.classList.toggle('show', !!S.showTimeline); updTop();
   $('bOnion').classList.toggle('on', !!S.onion); $('bPlay').innerHTML = I(playing ? 'pause' : 'play'); for (const id of ['bOnion', 'bPlay']) rest($(id), doc.frames.length < 2);

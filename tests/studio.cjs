@@ -25,9 +25,14 @@ const { phone } = require('./phone.cjs');
     await p.evaluate(() => { setTool('objects'); document.querySelector('#swatches [title="Coin"]').click(); objBegin(90, 110); objEnd(stroke); stroke = null; });
     assert.equal(await p.evaluate(() => doc.objects.length), 10);
     await p.evaluate(() => undo()); assert.equal(await p.evaluate(() => doc.objects.length), 9);
+    // The film strip comes with the hero and leaves with it. The room is where it was.
+    const seen = () => p.evaluate(() => [getComputedStyle($('timeline')).display !== 'none', stage.clientHeight, view.zoom, view.ox, view.oy].map(v => typeof v === 'number' ? +v.toFixed(2) : v)), room = await seen(); assert.equal(room[0], false, 'a room has no strip');
     await p.evaluate(() => openHub()); await wait(300); await press('.gCard[aria-label^="Hero"]'); await wait(200);
-    assert.deepEqual(await p.evaluate(() => [doc.name, doc.frames.length]), ['Hero', 4]);
-    await p.evaluate(() => switchAsset(roomsOf()[0].id)); assert(await p.evaluate(() => saveNow()));
+    assert.deepEqual(await p.evaluate(() => [doc.name, doc.frames.length]), ['Hero', 4]); const hero = await seen(); assert.equal(hero[0], true, 'four frames, one strip');
+    assert(await p.evaluate(() => view.oy >= 0 && view.ox >= 0 && view.oy + doc.h * view.zoom <= stage.clientHeight && view.ox + doc.w * view.zoom <= stage.clientWidth), 'the whole hero is in view above the strip');
+    await p.evaluate(() => $('bAnim').click()); assert.equal((await seen())[0], false, 'its button hides it'); await p.evaluate(() => $('bAnim').click()); assert.deepEqual(await seen(), hero);
+    await p.evaluate(() => { strokeBegin(2, 2); strokeEnd(); switchAsset(roomsOf()[0].id); }); assert.deepEqual(await seen(), room);
+    await p.evaluate(() => undo()); assert.deepEqual(await p.evaluate(() => doc.name), 'Hero'); assert.deepEqual(await seen(), hero, 'Undo leads to the hero, strip and all'); await p.evaluate(() => switchAsset(roomsOf()[0].id)); assert.deepEqual(await seen(), room); assert(await p.evaluate(() => saveNow()));
     await p.reload(); await p.waitForFunction(() => doc?.name === 'Lantern Lane'); assert.equal(await p.evaluate(() => doc.objects.length), 9);
     assert.deepEqual(t.errors, []); console.log('from the first screen into a game, into its art, and back after a reload');
   } finally { await t.browser.close(); }
