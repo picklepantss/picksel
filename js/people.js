@@ -110,7 +110,7 @@ const People = (() => {
   function sprite(name, look = {}, moves = ['Idle', 'Walk', 'Run', 'Jump', 'Fall', 'Hurt'], role = { k: 'scenery' }, ground = 0) {
     const tall = tallOf(look), w = Math.round(tall * 2.4), foot = [w >> 1, tall + 34], shot = (q, more) => { const b = new Board(w, foot[1] + 14); draw(b, foot[0], foot[1], look, { ...q, ...more }, { view: more.view || q.view }); return b; };
     const list = moves.map(m => { const [n, more = {}, tag = n] = Array.isArray(m) ? m : [m], M = MOVES[n]; return [tag, M.frames.map(q => ({ view: M.view, ...q })), M.durs || M.dur || 100, more]; }), one = ([tag, l, d, more]) => [tag, l.map(q => shot(q, more)), d], left = ([tag, l, d, more]) => [tag + ' left', l.map(q => shot({ ...q, mirror: 1 }, more).turn(foot[0])), d];
-    const a = Kit.clips(name, [...list.map(one), ...(look.number ? list.map(left) : [])], { role, foot, under: ground ? [foot[0] - ground, foot[0] + ground + 3] : null }); a.person = { look: clone(look), moves: clone(moves) }; return a;
+    const a = Kit.clips(name, [...list.map(one), ...(look.number ? list.map(left) : [])], { role, foot, under: ground ? [foot[0] - ground, foot[0] + ground + 3] : null }); a.made = { by: 'person', w: 48, h: 60, o: { look: clone(look), moves: clone(moves), ground } }; return a;
   }
   return { LOOK, SKINS, HAIRS, HAIR, FACE, MOVES, STAND, SIT, HOLD, draw, sprite, bones, limb, ball, mix, over, tallOf, INK };
 })();

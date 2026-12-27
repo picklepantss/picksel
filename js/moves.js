@@ -49,7 +49,7 @@ const bestMove = (a, q, side, p) => { const b = baseBody(a, standing(a, q, side)
 
 /* ---------- changing the pictures, of the open sprite or any other ---------- */
 function artEdit(a, label, fn) { // fn may say how the canvas grew: [left, top]
-  if (a === doc) { if (live) commitLive(); commitFloat(); sel = null; } const W = a.w, H_ = a.h, before = snap(a), by = fn(); if (by === false) return;
+  if (a === doc) { if (live) commitLive(); commitFloat(); sel = null; } const W = a.w, H_ = a.h, before = snap(a), by = fn(); if (by === false) return; if (a.foot && by && (a.w !== W || a.h !== H_)) a.foot = [a.foot[0] + by[0], a.foot[1] + by[1]];
   const entry = { type: 'doc', aid: a.id, stay: true, before, after: snap(a) }; if (a.w !== W || a.h !== H_) together(label, () => { pushUndo(entry); for (const e of followFrame(a, W, by[0], by[1])) pushUndo(e); }); else pushMeta(entry, label);
   if (a === doc) { dirty(); refreshAll(); if (a.w !== W || a.h !== H_) fit(); } else { compDirty = true; docVer++; req(); scheduleSave(); updTop(); renderSheet(); }
 }

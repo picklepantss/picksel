@@ -52,7 +52,7 @@ function mapCels(fn, nw = doc.w, nh = doc.h) { for (const l of doc.layers) l.cel
 // A new canvas around the same picture, which moves by dx,dy in it. Rooms where the sprite stands follow, so nothing jumps there.
 function reframe(nw, nh, dx, dy, label) {
   commitFloat(); const W = doc.w, Hh = doc.h, before = snap(), entries = [];
-  mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = Math.max(0, -dy); y < Hh && y + dy < nh; y++) for (let x = Math.max(0, -dx); x < W && x + dx < nw; x++) o[(y + dy) * nw + x + dx] = c[y * W + x]; return o; }, nw, nh); sel = null;
+  mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = Math.max(0, -dy); y < Hh && y + dy < nh; y++) for (let x = Math.max(0, -dx); x < W && x + dx < nw; x++) o[(y + dy) * nw + x + dx] = c[y * W + x]; return o; }, nw, nh); sel = null; if (doc.foot) doc.foot = [doc.foot[0] + dx, doc.foot[1] + dy];
   entries.push({ type: 'doc', aid: doc.id, before, after: snap() }, ...followFrame(doc, W, dx, dy));
   pushUndo({ type: 'multi', aid: doc.id, entries }, label); dirty(); refreshAll(); fit();
 }
@@ -82,7 +82,7 @@ async function scaleSprite() {
 }
 // The whole picture turned, mirrored or scaled. Where it stands in a room, its feet stay in place.
 function reshape(label, fn, nw, nh, area) {
-  commitFloat(); const W = doc.w, Hh = doc.h, before = snap(); mapCels(fn, nw, nh); sel = null; const entries = [{ type: 'doc', aid: doc.id, before, after: snap() }, ...areaEntries(doc, area)]; if (nw !== W || nh !== Hh) entries.push(...followFrame(doc, W, Math.floor((nw - W) / 2), nh - Hh, false));
+  commitFloat(); const W = doc.w, Hh = doc.h, before = snap(); mapCels(fn, nw, nh); sel = null; delete doc.made; if (doc.foot) doc.foot = area([doc.foot[0], doc.foot[1], 0, 0]).slice(0, 2).map(Math.round); /* turned around, it is a drawing like any other */ const entries = [{ type: 'doc', aid: doc.id, before, after: snap() }, ...areaEntries(doc, area)]; if (nw !== W || nh !== Hh) entries.push(...followFrame(doc, W, Math.floor((nw - W) / 2), nh - Hh, false));
   pushUndo(entries.length > 1 ? { type: 'multi', aid: doc.id, entries } : entries[0], label); dirty(); refreshAll(); if (nw !== W || nh !== Hh) fit();
 }
 function flipCanvas(horiz) { const W = doc.w, H_ = doc.h; reshape('Flip canvas', c => { const o = new Uint32Array(W * H_); for (let y = 0; y < H_; y++) for (let x = 0; x < W; x++) o[y * W + x] = horiz ? c[y * W + W - 1 - x] : c[(H_ - 1 - y) * W + x]; return o; }, W, H_, ([x, y, w, hh]) => horiz ? [W - x - w, y, w, hh] : [x, H_ - y - hh, w, hh]); }

@@ -90,7 +90,7 @@ function render() {
     for (let y = y0; y <= y1; y++) { const Y = Math.round(oy + y * z) + .5; ctx.moveTo(ox + x0 * z, Y); ctx.lineTo(ox + x1 * z, Y); }
     ctx.stroke();
   }
-  if ((doc.kind === 'sprite' ? S.tileGrid : S.grid) && doc.tile.w * z > 5 && doc.tile.h * z > 5) {
+  if ((doc.kind === 'sprite' ? S.tileGrid : S.grid && (S.tool === 'tiles' || S.objGrid || !isUnseen(tsOf(doc)))) && doc.tile.w * z > 5 && doc.tile.h * z > 5) {
     ctx.strokeStyle = `rgba(155,211,90,${doc.kind === 'map' ? .32 : .6})`; ctx.beginPath();
     for (let x = 0; x <= doc.w; x += doc.tile.w) { const X = Math.round(ox + x * z) + .5; ctx.moveTo(X, oy); ctx.lineTo(X, oy + dh); }
     for (let y = 0; y <= doc.h; y += doc.tile.h) { const Y = Math.round(oy + y * z) + .5; ctx.moveTo(ox, Y); ctx.lineTo(ox + dw, Y); }
@@ -178,7 +178,7 @@ function snapZoom(cx, cy) {
 // Rooms open close enough to build in: a tile is never smaller than a fingertip can hit. The lens button shows it all.
 function homeView() {
   if (doc.kind !== 'map') return fit();
-  const W = stage.clientWidth, H = stage.clientHeight, whole = Math.min((W - 16) / doc.w, (H - 16) / doc.h), z = Math.max(1, Math.ceil(30 / Math.min(doc.tile.w, doc.tile.h)));
+  const W = stage.clientWidth, H = stage.clientHeight, whole = Math.min((W - 16) / doc.w, (H - 16) / doc.h), near = Math.max(1, Math.ceil(30 / Math.min(doc.tile.w, doc.tile.h))), z = streetLine(doc) == null ? near : Math.min(near, (H - 8) / doc.h); // a street is seen from the sky to the curb
   if (!W || !H) return; if (whole >= z) return fit();
   const p = roomFocus(), at = (len, room, c) => room * z <= len ? Math.round((len - room * z) / 2) : Math.round(clamp(len / 2 - c * z, len - room * z - 12, 12));
   view.zoom = z; view.ox = at(W, doc.w, p.x); view.oy = at(H, doc.h, p.y); cursorPos = { x: p.x, y: p.y }; showZoom(); req();

@@ -32,12 +32,13 @@ function celUndo(l, f, before, label) {
 }
 function snap(a = doc) {
   return { w: a.w, h: a.h, layers: a.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })), frames: a.frames.map(f => ({ ...f })),
-    tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, cur: { ...(a === doc ? cur : (assetViews.get(a.id) || {}).cur || { layer: 0, frame: 0 }) } };
+    tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, made: a.made ? clone(a.made) : null, foot: a.foot ? a.foot.slice() : null, cur: { ...(a === doc ? cur : (assetViews.get(a.id) || {}).cur || { layer: 0, frame: 0 }) } };
 }
 function restoreSnap(s, a = doc) {
   const sizeChanged = s.w !== a.w || s.h !== a.h;
   a.w = s.w; a.h = s.h; a.layers = s.layers.map(l => ({ ...l, cels: l.cels.map(c => c && c.slice()) })); a.frames = s.frames.map(f => ({ ...f }));
-  a.tags = s.tags.map(t => ({ ...t })); a.tile = { ...s.tile }; if (a !== doc) return;
+  a.tags = s.tags.map(t => ({ ...t })); a.tile = { ...s.tile }; if (s.made !== undefined) for (const k of ['made', 'foot']) if (s[k]) a[k] = clone(s[k]); else delete a[k]; // the recipe goes with the picture it made
+  if (a !== doc) return;
   cur = { layer: clamp(s.cur.layer, 0, doc.layers.length - 1), frame: clamp(s.cur.frame, 0, doc.frames.length - 1) };
   sel = null; if (sizeChanged) fit();
 }

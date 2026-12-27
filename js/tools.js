@@ -217,7 +217,7 @@ function strokeMove(x, y, e) {
       return;
     }
     case 'none': case 'fill': return;
-    case 'look': view.ox += (x - s.x) * view.zoom; view.oy += (y - s.y) * view.zoom; req(); return; // the finger holds the picture
+    case 'look': s.far = true; view.ox += (x - s.x) * view.zoom; view.oy += (y - s.y) * view.zoom; req(); return; // the finger holds the picture
     case 'text': s.x = x; s.y = y; return;
     case 'tiles': tilesMove(x, y); return;
     case 'objects': objMove(x, y); return;
@@ -254,7 +254,8 @@ function strokeEnd() {
       if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
       buildOpts(); req(); return;
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
-    case 'picker': case 'none': case 'look': case 'selmove': return;
+    case 'look': if (s.pick && !s.far) { objSel = s.pick; buildOpts(); req(); } return;
+    case 'picker': case 'none': case 'selmove': return;
     case 'text': if (!s.done) textAt(s.x, s.y); return;
     case 'tiles': tilesEnd(s); return;
     case 'objects': objEnd(s); return;

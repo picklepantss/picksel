@@ -8,7 +8,7 @@ let objSel = null; // id of the selected object in the active room
 const objsOf = a => a.objects || (a.objects = []);
 const objSrc = o => project.assets.find(a => a.id === o.src && a.kind === 'sprite') || null;
 const cloneObjs = os => (os || []).map(o => { const c = { ...o }; if (o.p) c.p = clone(o.p); if (o.r) c.r = clone(o.r); return c; });
-const partSources = () => project.assets.filter(a => a.kind === 'sprite');
+const partSources = () => project.assets.filter(a => a.kind === 'sprite' && !(isMade(a) && !fixedSize(a))); // walls and trees come in every size, so they are taken from the shelf again
 
 /* ---------- a room as one picture ----------
    Back things, tiles over them, then front things. A room can be large and full: what was drawn last is kept, and while something in the open room
@@ -34,7 +34,7 @@ function roomArr(a) {
     const [x0, y0, x1, y1] = p; if (was) for (let y = y0; y < y1; y++) out.fill(0, y * W + x0, y * W + x1); drawThings(out, W, things, true, p, pics);
     for (let y = y0; y < y1; y++) for (let i = y * W + x0, e = y * W + x1; i < e; i++) { const s = T[i]; if (s >= 0xFF000000) out[i] = s; else if (s >>> 24) blendPx(out, i, s, 255); } drawThings(out, W, things, false, p, pics);
   }
-  if (!open) return out; roomKept = { a, ver: docVer, W, H, src, things, cells: cells.slice(), T, out, pics }; return out.slice();
+  if (!open) return out; roomKept = { a, ver: docVer, W, H, src, things, cells: cells.slice(), T, out, pics }; if (pics.size > things.length + 12) { const seen = new Set(things.map(t => t.A)); for (const A of pics.keys()) if (!seen.has(A)) pics.delete(A); } return out.slice();
 }
 // Where the room looks different now: the places things have left and reached, and the tiles that are others.
 function changedParts(was, things, cells, a) {
@@ -55,7 +55,7 @@ function roomLayers(a) {
 // A finger means what can be seen under it, as in the game. Something small also answers from close by, because something large can be touched anywhere.
 // Last comes the dashed frame, for what is empty or see-through at that place.
 function objHit(x, y) {
-  const m = 10 / view.zoom, r = Math.ceil(m), X = Math.floor(x), Y = Math.floor(y), T = S.moveBackdrop ? tilesArr(doc) : null, all = objsOf(doc).filter(o => objSrc(o) && (!o.back || S.moveBackdrop)), order = [...all.filter(o => !o.back).reverse(), ...all.filter(o => o.back).reverse()];
+  const m = 10 / view.zoom, r = Math.ceil(m), X = Math.floor(x), Y = Math.floor(y), free = o => { const A = objSrc(o); return !!A && (!o.back || S.moveBackdrop || o.id === objSel || !covers(o, A, doc)); }, all = objsOf(doc).filter(free), T = all.some(o => o.back) ? roomKept && roomKept.a === doc && !stroke ? roomKept.T : tilesArr(doc) : null, order = [...all.filter(o => !o.back).reverse(), ...all.filter(o => o.back).reverse()];
   const near = order.filter(o => { const A = objSrc(o); return objLoops(o, A) || (x >= o.x - m && x < o.x + A.w + m && y >= o.y - m && y < o.y + A.h + m); }).map(o => { const A = objSrc(o), b = pictureBox(A), loop = objLoops(o, A); return { o, A, px: composite(0, { float: false }, A), loop, small: !loop && Math.max(b[2], b[3]) * view.zoom <= 56, b: [o.x + (o.flip ? A.w - b[0] - b[2] : b[0]), o.y + b[1], b[2], b[3]], d: Infinity }; });
   const at = (X, Y) => near.find(({ o, A, px, loop }) => { let u = X - o.x; const v = Y - o.y; if (loop) u = ((u % A.w) + A.w) % A.w; return u >= 0 && v >= 0 && u < A.w && v < A.h && px[v * A.w + (o.flip ? A.w - 1 - u : u)] >>> 24 && !(o.back && X >= 0 && Y >= 0 && X < doc.w && Y < doc.h && T[Y * doc.w + X] >>> 24); });
   const here = at(X, Y); for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = Math.hypot(i, j), q = d <= m && at(X + i, Y + j); if (q && d < q.d) q.d = d; }
@@ -67,6 +67,7 @@ const objLoops = (o, A) => roleOf(A).k === 'scenery' && !!paramsOf(A, o).loop;
 function objPlaceAt(o, A, x, y) {
   let nx = Math.round(x), ny = Math.round(y);
   if (S.objGrid) { const tw = doc.tile.w, th = doc.tile.h; nx = Math.round(nx / tw) * tw; ny = Math.round((ny + A.h) / th) * th - A.h; } // sits on the tile line
+  else if (isMade(A)) { const P = pieceOf(A), [bx, by, w, h] = pieceBox({ ...o, x: nx, y: ny }, A), foot = by + (fixedSize(A) ? A.foot[1] : h); if (S.stand !== false && P.at !== 'room') ny += landing(doc, P, bx + w / 2, foot, false) - foot; }
   else { const g = standAt(doc, A, nx, ny, o.id); if (g != null) ny = g; }
   o.x = nx; o.y = ny;
 }
@@ -79,13 +80,15 @@ function standAt(r, A, x, y, id) {
   return best;
 }
 function objBegin(x, y) {
+  if (pieceBegin(x, y)) return;
   const same_ = stampSource && objsOf(doc).findLast(o => { const A = o.src === stampSource && objSrc(o); return A && Math.abs(x - o.x - A.w / 2) < A.w * .3 && Math.abs(y - o.y - A.h / 2) < A.h * .3; }); // nobody wants two in the same place
   const before = cloneObjs(doc.objects), hit = stampSource ? same_ : objHit(x, y), was = !stampSource && objsOf(doc).find(o => o.id === objSel), W = was && objSrc(was), m = 10 / view.zoom;
   // what is chosen can be dragged even where something else lies over it. A tap there chooses the other one
   const keep = W && x >= was.x - m && y >= was.y - m && x < was.x + W.w + m && y < was.y + W.h + m && (!hit || W.w * W.h <= objSrc(hit).w * objSrc(hit).h * 4) ? was : null, o_ = keep || hit;
   if (o_) {
-    const again = objSel === o_.id; objSel = o_.id;
-    stroke = { tool: 'objects', o: o_, other: hit && hit !== o_ ? hit.id : null, before, dx: x - o_.x, dy: y - o_.y, t0: now(), moved: false, again, label: 'Move object' };
+    const again = objSel === o_.id, size = objSrc(o_); if (!again && o_.back && Math.max(size.w, size.h) * view.zoom > 90 && !S.cursorMode) { stroke = { tool: 'look', x, y, pick: o_.id, t0: now() }; return; } // something large behind: a tap chooses it, before that a finger that pulls looks around
+    objSel = o_.id;
+    stroke = { tool: 'objects', o: o_, other: hit && hit !== o_ ? hit.id : null, before, dx: x - o_.x, dy: y - o_.y, t0: now(), moved: false, again, tail: hangers(objsOf(doc), o_.id), label: 'Move ' + (isMade(size) ? size.name : 'object') };
     buildOpts(); req(); return;
   }
   const A = project.assets.find(a => a.id === stampSource && a.kind === 'sprite');
@@ -96,12 +99,15 @@ function objBegin(x, y) {
   dirty(true); buildOpts();
 }
 function objMove(x, y) {
-  const s = stroke, A = objSrc(s.o); if (!A) return;
+  if (pieceMove(x, y)) return; const s = stroke, A = objSrc(s.o); if (!A) return;
   const px = s.o.x, py = s.o.y; objPlaceAt(s.o, A, x - s.dx, y - s.dy);
-  if (px !== s.o.x || py !== s.o.y) { s.moved = true; dirty(true); }
+  if (px !== s.o.x || py !== s.o.y) { s.moved = true; for (const q of s.tail || []) { q.x += s.o.x - px; q.y += s.o.y - py; } dirty(true); } // what hangs on it comes along
 }
-function objEnd(s) { if (!s.moved && s.other) { objSel = s.other; buildOpts(); req(); return; } objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) openBehavior(A, doc, s.o.id); } // tap once to select, once more to see what it does
-function objCancel(s) { doc.objects = s.before; req(); }
+function objEnd(s) {
+  if (s.piece || s.grip) return pieceEnd(s); if (s.moved && isMade(objSrc(s.o)) && pieceOf(objSrc(s.o)).at === 'hang') { const l = objsOf(doc), was = s.o.on, host = hostOf(doc, s.o, objSrc(s.o)); if ((host && host.id) !== was) { l.splice(l.indexOf(s.o), 1); stackIn(l, s.o, host); } }
+  if (!s.moved && s.other) { objSel = s.other; buildOpts(); req(); return; } objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) (isMade(A) && paramsOf(A, s.o).k === 'scenery' ? openLook(doc, s.o.id) : openBehavior(A, doc, s.o.id));
+} // tap once to select, once more to see what it does, or how it looks
+function objCancel(s) { if (s.piece || s.grip) { pieceTakeBack(s); if (s.grip) objSel = s.o.id; buildOpts(); return; } doc.objects = s.before; req(); }
 function objCommit(before, label) {
   const after = cloneObjs(doc.objects);
   if (JSON.stringify(before) !== JSON.stringify(after)) pushUndo({ type: 'objs', before, after }, label);
@@ -112,25 +118,31 @@ function objEdit(fn, label) {
   const before = cloneObjs(doc.objects); fn(o); objCommit(before, label); buildOpts(); req();
 }
 function objDelete() {
-  const before = cloneObjs(doc.objects); doc.objects = objsOf(doc).filter(o => o.id !== objSel); objSel = null;
-  objCommit(before, 'Delete object'); buildOpts(); req();
+  const before = cloneObjs(doc.objects), o = objsOf(doc).find(o => o.id === objSel), gone = o ? [o, ...hangers(doc.objects, o.id)] : []; if (!o) return; const spare = [...new Set(gone.map(objSrc))].filter(A => isMade(A) && !(A.rules || []).length && asMade(A));
+  doc.objects = doc.objects.filter(o => !gone.includes(o)); objSel = null; together(gone.length > 1 ? 'Delete ' + (objSrc(o) || {}).name : 'Delete object', () => { objCommit(before, 'Delete object'); for (const A of spare) if (!usesOf(A.id) && project.assets.length > 1) { const e = { type: 'asset', aid: null, id: A.id, add: 0, from: doc.id, open: 0 }; putAsset(e, false); pushUndo(e); } }); buildPalette(); buildOpts(); req();
 }
 function objDuplicate() {
   const o = objsOf(doc).find(o => o.id === objSel), A = o && objSrc(o); if (!A) return;
-  const before = cloneObjs(doc.objects), c = { ...cloneObjs([o])[0], id: nid(), x: o.x + (S.objGrid ? doc.tile.w : A.w + 2) };
-  objsOf(doc).push(c); objSel = c.id; objCommit(before, 'Duplicate object'); buildOpts(); req();
+  const before = cloneObjs(doc.objects), by = S.objGrid ? doc.tile.w : isMade(A) && !fixedSize(A) ? A.made.w + 2 : A.w + 2, c = { ...cloneObjs([o])[0], id: nid(), x: o.x + by }, l = objsOf(doc), tail = hangers(l, o.id); let at = l.length; if (o.back) { at = l.indexOf(o) + 1; while (at < l.length && l[at].on === o.id) at++; }
+  l.splice(at, 0, c, ...tail.map(q => ({ ...cloneObjs([q])[0], id: nid(), x: q.x + by, on: c.id }))); objSel = c.id; objCommit(before, 'Duplicate object'); buildOpts(); req();
 }
-function objToFront() {
-  objEdit(() => { const os = objsOf(doc), i = os.findIndex(o => o.id === objSel); os.push(os.splice(i, 1)[0]); }, 'Bring forward');
+// To the very front, or behind everything but the sky. What hangs on it stays on it.
+function objToFront(back) {
+  objEdit(o => { const os = objsOf(doc), all = [o, ...hangers(os, o.id)], rest_ = os.filter(q => !all.includes(q)), at = back === true ? rest_.reduce((m, q, i) => q.back && covers(q, objSrc(q) || {}, doc) ? i + 1 : m, 0) : rest_.length; rest_.splice(at, 0, ...all); os.splice(0, os.length, ...rest_); }, back === true ? 'Send back' : 'Bring forward');
+}
+function objFlip(x) { // what hangs on a wall ends up on the other side of it
+  const A = objSrc(x), tail = hangers(objsOf(doc), x.id); if (!isMade(A) || fixedSize(A)) return void (x.flip = !x.flip); const [bx, by, w, h] = pieceBox(x, A); x.flip = !x.flip; boxTo(x, A, bx, by + h);
+  for (const q of tail) { const B = objSrc(q); if (isMade(B)) { const [a, b, c, d] = pieceBox(q, B); boxTo(q, B, 2 * bx + w - a - c, b + d); } }
 }
 function objOpts(o) {
   const os = objsOf(doc), so = os.find(x => x.id === objSel), sep = () => h('div', { class: 'sep' });
   if (so) {
     const A = objSrc(so);
+    if (isMade(A)) o.append(h('span', { class: 'chip note' }, fixedSize(A) ? A.name : `${A.made.w} × ${A.made.h}`), chip('Look', false, () => openLook(doc, so.id), 'fill'), ...('seed' in pieceOf(A).o ? [chip('Another one', false, () => otherLook(doc, so.id), 'dice')] : []));
     if (A) o.append(chip('Behavior', false, () => openBehavior(A, doc, so.id), 'gear'), chip('Edit art', false, () => switchAsset(A.id)));
-    o.append(chip('Copy', false, objDuplicate), chip('Delete', false, objDelete), chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')),
-      chip(so.back ? 'Behind tiles' : 'In front', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')), chip('To front', false, objToFront), sep());
-  } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap twice to set it up'));
+    o.append(chip('Copy', false, objDuplicate), chip('Delete', false, objDelete), chip('Flip', so.flip, () => objEdit(objFlip, 'Flip object')),
+      chip(so.back ? 'Behind tiles' : 'In front', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')), chip('To front', false, objToFront), chip('To back', false, () => objToFront(true)), sep());
+  } else o.append(h('span', { class: 'chip note' }, stampSource === 'piece' && hand ? handNote() : stampSource ? 'Tap the room to place it' : 'Tap twice to set it up'));
   o.append(...reachChips(), chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }),
     ...(seenFrom(doc) === 'side' && !S.objGrid ? [chip('Stand on ground', S.stand !== false, () => { S.stand = S.stand === false; saveS(); buildOpts(); })] : []),
     chip('Move backdrops', S.moveBackdrop, () => { S.moveBackdrop = !S.moveBackdrop; stampSource = objSel = null; saveS(); buildOpts(); buildPalette(); req(); }));
@@ -138,20 +150,20 @@ function objOpts(o) {
 // Everything you can put in a room, ready to stamp.
 function objTray(w) {
   const mv = h('button', { class: 'tr' + (stampSource ? '' : ' on'), title: 'Select and move', 'aria-label': 'Select and move', html: I('move') });
-  mv.onclick = () => { stampSource = null; buildPalette(); buildOpts(); req(); }; w.append(mv);
+  mv.onclick = () => { stampSource = null; buildPalette(); buildOpts(); req(); }; const add = h('button', { class: 'tr', title: 'New thing', 'aria-label': 'New thing', html: I('plus') }); add.onclick = () => newThing(); w.append(mv, add);
+  if (stampSource === 'piece' || roomPieces(doc).length) for (const q of latePieces()) { const on = stampSource === 'piece' && hand && hand.by === q.by && hand.name === (q.name || ''), name = q.name || PIECES[q.by].name; w.append(h('button', { class: 'tr' + (on ? ' on' : ''), title: name, 'aria-label': 'Place ' + name, onclick: () => { takePiece(q.by, on ? hand.o : q.o, q.name || ''); toast(name + ' · ' + handNote().toLowerCase()); } }, piecePic(q.by, 38, q.o))); }
   for (const A of partSources()) {
     const b = h('button', { class: 'tr' + (stampSource === A.id ? ' on' : ''), title: A.name, 'aria-label': 'Place ' + A.name }, assetThumb(A, 38));
     longPress(b, () => assetMenu(A), () => { stampSource = S.objSrc = A.id; objSel = null; saveS(); buildPalette(); buildOpts(); req(); toast(A.name + ' · tap the room to place it'); });
     b.addEventListener('click', e => { if (!e.detail) { stampSource = A.id; objSel = null; buildPalette(); buildOpts(); req(); } });
     w.append(b);
   }
-  const add = h('button', { class: 'tr', title: 'New thing', 'aria-label': 'New thing', html: I('plus') }); add.onclick = () => newThing(); w.append(add);
 }
 // A flag is shown raised, although it starts lowered: that is how one knows it.
 const faceOf = a => { const t = (a.role || {}).k === 'check' && (a.tags || []).find(t => t.name === 'On'); return t && t.from < a.frames.length ? t.from : 0; };
 function assetThumb(A, size, f = faceOf(A), now_ = false) {
   const c = document.createElement('canvas'), s = Math.min(size / A.w, size / A.h), [w, hh] = s >= 1 ? [A.w, A.h] : [Math.max(1, Math.round(A.w * s * 2)), Math.max(1, Math.round(A.h * s * 2))]; c.width = w; c.height = hh;
-  const draw = () => { const x = c.getContext('2d'); x.imageSmoothingEnabled = s < 1; x.drawImage(arrToCanvas(mapArr(composite(f, { float: false }, A), displayFn()), A.w, A.h), 0, 0, w, hh); }; if (now_ || A.w * A.h * A.layers.length < 8192) draw(); else whenSeen(c, draw);
+  const draw = () => { const x = c.getContext('2d'); x.imageSmoothingEnabled = s < 1; x.drawImage(arrToCanvas(mapArr(composite(f, { float: false }, A), A.kind === 'map' && moodOf(A) !== moodOf(doc) ? makeMapFn(moodOf(A), null, false) : displayFn()), A.w, A.h), 0, 0, w, hh); }; if (now_ || A.w * A.h * A.layers.length < 8192) draw(); else whenSeen(c, draw);
   const k = s >= 1 ? Math.max(1, Math.floor(s)) : s; c.style.cssText = `width:${Math.max(3, Math.round(A.w * k))}px;height:${Math.max(3, Math.round(A.h * k))}px`; return c;
 }
 // Large pictures are drawn when they come into sight, a few at a time, so that a page full of them opens at once.
@@ -161,15 +173,16 @@ function whenSeen(el, fn) {
   lateEye = lateEye || new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting && lateJobs.has(e.target)) { lateEye.unobserve(e.target); if (lateNow.push(e.target) === 1) requestAnimationFrame(lateRun); } }, { rootMargin: '160px' }); lateEye.observe(el);
 }
 function lateRun() { const t = performance.now(); while (lateNow.length && performance.now() - t < 10) { const el = lateNow.shift(), fn = lateJobs.get(el); lateJobs.delete(el); if (fn) fn(); } if (lateNow.length) requestAnimationFrame(lateRun); }
+const isEmptyThing = A => A.w * A.h < 4096 && isEmpty(composite(0, { float: false }, A));
 function drawObjSel(ctx) {
   if (doc.kind !== 'map' || S.tool !== 'objects') return;
   const z = view.zoom;
   for (const o of objsOf(doc)) {
     const A = objSrc(o); if (!A) continue;
-    const on = o.id === objSel, X = view.ox + o.x * z, Y = view.oy + o.y * z;
+    const on = o.id === objSel, [bx, by, bw, bh] = on && isMade(A) ? pieceBox(o, A) : [o.x, o.y, A.w, A.h], X = view.ox + bx * z, Y = view.oy + by * z; if (!on && o.back && !isEmptyThing(A)) continue; // what is behind shows itself
     ctx.save(); ctx.setLineDash(on ? [] : [4, 4]); ctx.lineWidth = on ? 2 : 1; ctx.strokeStyle = on ? '#9bd35a' : 'rgba(255,255,255,.45)';
-    ctx.strokeRect(X + .5, Y + .5, A.w * z - 1, A.h * z - 1); const q = on && paramsOf(A, o).area; if (q) { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#fff'; ctx.strokeRect(X + (o.flip ? A.w - q[0] - q[2] : q[0]) * z + .5, Y + q[1] * z + .5, q[2] * z - 1, q[3] * z - 1); } ctx.restore();
-    if (on && o.back) { ctx.font = '600 11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = '#000b'; ctx.fillRect(X, Y - 18, 82, 16); ctx.fillStyle = '#9bd35a'; ctx.fillText('behind tiles', X + 5, Y - 6); }
+    ctx.strokeRect(X + .5, Y + .5, bw * z - 1, bh * z - 1); const q = on && paramsOf(A, o).area; if (q) { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#fff'; ctx.strokeRect(view.ox + (o.x + (o.flip ? A.w - q[0] - q[2] : q[0])) * z + .5, view.oy + (o.y + q[1]) * z + .5, q[2] * z - 1, q[3] * z - 1); } if (on) drawGrips(ctx, o, A); ctx.restore();
+    if (on && o.back && !isMade(A)) { ctx.font = '600 11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = '#000b'; ctx.fillRect(X, Y - 18, 82, 16); ctx.fillStyle = '#9bd35a'; ctx.fillText('behind tiles', X + 5, Y - 6); }
   }
 }
 

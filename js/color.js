@@ -78,8 +78,10 @@ function makeMapFn(m, edit, value) {
     return (v | a) >>> 0;
   };
 }
+// A room that has its own hour is shown the way the game shows it. '-' means: the colors as they were drawn.
+const moodOf = a => { const own = a && a.kind === 'map' && roomSet(a).mood; return own === '-' ? null : own ? (project.moods || []).find(m => m.id === own) || null : activeMood(); };
 function displayFn() {
-  const m = activeMood(), key = moodVer + ':' + (m ? m.id : '') + ':' + (swEdit ? swEdit.from + '>' + S.fg : '') + ':' + !!S.valueView;
+  const m = moodOf(doc), key = moodVer + ':' + (m ? m.id : '') + ':' + (swEdit ? swEdit.from + '>' + S.fg : '') + ':' + !!S.valueView;
   if (mapCache.key !== key) mapCache = { key, fn: makeMapFn(m, swEdit, S.valueView) };
   return mapCache.fn;
 }
