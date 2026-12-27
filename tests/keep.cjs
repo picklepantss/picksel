@@ -31,6 +31,12 @@ const { phone } = require('./phone.cjs');
     assert.match(r.name, /^Picksel_backup_\d{4}-\d\d-\d\d\.zip$/); assert(r.lifted); assert.match(r.toast1, /5 already here/); assert.equal(r.sameCount, 5); assert.match(r.toast2, /5 projects brought back/);
     for (const [n, same, date, thumb, diff] of r.back) { assert(same, n + ' came back different: ' + diff); assert(date, n + ' lost its date'); assert(thumb, n + ' lost its picture'); }
     assert.equal(r.kept, 'Changed since'); assert(r.after.some(n => / \(backup\)$/.test(n))); assert(r.newId); assert(r.sameGame, 'a reopened project packs into the same game');
-    assert.deepEqual(t.errors, []); console.log('Backup and restore keep every pixel, room, rule and tune');
+    // backups written by version 2.0.0, before there were games in here (tests/old, with what they looked like there)
+    const fs = require('node:fs'), path = require('node:path'), old = path.join(__dirname, 'old'), looks = JSON.parse(fs.readFileSync(path.join(old, 'looks.json'), 'utf8'));
+    for (const name in looks) {
+      const now = await t.p.evaluate(async ([name, b64]) => { await importFile(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name + '.picksel')); const H_ = a => { let h = 2166136261; for (const v of a) h = Math.imul(h ^ (v >>> 0), 16777619); return h >>> 0; }; return project.assets.map(a => ({ name: a.name, kind: a.kind, w: a.w, h: a.h, frames: a.frames.map(f => f.dur), tags: a.tags.map(t => [t.name, t.from, t.to]), layers: a.layers.map(l => [l.name, l.visible, l.opacity, l.blend]), tiles: a.tiles ? H_(a.tiles) : 0, props: a.tileProps || {}, objects: (a.objects || []).map(o => [o.x, o.y, !!o.flip, !!o.back]), looks: a.frames.map((_, f) => H_(composite(f, { float: false }, a))) })); }, [name, fs.readFileSync(path.join(old, name + '.picksel')).toString('base64')]);
+      assert.deepEqual(JSON.parse(JSON.stringify(now)), looks[name], 'the old backup “' + name + '” opens the same');
+    }
+    assert.deepEqual(t.errors, []); console.log('Backup and restore keep every pixel, room, rule and tune, also from version 2.0.0');
   } finally { await t.browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
