@@ -103,7 +103,7 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 - **No vibration.** Safari offers it to no website. Picksel answers with sound and movement instead.
 - **Storage belongs to Safari** until Picksel is on the Home Screen. Even then a backup is the only copy that is truly yours.
 - **Not in the App Store.** A game made here is a web page: it plays in the browser and can be put on a Home Screen.
-- **Sound starts with the first tap.** Safari asks for that.
+- **Sound starts with the first tap.** Safari asks for that. Games follow the silent switch, as games on an iPhone do.
 
 ## Desktop shortcuts
 `B` pencil · `E` eraser · `D` dither · `S` shade · `A` spray · `G` fill · `J` gradient · `L` line · `U` rectangle · `O` ellipse · `W` text · `I` eyedropper · `M` select · `V` move · `T` tiles · `K` things · `X` swap colors · `[` `]` brush size · `,` `.` frames · `P` play the animation · `H` history · `Space` pan · `Ctrl+Z / Shift+Ctrl+Z` · `Ctrl+C/X/V/A/D`
