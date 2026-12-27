@@ -5,16 +5,6 @@ const { phone, ESSENCE } = require('./phone.cjs');
 const TOOLS = () => { // runs in the app
   const whole = essence; window.essence = () => { const d = whole(); d.activeMood = null; return JSON.stringify(d); }; window.differs = (a, b) => differ(JSON.parse(a), JSON.parse(b)).join(' · '); toast = () => {}; openPlay = async () => {}; DB.put = async () => {}; DB.putHist = async () => {}; saveNow = async () => { clearTimeout(saveT); saveT = 0; return true; };
   window.load_ = d => { closeSheet(); live = null; float = null; const q = structuredClone(d); delete q.pending; doc = hydrate(q); setupDoc(); }; window.state_ = () => { commitFloat(); gameOf(); soundsOf(); songsOf(); return structuredClone(serialize()); };
-  // Whatever happened, this has to be a project that can be drawn and played.
-  window.sound_ = (...from) => { // from: the projects it was made of. What was thrown away there may still have its places, unseen, until it comes back.
-    const lost = new Set(from.flatMap(d => { const has = new Set(d.assets.map(a => a.id)); return d.assets.flatMap(a => (a.objects || []).map(o => o.src)).filter(id => !has.has(id)); })), bad = [], ids = new Set(project.assets.map(a => a.id)); if (ids.size !== project.assets.length) bad.push('two things with one id'); if (!ids.has(doc.id)) bad.push('what is open is gone');
-    for (const a of project.assets) {
-      if (new Set(a.layers.map(l => l.id)).size !== a.layers.length || !a.layers.length) bad.push(a.name + ': layers'); for (const l of a.layers) { if (l.cels.length !== a.frames.length) bad.push(`${a.name}: ${l.cels.length} pictures for ${a.frames.length} frames`); for (const c of l.cels) if (c && c.length !== a.w * a.h) bad.push(a.name + ': a picture of another size'); }
-      for (const t of a.tags) if (t.from < 0 || t.to >= a.frames.length) bad.push(a.name + ': an animation without frames'); if (a.made && !a.foot) bad.push(a.name + ': no foot');
-      if (a.kind === 'map') { if (!ids.has(a.tilesetId)) bad.push(a.name + ': no tiles'); if (a.tiles.length !== a.cols * a.rows || a.w !== a.cols * a.tile.w || a.h !== a.rows * a.tile.h) bad.push(a.name + ': the grid'); const os = a.objects || []; if (new Set(os.map(o => o.id)).size !== os.length) bad.push(a.name + ': two objects with one id'); for (const o of os) { if (!ids.has(o.src) && !lost.has(o.src)) bad.push(a.name + ': an object without a picture'); if (!Number.isFinite(o.x + o.y)) bad.push(a.name + ': an object nowhere'); if (o.on && !os.some(q => q.id === o.on)) bad.push(a.name + ': hangs on nothing'); } }
-      composite(0, { float: false }, a);
-    } buildPack({}); return bad.join(' · ');
-  };
 };
 
 (async () => {

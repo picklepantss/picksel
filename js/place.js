@@ -57,11 +57,11 @@ function handWork(A) {
 }
 // The sprite as another recipe makes it, with the same id, name, behavior and handwork.
 function remadeAs(A, next, work = handWork(A)) {
-  const old = freshPiece(A.made), B = makePiece(next, A.name); B.id = A.id; for (const k of ['rules', 'seam', 'ref', 'game']) if (A[k] != null) B[k] = clone(A[k]); B.tile = { ...A.tile };
+  const old = freshPiece(A.made), B = makePiece(next, A.name); B.id = A.id; B.layers[0].id = A.layers[0].id; for (const k of ['rules', 'seam', 'ref', 'game']) if (A[k] != null) B[k] = clone(A[k]); B.tile = { ...A.tile };
   const own = clone(A.role) || {}; if (!same(own, old.role) && !(own.k !== B.role.k && old.role.k !== B.role.k)) { if (own.area && old.role.area && same(own.area, old.role.area)) own.area = B.role.area; else if (own.area && canStand(A) && same(own.area, standRole(A).area)) own.area = standRole(B).area; B.role = own; }
   if (!work || !(work.some(l => l.length) || A.layers.length > 1)) return B; const [fx, fy] = B.foot; let l = 0, t = 0, r = 0, b = 0; for (const q of work) for (let i = 0; i < q.length; i += 3) if (q[i + 2] >>> 24) { const x = q[i] + fx, y = q[i + 1] + fy; l = Math.max(l, -x); t = Math.max(t, -y); r = Math.max(r, x + 1 - B.w); b = Math.max(b, y + 1 - B.h); }
   if (l || t || r || b) { growArt(B, [l, t, r, b]); B.foot = [fx + l, fy + t]; if (B.role && B.role.area) B.role.area = [B.role.area[0] + l, B.role.area[1] + t, B.role.area[2], B.role.area[3]]; } work.forEach((q, f) => { const c = B.layers[0].cels[f]; if (c) for (let i = 0; i < q.length; i += 3) { const x = q[i] + B.foot[0], y = q[i + 1] + B.foot[1]; if (x >= 0 && y >= 0 && x < B.w && y < B.h) c[y * B.w + x] = q[i + 2]; } });
-  const dx = B.foot[0] - A.foot[0], dy = B.foot[1] - A.foot[1]; B.layers[0].id = A.layers[0].id; for (const y of A.layers.slice(1)) B.layers.push({ ...y, cels: y.cels.map(c => { if (!c) return null; const o = new Uint32Array(B.w * B.h); for (let j = 0; j < A.h; j++) for (let i = 0; i < A.w; i++) { const X = i + dx, Y = j + dy, v = c[j * A.w + i]; if (v >>> 24 && X >= 0 && Y >= 0 && X < B.w && Y < B.h) o[Y * B.w + X] = v; } return o; }) }); return B;
+  const dx = B.foot[0] - A.foot[0], dy = B.foot[1] - A.foot[1]; for (const y of A.layers.slice(1)) B.layers.push({ ...y, cels: y.cels.map(c => { if (!c) return null; const o = new Uint32Array(B.w * B.h); for (let j = 0; j < A.h; j++) for (let i = 0; i < A.w; i++) { const X = i + dx, Y = j + dy, v = c[j * A.w + i]; if (v >>> 24 && X >= 0 && Y >= 0 && X < B.w && Y < B.h) o[Y * B.w + X] = v; } return o; }) }); return B;
 }
 const PIECE_KEYS = ['made', 'foot', 'role'];
 

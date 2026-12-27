@@ -262,3 +262,13 @@ small.gHint{display:block;margin-top:5px}
 /* a name is read, and cut off, from the side its letters begin at */
 #docName,.sheet header h3,.gCard b,.gPick>span,.gNow b,.gNav b,.gMove b,.tName,.chip{unicode-bidi:plaintext}
 #docName,.sheet header h3,.gNow b,.gNav b,.tName{text-align:left}
+/* together with Claude */
+#newsPill{align-items:center;gap:12px;width:max-content;max-width:calc(100% - 124px);padding:0 6px 0 16px;text-align:left;font-weight:500}
+#newsPill span{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.2;unicode-bidi:plaintext}
+#newsPill b{flex:none;background:#14200a;color:var(--acc);border-radius:16px;padding:8px 12px}
+.gDot{width:12px;height:12px;border-radius:50%;flex:none;margin:0 4px 0 6px;background:var(--dim)}
+.gDot.ok{background:var(--acc)} .gDot.no{background:#e0565b} .gDot.later,.gDot.wait{background:#e8b84a}
+.gDot.send{background:var(--acc);animation:gBeat 1s ease-in-out infinite alternate}
+@keyframes gBeat{to{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.gDot.send{animation:none}}
+.gShared{padding:12px 8px;margin-bottom:10px}

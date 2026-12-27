@@ -19,7 +19,7 @@ function hubSheet(b) {
   b.append(h('h4', {}, 'Things'), h('div', { class: 'gCards' }, things.map(a => card(a, open)), plusCard('New thing', newThing)));
   b.append(h('h4', {}, 'Tiles'), h('div', { class: 'gCards' }, sets.map(a => card(a, open)), plusCard('New tiles', newTilesDialog)));
   b.append(h('div', { class: 'gList' }, navRow('music', 'Sound and music', [songsOf().length ? `${songsOf().length} tune${songsOf().length > 1 ? 's' : ''}` : '', soundsOf().length ? `${soundsOf().length} sound${soundsOf().length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || 'Tunes, effects, what plays when', openSounds),
-    rooms.length ? navRow('goal', 'Check the game', 'Can it be won? Is everything in reach?', openCheck) : null, navRow('rules', 'Game settings', 'Title, lives, counters, rules, endings', openGame), navRow('menu', 'Files and projects', 'New, import, export, backups', openFiles)));
+    rooms.length ? navRow('goal', 'Check the game', 'Can it be won? Is everything in reach?', openCheck) : null, navRow('talk', 'Together with Claude', project.with ? 'Shared. Ask for something, see what came in' : 'Share it, ask for something, work on it together', openTogether), navRow('rules', 'Game settings', 'Title, lives, counters, rules, endings', openGame), navRow('menu', 'Files and projects', 'New, import, export, backups', openFiles)));
 }
 const plusCard = (label, fn) => h('button', { type: 'button', class: 'gCard plus', 'aria-label': label, onclick: fn }, h('span', { class: 'pic', html: I('plus') }), h('b', {}, label));
 

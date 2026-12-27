@@ -132,7 +132,7 @@ const exportItem = (title, sub, fn) => { const it = h('div', { class: 'item', ro
 function projectMenu(m) {
   menu(m.name, [
     { label: 'Open', fn: () => openProject(m.id) },
-    { label: 'Duplicate', fn: async () => { if (!await saveBeforeSwitch()) return; const d = await DB.get(m.id); if (!d) return; d.id = nid(); d.name = m.name + ' copy'; await DB.put(d); renderSheet(); } },
+    { label: 'Duplicate', fn: async () => { if (!await saveBeforeSwitch()) return; const d = await DB.get(m.id); if (!d) return; d.id = nid(); delete d.with; d.name = m.name + ' copy'; await DB.put(d); renderSheet(); } },
     { label: 'Delete', danger: true, fn: async () => { if (!await confirmBox('Delete project?', `"${m.name}" will be removed from this device.`, 'Delete', true)) return; await DB.del(m.id); if (m.id === project.id) { doc = newDoc(32, 32, 'Untitled'); setupDoc(); } renderSheet(); } },
   ]);
 }

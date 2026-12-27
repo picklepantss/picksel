@@ -36,7 +36,7 @@ const DB = {
     const meta = { id: d.id, name: d.name, w: a.w, h: a.h, frames: a.frames.length, assets: d.assets ? d.assets.length : 1, updated: when || Date.now(), thumb: thumb || '' };
     return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').put(d); t.objectStore('meta').put(meta); }).then(() => { if (this.shelf) this.shelf.set(d.id, meta); });
   },
-  del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); }).then(() => { if (this.shelf) this.shelf.delete(id); }); },
+  del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); t.objectStore('history').delete('with:' + id); }).then(() => { if (this.shelf) this.shelf.delete(id); }); },
   putHist(id, hist) { return this.run(['history'], 'readwrite', t => { t.objectStore('history').put(hist, id); }); },
   getHist(id) { return this.run(['history'], 'readonly', t => t.objectStore('history').get(id)); },
   allMeta() { return this.run(['meta'], 'readonly', t => t.objectStore('meta').getAll()).then(l => { this.shelf = new Map(l.map(m => [m.id, m])); return l; }); },
@@ -56,7 +56,7 @@ function serialize() {
   // Keep the pending move recoverable even if iOS discards this tab.
   const pending = float && { ...float, data: float.data.slice(), mask: float.mask.slice(), before: float.before && float.before.slice() };
   return { pending, id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset),
-    game: clone(project.game), sounds: clone(project.sounds), songs: clone(project.songs) };
+    game: clone(project.game), sounds: clone(project.sounds), songs: clone(project.songs), ...(project.with ? { with: clone(project.with) } : {}) };
 }
 function thumbURL(a = doc) {
   const s = Math.max(1, Math.floor(96 / Math.max(a.w, a.h))), c = document.createElement('canvas');
@@ -83,7 +83,7 @@ async function writeProject(source, announce) {
     S.lastProject = source.id; flushSettings();
     $('saveRetry')?.remove();
     if (announce) toast('Saved');
-    return true;
+    Shared.soon(); return true;
   } catch (e) {
     console.error(e);
     if (project === source) warnUnsaved();
@@ -126,7 +126,7 @@ function hydrate(d) {
   project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: pal, rampStarts: d.rampStarts || defaultRampsFor(pal), moods: d.moods || [], activeMood: d.activeMood || null, assets: d.assets.map(hydrateAsset), active: d.active,
     game: { ...defaultGame(), ...d.game }, sounds: d.sounds || [], songs: d.songs || [] };
   if (!d.game) oldPlayPrefs();
-  if (d.pending) project.pending = d.pending;
+  if (d.pending) project.pending = d.pending; if (d.with) project.with = d.with; // who else works on it (js/shared.js)
   moodVer++;
   return project.assets.find(a => a.id === project.active) || project.assets[0];
 }
@@ -251,9 +251,13 @@ async function importFile(file, intoProject) {
 }
 
 async function importPicksel(file) {
-  const files = await Formats.unzip(await file.arrayBuffer()); if (!files['project.json']) return restoreBackup(files);
-  const d = await readPicksel(files, file.name.replace(/\.[^.]+$/, '')); d.id = nid(); delete d.updated; delete d.print;
-  if (!await saveBeforeSwitch()) return; doc = hydrate(d); setupDoc(); closeSheet(); toast(d.assets.length > 1 ? `Project opened · ${d.assets.length} assets` : 'Project opened');
+  const files = await Formats.unzip(await file.arrayBuffer()), name = file.name.replace(/\.[^.]+$/, ''); if (!files['project.json']) return restoreBackup(files);
+  const c = files['changes.bin'] && await Merge.unpack(files['changes.bin']).catch(e => { console.warn(e); return null; }), own = async () => { // what Claude has made of a project comes with what is different in it (js/merge.js)
+    const d = await readPicksel(files, name, !!c && !have); if (!c || have) d.id = nid(); delete d.updated; delete d.print; if (!await saveBeforeSwitch()) return; doc = hydrate(d); setupDoc(); closeSheet(); toast(d.assets.length > 1 ? `Project opened · ${d.assets.length} assets` : 'Project opened');
+  }, have = c && (c.p === project.id ? project : await DB.get(c.p)); if (!have) return own();
+  menu(`Claude has worked on ${alone(have.name)}`, [{ label: 'Take the changes in', fn: async () => {
+    if (project.id !== c.p) await openProject(c.p); if (project.id !== c.p) return; const r = takeIn(c.was, c.now, 'Claude: ' + (c.note || 'changes'), 'Claude'); closeSheet(); if (r.changed.length || r.parts.length) arrived('Claude', r, c.note); else toast('Everything in it is here already');
+  } }, { label: 'Open it as a project of its own', fn: own }]);
 }
 // The files of a .picksel → a project as it is stored. Every id inside is made new, and whatever refers to one follows. keep: they stay, because it is the same project that comes back (js/merge.js).
 async function readPicksel(files, name, keep) {
@@ -377,7 +381,7 @@ function printOf(d) {
   for (const a of d.assets || [d]) { const { layers, palette, ...rest } = a; say(rest); for (const l of layers) { const { cels, ...m } = l; say(m); for (const c of cels) mix(c && !isEmpty(c) ? Formats.crc32(new Uint8Array(c.buffer, c.byteOffset, c.byteLength)) : 1); } } return n;
 }
 // Any stored project → a .picksel: a zip of plain PNGs and one readable project.json.
-async function packProject(d, updated) {
+async function packProject(d, updated, more = []) {
   const print = printOf(d);
   if (!d.assets) { const a = { ...d }; delete a.palette; d = { ...d, assets: [a], active: a.id }; } const files = [], assets = [], idx = id => d.assets.findIndex(x => x.id === id);
   for (const [ai, A] of d.assets.entries()) {
@@ -397,8 +401,10 @@ async function packProject(d, updated) {
   const f = d.pending, act = Math.max(0, idx(d.active)), pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL(), lifted = f && d.assets[act].layers.findIndex(l => l.id === f.lid);
   const proj = { format: 'picksel', version: 2, app: VERSION, id: d.id, created: d.created, updated, print, name: d.name, palette: pal.map(c => hex(c) + hex2(A(c))), rampStarts: d.rampStarts && d.rampStarts.map(k => hex(k)), moods: d.moods || [], activeMood: d.activeMood, active: act, assets, game: d.game, sounds: d.sounds || [], songs: d.songs || [],
     pending: f && lifted >= 0 ? { ...f, lid: undefined, layer: lifted, data: Array.from(f.data), mask: Array.from(f.mask), before: f.before ? Array.from(f.before) : null } : undefined };
-  files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) }); return Formats.zip(files);
+  files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) }, ...more); return Formats.zip(files);
 }
+// The same file with what is different since `was` in it: opened on the device it came from, only that comes in.
+async function packAnswer(was, note) { const d = serialize(); return packProject(d, Date.now(), [{ name: 'changes.bin', data: await Merge.pack({ p: d.id, note, at: Date.now(), ...Merge.diff(was, d) }) }]); }
 async function exportAse() {
   commitFloat();
   if (typeof CompressionStream === 'undefined') return toast('Needs iOS 16.4+ / a newer browser');

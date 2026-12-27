@@ -55,9 +55,10 @@ const Merge = (() => {
     if (!x && !y && q.w === w && q.h === h) return q; const out = { ...q, w, h, layers: q.layers.map(l => ({ ...l, cels: l.cels.map(c => { if (!c) return c; const o = new Uint32Array(w * h), a = Math.max(0, -x), n = Math.min(q.w, w - x) - a; if (n > 0) for (let j = Math.max(0, -y); j < Math.min(q.h, h - y); j++) o.set(c.subarray(j * q.w + a, j * q.w + a + n), (j + y) * w + x + a); return o; }) })) };
     if (q.role && q.role.area) out.role = { ...q.role, area: [q.role.area[0] + x, q.role.area[1] + y, q.role.area[2], q.role.area[3]] }; if (q.foot) out.foot = [q.foot[0] + x, q.foot[1] + y]; return out;
   };
+  const seal = a => a.frames.map((_, f) => sum(a.layers.map(l => l.cels[f])));
   // Which picture of w is which of q: the equal ones first, between those the ones that look most alike. What is left over is new.
   function names(w, q) {
-    const seal = a => a.frames.map((_, f) => sum(a.layers.map(l => l.cels[f]))), a = seal(w), b = seal(q), seen = new Map(), out = b.map(k => { const c = seen.get(k) || 0; seen.set(k, c + 1); return '+' + k + c; }); // both have added the same one: it is one
+    const a = seal(w), b = seal(q), seen = new Map(), out = b.map(k => { const c = seen.get(k) || 0; seen.set(k, c + 1); return '+' + k + c; }); // both have added the same one: it is one
     const like = (i, j) => { let n = 0, all = 0; w.layers.forEach((l, k) => { const c = l.cels[i], d = q.layers[k] && q.layers[k].cels[j]; if (!c) return; const step = Math.max(1, c.length / 900 | 0); for (let x = 0; x < c.length; x += step) if (c[x] >>> 24) { all++; if (d && d[x] === c[x]) n++; } }); return all ? n / all : 0; };
     const best = (n, m, score, i0, j0, pair) => { // the way through both lists that agrees most, always forward
       const L = Array.from({ length: n + 1 }, () => new Float32Array(m + 1)), S_ = Array.from({ length: n }, (_, i) => Float32Array.from({ length: m }, (_, j) => score(i0 + i, j0 + j))); for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = Math.max(S_[i][j] ? S_[i][j] + L[i + 1][j + 1] : 0, L[i + 1][j], L[i][j + 1]);
@@ -68,13 +69,18 @@ const Merge = (() => {
   }
   // Films as lists of pictures with names: one can be added here while another is painted there, and an animation knows its first and its last.
   function film(w, m, n, at, say) {
-    const ids = [w.frames.map((_, i) => 'w' + i), names(w, m), names(w, n)], open = (a, id) => { const seen = new Map(); return { ...a, frames: a.frames.map((f, i) => ({ ...f, id: id[i], cels: Object.fromEntries(a.layers.map(l => [l.id, l.cels[i] || null])) })), layers: a.layers.map(({ cels, ...l }) => l), tags: (a.tags || []).map(t => { const c = seen.get(t.name) || 0; seen.set(t.name, c + 1); return { ...t, id: t.name + '\n' + c, from: id[t.from], to: id[t.to] }; }) }; };
+    const ids = [w.frames.map((_, i) => 'w' + i), names(w, m), names(w, n)], [M, N] = [m, n].map(seal); M.forEach((k, i) => { if (N.indexOf(k) !== N.lastIndexOf(k) || M.indexOf(k) !== i || M.lastIndexOf(k) !== i) return; const j = N.indexOf(k), [p, q] = [ids[1][i], ids[2][j]]; if (j >= 0 && p !== q) { if (p[0] === 'w' && !ids[2].includes(p)) ids[2][j] = p; else if (q[0] === 'w' && !ids[1].includes(q)) ids[1][i] = q; } }); // the same picture on both sides has one name
+    for (const l of ids.slice(1)) { let from = 0, last = -1; for (let j = 0; j <= l.length; j++) { const k = j === l.length ? w.frames.length : l[j][0] === 'w' ? +l[j].slice(1) : null; if (k == null) continue; if (k > last && j - from === k - last - 1) for (let i = from; i < j; i++) l[i] = 'w' + (last + 1 + i - from); from = j + 1; last = k; } } // as many between two known ones as there were: those
+    const open = (a, id) => { const seen = new Map(); return { ...a, frames: a.frames.map((f, i) => ({ ...f, id: id[i], cels: Object.fromEntries(a.layers.map(l => [l.id, l.cels[i] || null])) })), layers: a.layers.map(({ cels, ...l }) => l), tags: (a.tags || []).map(t => { const c = seen.get(t.name) || 0; seen.set(t.name, c + 1); return { ...t, id: t.name + '\n' + c, from: id[t.from], to: id[t.to] }; }) }; };
     const [a, b, c] = [w, m, n].map((q, i) => open(q, ids[i])), ends = k => (w, m, n) => (w && alike(m[k], w[k]) ? [n[k]] : w && alike(n[k], w[k]) ? [m[k]] : [m[k], n[k]]), tags = lists(a.tags, b.tags, c.tags, [...at, 'tags'], say, (w, m, n) => ({ ...meet(w && { ...w, from: 0, to: 0 }, { ...m, from: 0, to: 0 }, { ...n, from: 0, to: 0 }, [...at, 'tags'], say), from: ends('from')(w, m, n), to: ends('to')(w, m, n) }));
     const r = meet(...[a, b, c].map(({ tags, ...q }) => q), at, say), place = new Map(r.frames.map((f, i) => [f.id, i])), where = l => [l].flat().map(id => place.get(id)).filter(i => i != null); if (!r.frames.length || !r.layers.length) return m;
     return { ...r, frames: r.frames.map(({ id, cels, ...f }) => f), layers: r.layers.map(l => ({ ...l, cels: r.frames.map(f => f.cels[l.id] || null) })), tags: tags.map(({ id, ...t }) => { const x = where(t.from), y = where(t.to), all = [...x, ...y]; return all.length ? { ...t, from: Math.min(...(x.length ? x : all)), to: Math.max(...all) } : null; }).filter(Boolean) }; // both have made it longer: it is as long as both together
   }
   function asset(w, m, n, say, twins, who, moved) {
-    if (alike(n, w) || alike(n, m)) return m; if (alike(m, w)) return n; if (!w) return m;
+    const two = () => { // both stay, side by side
+      const as = '~' + sum(half(n, true)), ids = new Map([n, ...(n.objects || [])].map(q => [q.id, q.id + as])), t = { ...n, id: n.id + as, name: n.name + ' · ' + who, layers: n.layers.map(l => ({ ...l, id: l.id + as })) }; for (const k of ['objects', 'role', 'rules', 'game']) if (n[k]) t[k] = remapIds(n[k], ids); twins.set(m.id, t); say([m.id, 'picture']); return m;
+    };
+    if (alike(n, w) || alike(n, m)) return m; if (alike(m, w)) return n; if (!w) return two(); // nobody knows how it began
     // Both come from the same recipe: what was chosen on either side goes into one, and what was painted by hand on top is carried over.
     if ([w, m, n].every(isMade) && w.made.by === m.made.by && m.made.by === n.made.by && [w, m, n].every(handWork)) {
       const same = (a, b) => a.made.w === b.made.w && a.made.h === b.made.h, box = same(m, w) ? n : m; if (!same(m, w) && !same(n, w) && !same(m, n)) say([m.id, 'size']);
@@ -86,7 +92,7 @@ const Merge = (() => {
     if (grid(m) !== grid(n) || grid(m) !== grid(w)) { // onto one canvas, as large as both need
       const [a, b] = room ? [] : m.kind === 'tileset' ? w.w === m.w && w.w === n.w ? [[0, 0], [0, 0]] : [] : [shift(w, m), shift(w, n)]; // new rows of tiles come at the bottom
       if (a && b) { const l = Math.max(a[0], b[0]), t = Math.max(a[1], b[1]), W_ = l + Math.max(m.w - a[0], n.w - b[0]), H_ = t + Math.max(m.h - a[1], n.h - b[1]); moved.set(m.id, [l, t]); w = onto(w, [l, t], W_, H_); m = onto(m, [l - a[0], t - a[1]], W_, H_); n = onto(n, [l - b[0], t - b[1]], W_, H_); }
-      else { const as = '~' + sum(half(n, true)); twins.set(m.id, { ...n, id: n.id + as, name: n.name + ' · ' + who, layers: n.layers.map(l => ({ ...l, id: l.id + as })) }); say([m.id, 'picture']); return { ...half(m, true), ...meet(half(w, false), half(m, false), half(n, false), [m.id], say) }; }
+      else { two(); return { ...half(m, true), ...meet(half(w, false), half(m, false), half(n, false), [m.id], say) }; }
     }
     return film(w, m, n, [m.id], say);
   }
@@ -112,6 +118,16 @@ const Merge = (() => {
     const name = id => ((now_.get(id) || M.get(id) || N.get(id) || {}).name) || 'The game'; return { d: out, changed, parts, moved: out.assets.map(a => a.id).join() !== mine.assets.map(a => a.id).join(), kept: notes.map(([id, ...at]) => ({ thing: name(id), at: at.join(' › ') })) };
   }
 
+  /* ---------- only what is different ----------
+     A side is a project of which only some things are named: { parts, order, assets: [[id, the thing or null]] }. diff: two of them, with what differs between two versions
+     and what newly placed objects show. whole: a project again, with everything that is not named taken from `mine`. */
+  function diff(was, now) {
+    [was, now] = [was, now].map(bare); const W = byId(was), N = byId(now), [a, b] = [was, now].map(d => ({ parts: {}, order: d.assets.map(q => q.id), assets: [] })); for (const k of PARTS) if (!alike(was[k], now[k])) { a.parts[k] = was[k] ?? null; b.parts[k] = now[k] ?? null; }
+    const ids = new Set([...b.order, ...a.order].filter(id => !alike(W.get(id), N.get(id)))), old = new Set(was.assets.flatMap(q => (q.objects || []).map(o => o.id))); for (const id of [...ids]) { const r = N.get(id); if (r && r.kind === 'map') for (const q of [W.has(id) ? null : r.tilesetId, ...(r.objects || []).filter(o => !old.has(o.id)).map(o => o.src)]) if (N.has(q)) ids.add(q); }
+    for (const id of ids) { a.assets.push([id, W.get(id) || null]); b.assets.push([id, N.get(id) || null]); } return { was: a, now: b };
+  }
+  function whole(side, mine) { const M = byId(mine), own = new Map(side.assets); return { ...Object.fromEntries(PARTS.map(k => [k, k in side.parts ? side.parts[k] : mine[k]])), assets: side.order.map(id => own.has(id) ? own.get(id) : M.get(id)).filter(Boolean) }; }
+
   /* ---------- anything with pictures in it ↔ a few bytes, every pixel exact ---------- */
   async function pack(v) {
     const parts = [], put = u8 => parts.push(u8), text = JSON.stringify(v, (k, x) => {
@@ -123,14 +139,14 @@ const Merge = (() => {
     const b = await Formats.inflate(u8), n = new DataView(b.buffer, b.byteOffset).getUint32(0); let at = 4 + n; const take = n => { if (at + n > b.length) throw Error('Something is missing in it'); const u = b.slice(at, at + n); at += n; return u; };
     return JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n)), (k, x) => { if (!x || typeof x !== 'object') return x; if (x.$px != null) { if (x.p == null) return new Uint32Array(take(x.$px * 4).buffer); const pal = Uint32Array.from(x.p.split(' '), c => parseInt(c, 36)), low = take(x.$px), o = new Uint32Array(x.$px); for (let i = 0; i < o.length; i++) o[i] = pal[low[i]]; return o; } return x.$map != null ? new Int16Array(take(x.$map * 2).buffer) : x; });
   }
-  return { alike, sum, meet, projects, pack, unpack, PARTS };
+  return { alike, sum, meet, projects, diff, whole, pack, unpack, PARTS };
 })();
 
 /* ---------- what comes in, in the open project ---------- */
 const copyParts = d => clone(Object.fromEntries(Merge.PARTS.map(k => [k, d[k]])));
-// was: what the other side started from, now: what it made of it. → { changed, parts, kept }, or changed is empty when there was nothing new.
+// was: what the other side started from, now: what it made of it, both whole or only what is different. → { changed, parts, kept }, or changed is empty when there was nothing new.
 function takeIn(was, now, label, who) {
-  commitFloat(); const mine = serialize(), r = Merge.projects(was, mine, now, who); if (!r.changed.length && !r.parts.length && !r.moved) return r;
+  commitFloat(); const mine = serialize(), [w, n] = [was, now].map(d => d.order ? Merge.whole(d, mine) : d), r = Merge.projects(w, mine, n, who); if (!r.changed.length && !r.parts.length && !r.moved) return r;
   const had = new Map(mine.assets.map(a => [a.id, a])), got = new Map(r.d.assets.map(a => [a.id, a])), ids = r.changed.map(c => c.id), side = (d, l) => ({ parts: copyParts(d), order: d.assets.map(a => a.id), assets: ids.map(id => [id, l.get(id) || null]) });
   const e = { type: 'take', aid: null, before: side(mine, had), after: side(r.d, got) }; putTake(e.after); pushUndo(e, label || 'Changes'); dirty(); refreshAll(); updMoodPill(); scheduleSave(); return r;
 }

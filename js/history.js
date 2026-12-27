@@ -250,7 +250,7 @@ function nodeMenu(n) {
 }
 async function forkProject(id) {
   const back = H.cur; jumpTo(id);
-  const d = serialize(); d.id = nid(); d.name = project.name + (hn(id).name ? ' — ' + hn(id).name : ' (variation)');
+  const d = serialize(); d.id = nid(); delete d.with; d.name = project.name + (hn(id).name ? ' — ' + hn(id).name : ' (variation)');
   const th = thumbURL(); jumpTo(back);
   await DB.put(d, th); toast('Saved as "' + d.name + '"'); 
 }
