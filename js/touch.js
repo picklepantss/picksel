@@ -1,0 +1,125 @@
+'use strict';
+/* Picksel — Phone ergonomics: everything a mouse interface forgets.
+   Steppers instead of number typing, dialogs that stay above the keyboard, sheets that swipe away, tools you can
+   borrow while holding them, zoom with one thumb, and a guard against the browser's back swipe. */
+
+/* ---------- controls ---------- */
+// Press once for one step, hold to keep going, faster and faster.
+function holdBtn(label, fn, attrs = {}) {
+  let t = 0, n = 0;
+  const b = h('button', { type: 'button', ...attrs }, label);
+  const stop = () => { clearTimeout(t); t = 0; };
+  const tick = () => { fn(); n++; t = setTimeout(tick, n === 1 ? 380 : Math.max(45, 130 - n * 6)); };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); stop(); n = 0; try { b.setPointerCapture(e.pointerId); } catch {} tick(); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, stop);
+  b.addEventListener('click', e => { if (!e.detail) fn(); }); // keyboard and VoiceOver
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  return b;
+}
+// − value + . The value can still be typed, but it never has to be.
+function numField(v, { min = 0, max = 9999, step = 1, unit = '', on } = {}) {
+  const inp = h('input', { type: 'number', inputmode: step % 1 ? 'decimal' : 'numeric', value: v, min, max, step });
+  const fix = x => +clamp(Math.round(x / step) * step, min, max).toFixed(3);
+  const set = x => { inp.value = fix(x); if (on) on(+inp.value); };
+  inp.onchange = () => set(+inp.value || 0);
+  const el = h('div', { class: 'num' }, holdBtn('−', () => set((+inp.value || 0) - step), { 'aria-label': 'Less' }), inp, unit ? h('i', {}, unit) : null, holdBtn('+', () => set((+inp.value || 0) + step), { 'aria-label': 'More' }));
+  Object.defineProperty(el, 'value', { get: () => inp.value, set: x => { inp.value = x; } });
+  el.input = inp; return el;
+}
+// A few choices, all visible, one tap.
+function segField(options, value, on) {
+  let cur = String(value ?? options[0][0]);
+  const el = h('div', { class: 'seg', role: 'radiogroup' });
+  const paint = () => [...el.children].forEach(b => { const y = b.dataset.v === cur; b.classList.toggle('on', y); b.setAttribute('aria-checked', y); });
+  for (const [v, label, icon] of options) el.append(h('button', { type: 'button', role: 'radio', 'data-v': String(v), onclick: () => { cur = String(v); paint(); if (on) on(v); } }, icon ? h('span', { class: 'si', html: icon }) : null, label));
+  Object.defineProperty(el, 'value', { get: () => cur, set: v => { cur = String(v); paint(); } });
+  paint(); return el;
+}
+
+/* ---------- the options bar tells you when there is more of it ---------- */
+function fadeOpts() {
+  const o = $('opts'), max = o.scrollWidth - o.clientWidth;
+  o.classList.toggle('fadeL', o.scrollLeft > 4); o.classList.toggle('fadeR', o.scrollLeft < max - 4);
+}
+$('opts').addEventListener('scroll', fadeOpts, { passive: true });
+new ResizeObserver(fadeOpts).observe($('opts'));
+
+/* ---------- keyboard: dialogs live in the space that is left ---------- */
+if (window.visualViewport) {
+  const vv = visualViewport, root = document.documentElement.style;
+  const place = () => {
+    root.setProperty('--vh', Math.round(vv.height) + 'px'); root.setProperty('--vt', Math.round(vv.offsetTop) + 'px');
+    root.setProperty('--kb', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px');
+  };
+  vv.addEventListener('resize', place); vv.addEventListener('scroll', place); place();
+  // Safari can leave the whole page scrolled after the keyboard goes away.
+  document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('input,textarea,select')) scrollTo(0, 0); }, 60));
+}
+
+/* ---------- sheets swipe away ---------- */
+{
+  const s = $('sheet'); let d = null;
+  const start = e => { if (wide() || e.target.closest('button')) return; d = { y: e.clientY, t: now(), dy: 0 }; try { s.setPointerCapture(e.pointerId); } catch {} s.style.transition = 'none'; };
+  s.querySelector('header').addEventListener('pointerdown', start); s.querySelector('.grab').addEventListener('pointerdown', start);
+  s.addEventListener('pointermove', e => { if (!d) return; d.dy = Math.max(0, e.clientY - d.y); s.style.transform = `translateY(${d.dy}px)`; });
+  const end = () => { if (!d) return; const fast = d.dy / Math.max(1, now() - d.t) > .5; s.style.transition = s.style.transform = ''; if (d.dy > 90 || (fast && d.dy > 24)) closeSheet(); d = null; };
+  s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
+}
+
+/* ---------- borrow a tool: hold its button with one thumb, draw with the other hand, let go to return ---------- */
+let spring = null; // {id, prev, pid, used}
+function springHold(id, e) { spring = { id, prev: S.tool, pid: e.pointerId, used: false }; }
+function springUse() { // the canvas was touched while a tool button is held
+  if (!spring || spring.used) return;
+  spring.used = true; closeFlyout();
+  if (S.tool !== spring.id) { setTool(spring.id); toast(toolName(spring.id) + ' while you hold it'); }
+}
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, e => {
+  if (!spring || e.pointerId !== spring.pid) return;
+  const s = spring; spring = null;
+  if (!s.used) return;
+  const back = () => { if (stroke) return setTimeout(back, 60); if (S.tool === s.id && s.prev !== s.id) setTool(s.prev, true); };
+  back();
+}, true);
+
+/* ---------- one-thumb zoom: drag the lens up and down, tap it for the whole picture and back ---------- */
+{
+  const z = $('zoomBtn'); let d = null;
+  z.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); if (stroke || ptrs.size) return;
+    try { z.setPointerCapture(e.pointerId); } catch {}
+    const r = stageRect(), at = zoomFocus ? docToScreen(zoomFocus) : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    d = { id: e.pointerId, y: e.clientY, z: view.zoom, at: { x: clamp(at.x, r.left + 30, r.right - 30), y: clamp(at.y, r.top + 30, r.bottom - 30) }, moved: false };
+  });
+  z.addEventListener('pointermove', e => {
+    if (!d || d.id !== e.pointerId) return; const dy = d.y - e.clientY;
+    if (!d.moved && Math.abs(dy) < 6) return;
+    d.moved = true; z.classList.add('held'); zoomAt(d.at.x, d.at.y, d.z * 2 ** (dy / 64));
+  });
+  const up = e => {
+    if (!d || d.id !== e.pointerId) return; const k = d; d = null; z.classList.remove('held');
+    if (k.moved) { snapZoom(k.at.x, k.at.y); locateCursor(); } else if (e.type === 'pointerup') toggleZoomMemory();
+  };
+  z.addEventListener('pointerup', up); z.addEventListener('pointercancel', up); z.innerHTML = I('zoom');
+}
+let zoomFocus = null; // the last place you drew: zooming goes there
+
+/* ---------- leaving by accident ----------
+   In a browser tab, a swipe from the screen edge means "back" and would close the drawing. One step of our own history
+   absorbs it, and closes whatever is open instead. Installed on the Home Screen there is no such gesture. */
+const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function guardBack() {
+  if (installed()) return;
+  const arm = () => { try { if (!history.state || !history.state.pk) history.pushState({ pk: 1 }, ''); } catch {} };
+  addEventListener('pointerup', arm, { once: true });
+  addEventListener('popstate', () => {
+    if (typeof backHook === 'function' && backHook()) { /* a game or editor closed itself */ }
+    else if ($('dlg').classList.contains('show')) $('dlg').click();
+    else if ($('sheet').classList.contains('show')) closeSheet();
+    else toast('Still here · your work is saved');
+    arm();
+  });
+}
+
+/* ---------- handedness ---------- */
+function applyHand() { document.body.classList.toggle('lefty', S.hand === 'left'); }

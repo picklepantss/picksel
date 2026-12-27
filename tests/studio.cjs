@@ -30,10 +30,11 @@ const fs = require('node:fs');
     assert.match(await p.locator('#pkGame').innerText(), /0 .*6/);
     await p.setViewportSize({ width: 844, height: 390 });
     await tap('Edit');
-    await p.waitForFunction(() => view.oy >= 0 && view.oy + doc.h * view.zoom <= stage.clientHeight);
+    // Rotating never leaves the room off screen: it covers the middle of the stage, with tiles big enough to touch.
+    await p.waitForFunction(() => { const z = view.zoom, W = stage.clientWidth / 2, H = stage.clientHeight / 2; return view.ox < W && view.oy < H && view.ox + doc.w * z > W && view.oy + doc.h * z > H && doc.tile.w * z >= 30; });
     await p.evaluate(() => {
       setTool('objects');
-      document.querySelector('#opts [title="Coin"]').click();
+      document.querySelector('#swatches [title="Coin"]').click();
       objBegin(90,110); objEnd(stroke); stroke = null;
     });
     assert.equal(await p.evaluate(() => doc.objects.length), 10);

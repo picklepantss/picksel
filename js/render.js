@@ -130,6 +130,7 @@ function render() {
     ctx.moveTo(sx, sy - 14); ctx.lineTo(sx, sy - 5); ctx.moveTo(sx, sy + 5); ctx.lineTo(sx, sy + 14); ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.lineWidth = 1;
   }
+  stage.classList.toggle('busy', !!(loupePt || drawHeld));
   drawLoupe(ctx, shownC);
   drawNav(shownC);
   if (S.preview && doc.frames.length === 1) drawPreview(compArr);
@@ -172,6 +173,15 @@ function snapZoom(cx, cy) {
   if (z !== view.zoom) zoomAt(cx, cy, z);
   view.ox = Math.round(view.ox); view.oy = Math.round(view.oy); req();
 }
+// Rooms open close enough to build in: a tile is never smaller than a fingertip can hit. The lens button shows it all.
+function homeView() {
+  if (doc.kind !== 'map') return fit();
+  const W = stage.clientWidth, H = stage.clientHeight, whole = Math.min((W - 16) / doc.w, (H - 16) / doc.h), z = Math.max(1, Math.ceil(30 / Math.min(doc.tile.w, doc.tile.h)));
+  if (!W || !H) return; if (whole >= z) return fit();
+  const p = roomFocus(), at = (len, room, c) => room * z <= len ? Math.round((len - room * z) / 2) : Math.round(clamp(len / 2 - c * z, len - room * z - 12, 12));
+  view.zoom = z; view.ox = at(W, doc.w, p.x); view.oy = at(H, doc.h, p.y); cursorPos = { x: p.x, y: p.y }; showZoom(); req();
+}
+function roomFocus() { const o = (doc.objects || []).find(o => !o.back) || null, A = o && objSrc(o); return A ? { x: o.x + A.w / 2, y: o.y + A.h / 2 } : { x: Math.min(doc.w / 2, 160), y: doc.h - 80 }; }
 function fit() {
   const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return;
   let z = Math.min((W - 40) / doc.w, (H - 40) / doc.h); z = z >= 1 ? Math.floor(z) : Math.max(0.25, z);
@@ -184,7 +194,7 @@ new ResizeObserver(() => {
   const width = window.innerWidth;
   if (doc && width && width !== stageWidth) {
     for (const saved of assetViews.values()) saved.view = null;
-    fit();
+    homeView();
   }
   stageWidth = width;
   req();

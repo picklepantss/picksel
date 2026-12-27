@@ -5,10 +5,11 @@ function moreSheet(b) {
   b.append(btn('Edit animation range…', openAnimation, 'full', 'film'));
   b.append(h('h4', {}, 'Canvas'), h('div', { class: 'row' }, btn('Resize…', resizeCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas), btn('Fit view', fit)));
   b.append(h('h4', {}, 'Tile mode — for seamless walls & tilesets'));
-  const tw = h('input', { type: 'number', value: doc.tile.w, min: 1, inputmode: 'numeric' }), th = h('input', { type: 'number', value: doc.tile.h, min: 1, inputmode: 'numeric' });
-  const upd = () => { doc.tile = { w: Math.max(1, +tw.value || 16), h: Math.max(1, +th.value || 16) }; dirty(); };
-  tw.onchange = upd; th.onchange = upd;
-  b.append(h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', {}, 'Tile width'), tw), h('label', { class: 'f' }, h('span', {}, 'Tile height'), th)));
+  if (doc.kind !== 'map') {
+    const upd = () => { doc.tile = { w: Math.max(1, +tw.value || 16), h: Math.max(1, +th.value || 16) }; dirty(); };
+    const tw = numField(doc.tile.w, { min: 1, max: 512, on: upd }), th = numField(doc.tile.h, { min: 1, max: 512, on: upd });
+    b.append(h('div', { class: 'grid2' }, h('div', { class: 'f' }, h('span', {}, 'Tile width'), tw), h('div', { class: 'f' }, h('span', {}, 'Tile height'), th)));
+  }
   b.append(toggleRow('Tile grid', 'Shows tile boundaries', () => S.tileGrid, v => { S.tileGrid = v; saveS(); req(); }),
     toggleRow('Seamless wrap', 'Strokes, fills & move wrap around the edges', () => S.wrap, v => { S.wrap = v; saveS(); req(); buildOpts(); }),
     toggleRow('Tiled preview', 'Repeats the canvas 3×3 around itself', () => S.tiled, v => { S.tiled = v; saveS(); req(); }));
@@ -19,6 +20,7 @@ function moreSheet(b) {
     (() => { const ns = h('select', {}, h('option', { value: 'auto' }, 'Navigator: when zoomed in'), h('option', { value: 'on' }, 'Navigator: always'), h('option', { value: 'off' }, 'Navigator: off')); ns.value = S.nav || 'auto'; ns.onchange = () => { S.nav = ns.value; saveS(); req(); }; return h('label', { class: 'f' }, h('span', {}, 'Mini-map · tap/drag to move · hold for bird\'s-eye · double-tap for whole view'), ns); })(),
     toggleRow('Preview window', 'Live mini preview; tap it to play/pause the loop', () => S.preview, v => { S.preview = v; saveS(); previewTick(); req(); }));
   b.append(h('h4', {}, 'Touch & Pencil'),
+    h('div', { class: 'f' }, h('span', {}, 'Drawing hand · puts Undo, zoom and DRAW under your thumb'), segField([['left', 'Left'], ['right', 'Right']], S.hand || 'right', v => { S.hand = v; saveS(); applyHand(); req(); })),
     toggleRow('Precision cursor', 'Drag to aim · tap DRAW for a dot, drag DRAW to paint', () => S.cursorMode, v => { S.cursorMode = v; saveS(); applyCursorMode(); }),
     toggleRow('Smart snapping', 'Lines lock onto existing ends and clean pixel-art angles (2:1, 45°…)', () => S.snap !== false, v => { S.snap = v; saveS(); }),
     toggleRow('Precision loupe', 'Magnifier above your finger while drawing and picking', () => S.loupe, v => { S.loupe = v; saveS(); }),
@@ -28,7 +30,7 @@ function moreSheet(b) {
   const po = h('select', {}, h('option', { value: 'auto' }, 'Auto (when a Pencil is used)'), h('option', { value: 'on' }, 'Always — fingers only pan'), h('option', { value: 'off' }, 'Never — fingers draw too'));
   po.value = S.penOnly; po.onchange = () => { S.penOnly = po.value; saveS(); };
   b.append(h('label', { class: 'f' }, h('span', {}, 'Pencil-only drawing'), po));
-  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, '2-finger tap = undo · 3-finger tap = redo · 3-finger slide = scrub history · pinch = zoom · 2-finger drag = pan · long-press undo = history'));
+  b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin:6px 0' }, '2-finger tap = undo · 3-finger tap = redo · 3-finger slide = scrub history · pinch = zoom · 2-finger drag = pan · 2-finger hold = quick ring · hold a tool while you draw to borrow it · long-press undo = history'));
   b.append(h('h4', {}, 'Reference image (not exported)'));
   b.append(h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { doc.ref = null; dirty(); renderSheet(); }, 'dan') : null));
   if (doc.ref) {
@@ -41,7 +43,7 @@ function moreSheet(b) {
     btn('Lighting…', openLight), btn('Adjust colors…', adjustDialog), btn('Outline', () => effect('outline')), btn('Inner outline', () => effect('inline')), btn('Snap to palette', () => effect('snap')), btn('Replace color…', replaceColor)));
   b.append(h('p', { style: 'color:var(--dim);font-size:12px;margin-top:18px' }, `Picksel ${VERSION} · Shortcuts: B E D S G L U O I M V tools · X swap · [ ] size · , . frames · Space pan`));
 }
-function applyCursorMode() { drawBtn.style.display = S.cursorMode ? 'block' : 'none'; req(); }
+function applyCursorMode() { drawBtn.style.display = S.cursorMode ? 'block' : 'none'; document.body.classList.toggle('cursor', !!S.cursorMode); req(); }
 async function effect(kind) {
   if (!canEdit()) return;
   const r = await ask(kind === 'snap' ? 'Snap to palette' : kind === 'outline' ? 'Outline (uses current color)' : 'Inner outline (current color)', [{ key: 'scope', label: 'Apply to', type: 'select', value: 'cel', options: [['cel', 'This frame'], ['layer', 'All frames of this layer']] }]);

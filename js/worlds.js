@@ -35,10 +35,16 @@ function cellXY(x, y) { return [Math.floor(x / doc.tile.w), Math.floor(y / doc.t
 function tilesBegin(x, y) {
   const ts = tsOf(doc); if (!ts) { toast('This room has no tileset'); stroke = { tool: 'none' }; return; }
   const [cx, cy] = cellXY(x, y), inside = cx >= 0 && cy >= 0 && cx < doc.cols && cy < doc.rows, i = cy * doc.cols + cx;
-  if (S.tileMode === 'pick') { stroke = { tool: 'none' }; if (inside && doc.tiles[i] >= 0) { S.tileIdx = doc.tiles[i]; saveS(); buildOpts(); toast('Picked tile ' + (S.tileIdx + 1)); } return; }
+  if (S.tileMode === 'pick') { stroke = { tool: 'none' }; if (inside && doc.tiles[i] >= 0) { S.tileIdx = doc.tiles[i]; S.tileMode = 'paint'; saveS(); buildOpts(); buildPalette(); toast('Picked tile ' + (S.tileIdx + 1)); } return; }
+  if (S.tileMode === 'fill') { stroke = { tool: 'none' }; if (inside) tilesFlood(cx, cy); return; }
   if (S.tileMode === 'collide') { stroke = { tool: 'none' }; if (inside && doc.tiles[i] >= 0) cycleCollision(ts, doc.tiles[i]); return; }
   stroke = { tool: 'tiles', before: doc.tiles.slice(), sc: [cx, cy], lc: null, t0: now(), moved: false };
   tilesMove(x, y);
+}
+function tilesFlood(cx, cy) {
+  const T = doc.tiles, C = doc.cols, before = T.slice(), from = T[cy * C + cx], st = [cy * C + cx]; if (from === S.tileIdx) return;
+  while (st.length) { const i = st.pop(); if (T[i] !== from) continue; T[i] = S.tileIdx; const x = i % C; if (x > 0) st.push(i - 1); if (x < C - 1) st.push(i + 1); if (i >= C) st.push(i - C); if (i + C < T.length) st.push(i + C); }
+  pushUndo({ type: 'tiles', before, after: T.slice() }, 'Fill tiles'); dirty();
 }
 function tilesMove(x, y) {
   const s = stroke, [cx, cy] = cellXY(x, y);
@@ -102,18 +108,20 @@ function paintThroughEnd(s) {
 /* ---------- tiles tool options bar ---------- */
 function tilesOpts(o) {
   const ts = tsOf(doc);
-  if (!ts) { o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'This room has no tileset')); return; }
-  for (const [m, label] of [['paint', 'Paint'], ['erase', 'Erase'], ['rect', 'Box'], ['pick', 'Pick'], ['collide', 'Collision']]) o.append(chip(label, S.tileMode === m, () => { S.tileMode = m; saveS(); buildOpts(); req(); }));
-  o.append(h('div', { class: 'sep' }));
+  if (!ts) { o.append(h('span', { class: 'chip note' }, 'This room has no tileset')); return; }
+  for (const [m, label] of [['paint', 'Paint'], ['erase', 'Erase'], ['rect', 'Box'], ['fill', 'Fill'], ['pick', 'Pick'], ['collide', 'Collision']]) o.append(chip(label, S.tileMode === m, () => { S.tileMode = m; saveS(); buildOpts(); req(); }));
+  o.append(h('div', { class: 'sep' }), chip('Show collision', S.showColl, () => { S.showColl = !S.showColl; saveS(); buildOpts(); req(); }), chip('Edit tiles', false, () => switchAsset(ts.id)));
+}
+function tileTray(w) {
+  const ts = tsOf(doc); if (!ts) return;
   const src = composite(0, { float: false }, ts), n = Math.min(tsCount(ts), 512);
   for (let t = 0; t < n; t++) {
-    const { c, empty } = tileCanvas(ts, t, src);
-    if (empty && t !== S.tileIdx) continue;
-    const b = h('button', { class: 'chip' + (S.tileIdx === t ? ' on' : ''), style: 'padding:0 4px;height:40px', title: 'Tile ' + (t + 1) }, c);
-    b.onclick = () => { S.tileIdx = t; if (S.tileMode !== 'paint' && S.tileMode !== 'rect') S.tileMode = 'paint'; saveS(); buildOpts(); };
-    o.append(b);
+    const { c, empty } = tileCanvas(ts, t, src); if (empty && t !== S.tileIdx) continue;
+    c.style.width = c.style.height = '36px';
+    const b = h('button', { class: 'tr' + (S.tileIdx === t ? ' on' : ''), title: 'Tile ' + (t + 1), 'aria-label': 'Tile ' + (t + 1) }, c);
+    b.onclick = () => { S.tileIdx = t; if (!['paint', 'rect', 'fill'].includes(S.tileMode)) S.tileMode = 'paint'; saveS(); buildPalette(); buildOpts(); };
+    w.append(b);
   }
-  o.append(h('div', { class: 'sep' }), chip('Show collision', S.showColl, () => { S.showColl = !S.showColl; saveS(); buildOpts(); req(); }), chip('Edit tileset →', false, () => switchAsset(ts.id)));
 }
 
 /* ---------- new room ---------- */

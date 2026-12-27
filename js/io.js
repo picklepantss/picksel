@@ -133,7 +133,7 @@ function setupDoc(keepHistory) {
   assetViews.clear(); project.active = doc.id;
   onionCache.clear(); compDirty = true; docVer++;
   if (doc.frames.length > 1 && !S.showTimeline) S.showTimeline = true;
-  fit(); refreshAll(); saveNow();
+  homeView(); refreshAll(); saveNow();
 }
 async function openProject(id) {
   if (!await saveBeforeSwitch()) return;
@@ -156,8 +156,8 @@ function switchAsset(id, fromHistory) {
   doc = a; project.active = id; sel = null; float = null;
   onionCache.clear(); compDirty = true; docVer++;
   const v = assetViews.get(id);
-  if (v) { if (v.view) Object.assign(view, v.view); else fit(); cur = { layer: clamp(v.cur.layer, 0, doc.layers.length - 1), frame: clamp(v.cur.frame, 0, doc.frames.length - 1) }; }
-  else { cur = { layer: doc.layers.length - 1, frame: 0 }; fit(); }
+  if (v) { if (v.view) Object.assign(view, v.view); else homeView(); cur = { layer: clamp(v.cur.layer, 0, doc.layers.length - 1), frame: clamp(v.cur.frame, 0, doc.frames.length - 1) }; }
+  else { cur = { layer: doc.layers.length - 1, frame: 0 }; homeView(); }
   if (!fromHistory) { refreshAll(); scheduleSave(); toast(doc.name); }
   return true;
 }

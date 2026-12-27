@@ -3,17 +3,28 @@
    free transform (RotSprite), gradient, spray, lock transparency, blend modes, color adjust. */
 
 /* ---------- grouped toolbar: related tools share one button; tap the active one to switch ---------- */
-const TOOL_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line'], ['rect', 'ellipse'], ['picker'], ['select'], ['move'], ['tiles', 'objects']];
+const ART_GROUPS = [['pencil', 'spray'], ['eraser'], ['dither', 'shade'], ['fill', 'gradient'], ['line', 'rect', 'ellipse'], ['picker'], ['select'], ['move']];
+const ROOM_GROUPS = [['objects'], ['tiles'], ['pencil', 'spray', 'dither', 'shade'], ['eraser'], ['fill', 'gradient', 'picker'], ['line', 'rect', 'ellipse'], ['select', 'move']];
+const toolGroups = () => doc && doc.kind === 'map' ? ROOM_GROUPS : ART_GROUPS;
 const toolName = t => (TOOLS.find(x => x[0] === t) || [t, t])[1];
-function buildToolbar() {
-  const tb = $('tools'); tb.innerHTML = ''; S.groupSel = S.groupSel || {};
-  for (const g of TOOL_GROUPS) {
-    const active = g.includes(S.tool), shownT = active ? S.tool : (g.includes(S.groupSel[g[0]]) ? S.groupSel[g[0]] : g[0]);
-    const b = h('button', { class: 'ib' + (active ? ' on' : ''), id: 'tool-' + g[0], title: toolName(shownT) + (g.length > 1 ? ' · tap again for more' : ''), html: I(shownT) + (g.length > 1 ? '<i class="more-dot"></i>' : '') });
-    longPress(b, () => g.length > 1 && openFlyout(g, b), () => { if (active && g.length > 1) openFlyout(g, b); else setTool(shownT); });
-    tb.append(b);
+const groupTool = g => g.includes(S.tool) ? S.tool : g.includes((S.groupSel || {})[g[0]]) ? S.groupSel[g[0]] : g[0];
+function buildToolbar() { // buttons are updated in place: one of them may be under a thumb right now
+  const tb = $('tools'), groups = toolGroups(), key = groups.map(g => g[0]).join();
+  if (tb.dataset.key !== key) {
+    tb.innerHTML = ''; tb.dataset.key = key;
+    for (const g of groups) {
+      const b = h('button', { class: 'ib', id: 'tool-' + g[0] });
+      b.addEventListener('pointerdown', e => springHold(groupTool(g), e));
+      longPress(b, () => { if (g.length > 1 && !(spring && spring.used)) openFlyout(g, b); }, () => { if (spring && spring.used) return; const t = groupTool(g); if (t === S.tool && g.length > 1) openFlyout(g, b); else setTool(t); });
+      b.addEventListener('click', e => { if (!e.detail) setTool(groupTool(g)); });
+      tb.append(b);
+    }
   }
-  if (doc) { const tt = $('tool-tiles'); if (tt) tt.style.display = doc.kind === 'map' ? '' : 'none'; }
+  groups.forEach((g, i) => {
+    const b = tb.children[i], t = groupTool(g), on = g.includes(S.tool);
+    b.classList.toggle('on', on); b.title = toolName(t) + (g.length > 1 ? ' · tap again for more' : ''); b.setAttribute('aria-label', toolName(t)); b.setAttribute('aria-pressed', on);
+    if (b.dataset.t !== t) { b.dataset.t = t; b.innerHTML = I(t) + (g.length > 1 ? '<i class="more-dot"></i>' : ''); }
+  });
 }
 function openFlyout(g, anchor) {
   const f = $('flyout'); f.innerHTML = '';
@@ -133,7 +144,7 @@ function cancelLive() { if (!live) return; live.c.set(live.before); if (live.was
 function liveOpts(o) {
   o.append(chip('✓ Apply', true, commitLive), chip('Cancel', false, cancelLive));
   if (live.kind !== 'line') o.append(chip('Filled', live.filled, () => { live.filled = !live.filled; liveDraw(); buildOpts(); }));
-  o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, live.kind === 'line' ? 'Drag ends · drag middle to bend · tap away to accept' : 'Drag corners or center · tap away to accept'), h('div', { class: 'sep' }));
+  o.append(h('span', { class: 'chip note' }, live.kind === 'line' ? 'Drag ends · drag middle to bend · tap away to accept' : 'Drag corners or center · tap away to accept'), h('div', { class: 'sep' }));
 }
 
 /* ---------- lasso & polygon selection ---------- */

@@ -4,6 +4,7 @@
    double-tap it to see everything, double-tap again to jump back to where you were. */
 let navBig = false, navMem = null, navTap = 0, navLP = 0, navDown = null;
 let navDoc = null, navTapOrigin = null;
+const fitZoom = () => { const z = Math.min((stage.clientWidth - 40) / doc.w, (stage.clientHeight - 40) / doc.h); return z >= 1 ? Math.floor(z) : Math.max(.25, z); };
 const canvasFits = () => doc.w * view.zoom <= stage.clientWidth + 1 && doc.h * view.zoom <= stage.clientHeight + 1;
 function navVisible() {
   if (doc !== navDoc) { navDoc = doc; navMem = navTapOrigin = null; navTap = 0; }
@@ -51,7 +52,11 @@ function navPanTo(e) {
 }
 function toggleZoomMemory() {
   if (navMem && canvasFits()) { Object.assign(view, navMem); navMem = null; locateCursor(); showZoom(); req(); toast('Back where you were'); return; }
-  navMem = { zoom: view.zoom, ox: view.ox, oy: view.oy }; fit(); toast('Whole canvas · double-tap the map to jump back');
+  if (canvasFits() && Math.abs(view.zoom - fitZoom()) < .01) { // already whole: go in, to where you last drew
+    const z = doc.kind === 'map' ? Math.max(2, Math.ceil(32 / doc.tile.w)) : view.zoom * 2.5, r = stageRect(), p = zoomFocus && zoomFocus.x < doc.w && zoomFocus.y < doc.h ? zoomFocus : { x: doc.w / 2, y: doc.h / 2 };
+    view.zoom = clamp(Math.round(z), 1, 96); view.ox = Math.round(r.width / 2 - p.x * view.zoom); view.oy = Math.round(r.height / 2 - p.y * view.zoom); locateCursor(); showZoom(); req(); return;
+  }
+  navMem = { zoom: view.zoom, ox: view.ox, oy: view.oy }; fit(); toast('Whole canvas · tap again to go back');
 }
 {
   const n = $('nav');

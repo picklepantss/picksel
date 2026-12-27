@@ -1,0 +1,76 @@
+// From the repo root with Playwright installed: node tests/touch.cjs
+// The frictions of drawing on glass, measured with real touch events.
+const assert = require('node:assert/strict');
+const { phone } = require('./phone.cjs');
+const pixels = p => p.evaluate(() => { const c = doc.layers[cur.layer].cels[cur.frame], o = []; if (c) c.forEach((v, i) => { if (v >>> 24) o.push([i % doc.w, i / doc.w | 0]); }); return o; });
+const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; compDirty = true; req(); });
+
+(async () => {
+  let t = await phone('iphone15'), { p } = t;
+  try {
+    await p.evaluate(() => { closeSheet(); setTool('pencil'); }); await t.wait(300);
+
+    // 1. A fingertip rolls 3–9pt while it presses. One tap must still be one pixel, the one that was touched.
+    let seed = 7; const rnd = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296); let exact = 0;
+    for (let i = 0; i < 24; i++) {
+      await clear(p); const x = 3 + Math.floor(rnd() * 26), y = 3 + Math.floor(rnd() * 26), [X, Y] = await t.at(x + .25 + rnd() * .5, y + .25 + rnd() * .5), roll = 3 + rnd() * 6, a = rnd() * 6.28;
+      await t.send('touchStart', [[X, Y]]); await t.wait(15);
+      for (let k = 1; k <= 4; k++) await t.send('touchMove', [[X + Math.cos(a) * roll * k / 4, Y + Math.sin(a) * roll * k / 4]]);
+      await t.wait(35); await t.send('touchEnd', []);
+      const got = await pixels(p); if (got.length === 1 && got[0][0] === x && got[0][1] === y) exact++;
+    }
+    assert.equal(exact, 24, 'every rolling tap is one exact pixel');
+
+    // 2. Holding, reading the loupe and nudging moves the dot by exactly that much.
+    await clear(p); const [ax, ay] = await t.at(10.5, 10.5), z = await p.evaluate(() => view.zoom);
+    await t.send('touchStart', [[ax, ay]]); await t.wait(260); await t.send('touchMove', [[ax + 1, ay]]); await t.wait(20);
+    for (let k = 1; k <= 4; k++) { await t.send('touchMove', [[ax + z * .8 * k / 4, ay]]); await t.wait(12); }
+    await t.wait(90); await t.send('touchEnd', []);
+    assert.deepEqual(await pixels(p), [[11, 10]], 'a slow nudge moves the dot one pixel');
+
+    // 3. A real drag is a line from the first pixel, with nothing missing.
+    await clear(p); await t.drag([await t.at(4.5, 6.5), await t.at(14.5, 6.5)]);
+    assert.deepEqual(await pixels(p), Array.from({ length: 11 }, (_, i) => [4 + i, 6]));
+
+    // 4. iOS can take a touch away. What was drawn stays; a dot that was only beginning does not.
+    await clear(p); await t.drag([await t.at(4.5, 9.5), await t.at(16.5, 9.5)], { dt: 50, end: false }); await t.send('touchCancel', []); await t.wait(30);
+    assert.equal((await pixels(p)).length, 13, 'an interrupted stroke is kept');
+    await clear(p); await t.send('touchStart', [await t.at(4.5, 4.5)]); await t.send('touchCancel', []); await t.wait(30);
+    assert.equal((await pixels(p)).length, 0);
+
+    // 5. Fill waits for the lift, so it can be aimed.
+    await clear(p); await p.evaluate(() => { const c = cel(0, 0); for (let y = 0; y < 32; y++) c[y * 32 + 16] = 0xff0000ff; dirty(); setTool('fill'); });
+    await t.drag([await t.at(8.5, 8.5), await t.at(20.5, 8.5)], { end: false });
+    assert.equal((await pixels(p)).length, 32, 'nothing is filled while aiming'); await t.wait(70); await t.send('touchEnd', []);
+    const filled = await pixels(p); assert(filled.some(q => q[0] === 20) && !filled.some(q => q[0] === 8), 'fills where the finger lifts');
+
+    // 6. Drag inside a selection to move it. No tool change.
+    await clear(p); await p.evaluate(() => { const c = cel(0, 0); c[5 * 32 + 5] = 0xff0000ff; dirty(); setTool('select'); S.selMode = 'rect'; });
+    await t.drag([await t.at(3.5, 3.5), await t.at(8.5, 8.5)]); await t.drag([await t.at(5.5, 5.5), await t.at(15.5, 12.5)], { steps: 20 });
+    await p.evaluate(() => commitFloat()); const moved = await pixels(p); assert.equal(moved.length, 1); assert(Math.abs(moved[0][0] - 14) <= 1 && Math.abs(moved[0][1] - 11) <= 1, 'the selection moved');
+
+    // 7. Borrow a tool by holding it.
+    await p.evaluate(() => { deselect(); setTool('pencil'); }); await clear(p); await p.evaluate(() => { const c = cel(0, 0); c.fill(0xff0000ff); dirty(); });
+    const er = await p.locator('#tool-eraser').boundingBox(), hold = [er.x + er.width / 2, er.y + er.height / 2, 9], from = await t.at(4.5, 4.5), to = await t.at(12.5, 4.5);
+    await t.send('touchStart', [hold]); await t.wait(80); await t.send('touchStart', [hold, [...from, 3]]);
+    for (let k = 1; k <= 8; k++) await t.send('touchMove', [hold, [from[0] + (to[0] - from[0]) * k / 8, from[1], 3]]);
+    await t.send('touchEnd', [hold]); await t.send('touchEnd', []); await t.wait(120);
+    assert.equal((await pixels(p)).length, 1024 - 9, 'the held eraser erased'); assert.equal(await p.evaluate(() => S.tool), 'pencil', 'and the pencil came back');
+
+    // 8. One thumb is enough to zoom.
+    const lens = await p.locator('#zoomBtn').boundingBox(), lx = lens.x + 23, ly = lens.y + 23, z0 = await p.evaluate(() => view.zoom);
+    await t.drag([[lx, ly], [lx, ly - 80]], { steps: 10 }); assert(await p.evaluate(() => view.zoom) > z0 * 1.8, 'dragging the lens zooms in'); await p.evaluate(() => fit());
+
+    // 9. Every sheet can be swiped away.
+    await p.tap('#bMore'); await t.wait(300); const hd = await p.locator('#sheet header').boundingBox();
+    await t.drag([[hd.x + 90, hd.y + 16], [hd.x + 90, hd.y + 190]]); await t.wait(60); assert.equal(await p.evaluate(() => $('sheet').classList.contains('show')), false);
+
+    // 10. The keyboard never covers a dialog: it lives in the visible viewport.
+    await p.evaluate(() => { document.documentElement.style.setProperty('--vh', '420px'); ask('Rename', [{ key: 'n', label: 'Name', value: 'x' }]); });
+    const box = await p.locator('#dlgBox').boundingBox(); assert(box.y >= 0 && box.y + box.height <= 420, 'the dialog fits above the keyboard');
+    await p.evaluate(() => { document.documentElement.style.removeProperty('--vh'); $('dlg').click(); });
+    assert.deepEqual(t.errors, []);
+  } finally { await t.browser.close(); }
+
+  console.log('Exact dots, aimed fills, kept strokes, borrowed tools, one-thumb zoom, swipe-away sheets');
+})().catch(e => { console.error(e); process.exit(1); });

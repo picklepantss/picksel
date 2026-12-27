@@ -1,0 +1,52 @@
+// Shared harness: Picksel on an emulated iPhone, with real touch events and real safe-area insets.
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const ROOT = path.resolve(__dirname, '..');
+const PHONES = {
+  iphone15: { w: 393, h: 852, top: 59, bottom: 34, left: 0, right: 0 },
+  se: { w: 375, h: 667, top: 20, bottom: 0, left: 0, right: 0 },
+  max: { w: 430, h: 932, top: 59, bottom: 34, left: 0, right: 0 },
+  landscape: { w: 852, h: 393, top: 0, bottom: 21, left: 59, right: 59 },
+  seLandscape: { w: 667, h: 375, top: 0, bottom: 0, left: 0, right: 0 },
+};
+async function phone(name = 'iphone15', { url = '', init, scale = 1 } = {}) {
+  const d = PHONES[name], browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  const ctx = await browser.newContext({ viewport: { width: d.w, height: d.h }, hasTouch: true, isMobile: true, deviceScaleFactor: scale, acceptDownloads: true });
+  await ctx.route('http://test/**', route => {
+    const file = path.join(ROOT, decodeURIComponent(new URL(route.request().url()).pathname) || '/');
+    const real = fs.existsSync(file) && fs.statSync(file).isDirectory() ? path.join(file, 'index.html') : file;
+    return fs.existsSync(real) ? route.fulfill({ path: real }) : route.abort();
+  });
+  const p = await ctx.newPage(), errors = [];
+  p.on('pageerror', e => { errors.push(e); console.log('PAGE ERROR', e.stack || e.message); });
+  p.setDefaultTimeout(6000);
+  const cd = await ctx.newCDPSession(p);
+  const insets = D => cd.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: D.top, bottom: D.bottom, left: D.left, right: D.right } });
+  await insets(d); if (init) await p.addInitScript(init);
+  await p.goto('http://test/' + url); await p.waitForTimeout(250);
+  const send = (type, pts) => cd.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, i) => ({ x: q[0], y: q[1], id: q[2] ?? i, force: 1, radiusX: 8, radiusY: 8 })) });
+  const wait = ms => p.waitForTimeout(ms);
+  return {
+    browser, ctx, p, cd, errors, send, wait,
+    async rotate(to) { const D = PHONES[to]; await p.setViewportSize({ width: D.w, height: D.h }); await insets(D); await wait(350); },
+    async drag(pts, { steps = 8, hold = 0, dt = 0, end = true } = {}) {
+      await send('touchStart', [pts[0]]); if (hold) await wait(hold);
+      for (let k = 1; k < pts.length; k++) for (let i = 1; i <= steps; i++) { const a = pts[k - 1], b = pts[k]; await send('touchMove', [[a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps]]); if (dt) await wait(dt); }
+      if (end) await send('touchEnd', []);
+    },
+    tap: (x, y) => send('touchStart', [[x, y]]).then(() => wait(40)).then(() => send('touchEnd', [])),
+    at: (x, y) => p.evaluate(([x, y]) => { const q = docToScreen({ x, y }); return [q.x, q.y]; }, [x, y]), // document → screen
+    // The area that really answers to a finger, not the painted box.
+    targets: sel => p.evaluate(sel => [...document.querySelectorAll(sel)].map(el => {
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height) return null;
+      const box = el.parentElement.getBoundingClientRect(); if (r.left < box.left - 4 || r.right > box.right + 4 || r.top < box.top - 8 || r.bottom > box.bottom + 8) return null; // scrolled partly out of its bar
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2; if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) return null;
+      const hit = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t)); };
+      if (!hit(cx, cy)) return { name: el.id || el.title || el.textContent.trim().slice(0, 20), w: 0, h: 0 };
+      const run = (dx, dy) => { let n = 0; while (n < 80 && hit(cx + dx * (n + 1), cy + dy * (n + 1))) n++; return n; };
+      return { name: el.id || el.title || el.getAttribute('aria-label') || el.textContent.trim().slice(0, 20), w: run(-1, 0) + run(1, 0) + 1, h: run(0, -1) + run(0, 1) + 1 };
+    }).filter(Boolean), sel),
+  };
+}
+module.exports = { phone, PHONES, ROOT };

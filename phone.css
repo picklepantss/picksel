@@ -2,7 +2,7 @@
    controls at thumb height and leave the full middle row for artwork. */
 @media (orientation:landscape) and (max-height:500px) {
   #app {
-    grid-template-columns:48px minmax(0,1fr) auto 54px;
+    grid-template-columns:52px minmax(0,1fr) auto 58px;
     grid-template-rows:auto minmax(0,1fr) auto;
     grid-template-areas:"top top top top" "tools stage timeline pal" "tools opts timeline pal";
     padding-bottom:var(--sb);
@@ -14,7 +14,13 @@
     padding:4px 2px;
     border-left:1px solid var(--line);
   }
-  #timeline {width:54px}
+  #timeline {width:58px}
+  #colors {flex-direction:column}
+  .tr {width:46px}
+  .tr.wide {width:46px;padding:0;font-size:11px;white-space:normal;line-height:1.1}
+  #colors .fgc {width:44px;height:38px}
+  #colors .bgc {width:44px;height:24px}
+  #top {padding-block:0}
   #frames,#swatches {
     flex-direction:column;
     min-height:0;
@@ -23,10 +29,13 @@
     overscroll-behavior:contain;
     padding:2px;
   }
-  #frames .fr {width:44px;height:44px}
-  #swatches .sw {width:38px;height:34px}
+  #frames .fr {width:46px;height:46px}
+  #swatches {height:auto;width:100%;padding:4px 0}
+  #swatches .sw {width:44px;height:34px}
   #swatches .sw[style*="margin-left"] {margin:5px 0 0!important}
   #drawBtn {width:64px;height:64px;right:10px;bottom:10px}
+  .lefty #drawBtn {left:10px}
+  .cursor #zoomBtn {bottom:82px}
   #preview {
     left:8px;
     right:auto;
@@ -35,8 +44,7 @@
     max-width:24%;
     max-height:42%;
   }
-  #updPill {left:50%;right:auto;transform:translateX(-50%);white-space:nowrap}
-  #toast {bottom:calc(var(--sb) + 52px);max-width:90%;white-space:normal;text-align:center}
+  #toast {top:56px}
   input,select,textarea {font-size:16px!important}
 }
 /* With the timeline open on compact portrait phones, preview and navigator

@@ -9,8 +9,9 @@ async function init() {
   if (!TOOLS.some(t => t[0] === S.tool)) S.tool = S.tool === 'curve' ? 'line' : 'pencil';
   setTool(S.tool);
   setupDoc(true); applyCursorMode(); previewTick();
-  requestAnimationFrame(() => { fit(); });
+  requestAnimationFrame(() => { homeView(); });
   if (firstVisit) openStudio();
+  guardBack();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (S.seenVersion !== VERSION) { if (S.seenVersion) setTimeout(() => toast('Updated to v' + VERSION + ' ✓'), 900); S.seenVersion = VERSION; saveS(); }
   setTimeout(() => checkForUpdate(false), 2500);

@@ -101,6 +101,10 @@ function strokeBegin(x, y, e) {
   if (live && t !== 'picker') { const r = liveBegin(x, y); if (r === true) return; committedLive = !!r; }
   if (pickLayerNext) { pickLayerNext = false; stroke = { tool: 'none' }; if (!pickLayerAt(px, py)) toast('No layer has pixels there'); return; }
   if (t === 'picker') { stroke = { tool: t, t0: now() }; pickDoc(px, py); return; }
+  if (t === 'select' && overSelection({ x, y })) { // no tool change needed to move what you just selected
+    if (!canEdit()) { stroke = { tool: 'none' }; return; }
+    stroke = { tool: 'selmove', sx: x, sy: y, t0: now(), moved: false }; return;
+  }
   if (t === 'select') {
     commitFloat();
     if (S.selMode === 'poly') { stroke = { tool: 'none' }; polyTap(x, y); return; }
@@ -186,6 +190,7 @@ function strokeMove(x, y, e) {
   const px = Math.floor(x), py = Math.floor(y);
   switch (s.tool) {
     case 'picker': pickDoc(px, py); return;
+    case 'selmove': liftSelection(); stroke = { tool: 'move', mode: 'float', sx: s.sx, sy: s.sy, fx: float.x, fy: float.y, t0: s.t0, moved: true }; buildOpts(); return strokeMove(x, y, e);
     case 'liveh': liveDrag(s.hit, x, y, s.start); s.moved = true; return;
     case 'livepend': {
       if (s.armed) { stroke = { tool: 'liveh', hit: s.hit, start: { x: s.x, y: s.y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: s.t0, moved: true }; snapBaseFor(live.l, live.before); liveDrag(stroke.hit, x, y, stroke.start); return; }
@@ -238,7 +243,7 @@ function strokeEnd() {
       if (!s.done) { if (!s.moved) { sel = null; } else rectSelect(s.sx, s.sy, s.ex, s.ey, S.selAdd); }
       buildOpts(); req(); return;
     case 'move': if (s.mode === 'cel') celUndo(s.l, s.f, s.before, 'Move layer'); buildOpts(); dirty(); return;
-    case 'picker': case 'none': return;
+    case 'picker': case 'none': case 'selmove': return;
     case 'tiles': tilesEnd(s); return;
     case 'objects': objEnd(s); return;
   }
@@ -253,7 +258,7 @@ function strokeEnd() {
 }
 function strokeCancel() {
   clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
-  if (s.tool === 'livepend') return;
+  if (s.tool === 'livepend' || s.tool === 'selmove') return;
   if (s.sprayT) clearInterval(s.sprayT);
   if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }); liveDraw(); return; }
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
@@ -275,6 +280,17 @@ function pickDoc(px, py) {
 function pickAt(cx, cy) { const d = screenToDoc(cx, cy); pickDoc(Math.floor(d.x), Math.floor(d.y)); }
 
 /* ---------------- selection ---------------- */
+// Is this point on the selected or floating pixels? Forgiving by a few points, because the finger covers the edge.
+function overSelection(p) {
+  if (S.selAdd || polySel || !(sel || float)) return false;
+  const m = 6 / view.zoom, x = p.x, y = p.y;
+  if (float) return x >= float.x - m && y >= float.y - m && x < float.x + float.w + m && y < float.y + float.h + m;
+  if (x < sel.x0 - m || y < sel.y0 - m || x > sel.x1 + 1 + m || y > sel.y1 + 1 + m) return false;
+  if (sel.x0 === 0 && sel.y0 === 0 && sel.x1 === doc.w - 1 && sel.y1 === doc.h - 1) return false; // everything selected: start a new box
+  const r = Math.max(0, Math.ceil(m));
+  for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = Math.floor(x) + i, Y = Math.floor(y) + j; if (X >= 0 && Y >= 0 && X < doc.w && Y < doc.h && sel.mask[Y * doc.w + X]) return true; }
+  return false;
+}
 function boundsOf(mask, W, H) {
   let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }

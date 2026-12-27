@@ -4,10 +4,10 @@
 /* ---------- precision loupe: a magnifier above the finger, like the iOS text loupe ---------- */
 let loupePt = null; // {x,y} client coords while a finger is drawing or picking
 function drawLoupe(ctx, src) {
-  if (!S.loupe || !loupePt || view.zoom >= 22) return;
+  if (!S.loupe || !loupePt || view.zoom >= 44) return; // past this a pixel is bigger than a fingertip
   const r = stageRect(), d = screenToDoc(loupePt.x, loupePt.y), px = Math.floor(d.x), py = Math.floor(d.y);
   if (px < -2 || py < -2 || px > doc.w + 1 || py > doc.h + 1) return;
-  const R = Math.min(58, r.height / 2 - 5, r.width / 2 - 5), N = 11, m = (2 * R) / N, half = (N - 1) / 2;
+  const R = Math.min(58, r.height / 2 - 5, r.width / 2 - 5), N = view.zoom < 12 ? 11 : view.zoom < 22 ? 9 : 7, m = (2 * R) / N, half = (N - 1) / 2;
   if (R < 24) return;
   const tx = loupePt.x - r.left, ty = loupePt.y - r.top;
   let cx = tx, cy = ty - 112;

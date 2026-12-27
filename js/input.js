@@ -6,10 +6,56 @@ let gmode = null, gest = null, lpTimer = 0, strokePtr = null, lastScreen = null,
 const penOnly = () => S.penOnly === 'on' || (S.penOnly === 'auto' && penSeen);
 const touches = () => [...ptrs.values()].filter(p => p.type === 'touch');
 
+/* ---------- settling: one tap is one pixel ----------
+   A fingertip rolls 3–9pt while it presses, which is often further than the pixel it is aiming at.
+   For the first AIM ms nobody has had time to react to the loupe, so any movement is skin, not intent: the dot stays
+   exactly where the finger landed. After that, movement is a correction and nudges the dot, relative to where the
+   finger came to rest. Past SETTLE points it is a stroke, drawn from the dot. Lifting drags the contact point one last
+   time, so the final PEEL ms never move anything. */
+const SETTLE = 10, AIM = 220, PEEL = 50;
+let settle = null;
+const SLOP_TOOLS = ['select', 'move', 'objects', 'line', 'rect', 'ellipse', 'gradient'];
+function settleBegin(e, dot) {
+  settle = { x: e.clientX, y: e.clientY, t0: now(), rest: null, dx: 0, dy: 0, dot, aimed: false, cell: '', pts: [{ x: e.clientX, y: e.clientY, t: now() }] };
+}
+const restAt = (s, t) => { let p = s.pts[0]; for (const q of s.pts) { if (q.t > t) break; p = q; } return p; };
+function settleTrack(e) { // returns the finger's distance from where it is resting
+  const s = settle, t = now();
+  if (!s.rest && t - s.t0 >= AIM) { s.rest = restAt(s, s.t0 + AIM); s.dx = s.x - s.rest.x; s.dy = s.y - s.rest.y; }
+  s.pts.push({ x: e.clientX, y: e.clientY, t }); if (s.pts.length > 240) s.pts.splice(1, 80);
+  const o = s.rest || s.pts[0]; return Math.hypot(e.clientX - o.x, e.clientY - o.y);
+}
+// Where the settled dot belongs, in client coordinates. Without a rest point yet, that is where the finger landed.
+const settledPt = (s, p) => s.rest ? { x: p.x + s.dx, y: p.y + s.dy } : { x: s.x, y: s.y };
+const dotCell = d => S.tool === 'tiles' ? cellXY(d.x, d.y).join() : Math.floor(d.x) + ',' + Math.floor(d.y);
+function aimDot(q, e) {
+  const d = screenToDoc(q.x, q.y), cell = dotCell(d);
+  loupePt = q; req();
+  if (cell === settle.cell || !stroke) return;
+  if (settle.cell) { settle.aimed = true; clearTimeout(lpTimer); }
+  settle.cell = cell;
+  const t0 = stroke.t0; strokeCancel(); strokeBegin(d.x, d.y, e); if (stroke) stroke.t0 = t0;
+}
+function settleBreak(e) { // the finger means to draw or drag
+  const s = settle, from = s.rest || s.pts[0]; settle = null; clearTimeout(lpTimer);
+  drawShift = s.rest ? { x: s.dx, y: s.dy } : null;
+  if (!stroke) return;
+  if (s.dot) for (const q of s.pts) { if (s.rest && q.t <= s.rest.t) continue; const d = screenToDoc(q.x + s.dx, q.y + s.dy); strokeMove(d.x, d.y, e); }
+  else if (stroke.tool === 'objects' || stroke.tool === 'move' || stroke.tool === 'selmove') { // pick it up without a jump
+    const jx = (e.clientX - from.x) / view.zoom, jy = (e.clientY - from.y) / view.zoom;
+    if (stroke.tool === 'objects') { stroke.dx += jx; stroke.dy += jy; } else { stroke.sx += jx; stroke.sy += jy; }
+  }
+}
+let drawShift = null; // constant offset of this stroke from the fingertip, left over from aiming
+
 function beginAt(e) {
   const d = screenToDoc(e.clientX, e.clientY);
-  lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType };
-  if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); }
+  lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType }; drawShift = null; settle = null; zoomFocus = d;
+  if (e.pointerType === 'touch') {
+    loupePt = { x: e.clientX, y: e.clientY }; req();
+    const dot = BRUSH_TOOLS.includes(S.tool) || (S.tool === 'tiles' && S.tileMode !== 'rect');
+    if (dot || SLOP_TOOLS.includes(S.tool)) { settleBegin(e, dot); settle.cell = dotCell(d); }
+  }
   strokeBegin(d.x, d.y, e); startAutoPan();
 }
 function startLP(id) {
@@ -19,8 +65,9 @@ function startLP(id) {
   lpTimer = setTimeout(() => {
     const p = ptrs.get(id); if (!p || Math.hypot(p.x - p.sx, p.y - p.sy) > 8) return;
     if (gmode === 'draw' && stroke) strokeCancel();
+    settle = null; drawShift = null;
     strokePtr = null; gmode = 'pick'; pickAt(p.x, p.y); if (p.type === 'touch') { loupePt = { x: p.x, y: p.y }; req(); } toast('Eyedropper — slide to pick');
-  }, 420);
+  }, 500);
 }
 function gestureBase() {
   const t = touches(); if (t.length < 2) return;
@@ -39,12 +86,14 @@ function gestureMove() {
   view.zoom = z; view.ox = c.x - px * z; view.oy = c.y - py * z; gest.lc = c; showZoom(); req();
 }
 cv.addEventListener('pointerdown', e => {
-  e.preventDefault();
+  e.preventDefault(); springUse();
   try { cv.setPointerCapture(e.pointerId); } catch {}
   if (e.pointerType === 'pen' && !penSeen) { penSeen = true; S.penSeen = true; saveS(); if (S.penOnly === 'auto') toast('Pencil detected ✏️ fingers now pan & zoom'); }
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, type: e.pointerType, t: now() });
   if (e.pointerType === 'touch') {
     if (strokePtr != null && ptrs.get(strokePtr) && ptrs.get(strokePtr).type !== 'touch') { ptrs.delete(e.pointerId); return; } // palm rejection
+    // The hand holding the phone wraps onto the glass. While another finger draws, a touch on the very edge is grip.
+    if (gmode === 'draw' && touches().length > 1 && (e.clientX < 14 || e.clientX > innerWidth - 14)) { ptrs.delete(e.pointerId); return; }
     if (drawHeld) {
       // DRAW may be held before the steering finger lands.
       if (touches().length === 1) gmode = 'cursor';
@@ -54,17 +103,17 @@ cv.addEventListener('pointerdown', e => {
     const t = touches();
     if (t.length === 1) {
       if (S.cursorMode) { locateCursor(); gmode = 'cursor'; return; }
-      // These actions apply immediately and cannot be rolled back by strokeCancel.
-      if (!penOnly() && (pickLayerNext || (S.tool === 'tiles' && ['pick','collide'].includes(S.tileMode)) ||
-          (S.tool === 'select' && ['wand','poly'].includes(S.selMode)))) {
-        gmode = 'tap'; return;
+      // One-shot actions: aim with the loupe, slide to correct, lift to apply.
+      if (!penOnly() && (pickLayerNext || S.tool === 'fill' || (S.tool === 'tiles' && ['pick','collide','fill'].includes(S.tileMode)) ||
+          (S.tool === 'select' && ['wand','poly'].includes(S.selMode) && !overSelection(screenToDoc(e.clientX, e.clientY))))) {
+        gmode = 'tap'; settleBegin(e, false); loupePt = { x: e.clientX, y: e.clientY }; req(); startLP(e.pointerId); return;
       }
       if (penOnly()) { gmode = 'pan'; startLP(e.pointerId); return; }
       gmode = 'draw'; strokePtr = e.pointerId; beginAt(e); startLP(e.pointerId); return;
     }
     clearTimeout(lpTimer);
-    if (gmode === 'draw' && stroke) { if (now() - stroke.t0 < 400 || !stroke.moved) strokeCancel(); else strokeEnd(); }
-    strokePtr = null; lastScreen = null; loupePt = null;
+    if (gmode === 'draw' && stroke) { if (settle || now() - stroke.t0 < 400 || !stroke.moved) strokeCancel(); else strokeEnd(); }
+    strokePtr = null; lastScreen = null; loupePt = null; settle = null; drawShift = null;
     if (gmode !== 'gesture') gest = { n: t.length, t0: now(), moved: false };
     else gest.n = Math.max(gest.n, t.length);
     gmode = 'gesture';
@@ -88,29 +137,48 @@ cv.addEventListener('pointermove', e => {
     case 'draw': {
       if (e.pointerId !== strokePtr) return;
       lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType };
-      if (e.pointerType === 'touch') loupePt = { x: e.clientX, y: e.clientY };
+      if (settle) {
+        const far = settleTrack(e);
+        if (far < SETTLE) { if (settle.dot && settle.rest) aimDot(settledPt(settle, { x: e.clientX, y: e.clientY }), e); return; }
+        const dot = settle.dot; settleBreak(e);
+        if (dot) { loupePt = { x: e.clientX, y: e.clientY }; req(); break; }
+      }
+      const sx = drawShift ? drawShift.x : 0, sy = drawShift ? drawShift.y : 0;
+      if (e.pointerType === 'touch') loupePt = { x: e.clientX + sx, y: e.clientY + sy };
       const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
-      for (const ev of (evs.length ? evs : [e])) { const d = screenToDoc(ev.clientX, ev.clientY); strokeMove(d.x, d.y, e); }
+      for (const ev of (evs.length ? evs : [e])) { const d = screenToDoc(ev.clientX + sx, ev.clientY + sy); strokeMove(d.x, d.y, e); }
       if (e.pointerType !== 'touch') req();
       break;
     }
     case 'pan': view.ox += dx; view.oy += dy; req(); break;
+    case 'tap': if (settle) { settleTrack(e); loupePt = settledPt(settle, { x: e.clientX, y: e.clientY }); if (Math.hypot(p.x - p.sx, p.y - p.sy) > SETTLE) { settle.rest = settle.rest || settle.pts[0]; loupePt = { x: e.clientX, y: e.clientY }; } req(); } break;
     case 'cursor':
       steerCursor(dx, dy, e); break;
     case 'gesture': if (gest.scrub) scrubMove(); else gestureMove(); break;
-    case 'pick': pickAt(e.clientX, e.clientY); if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); } break;
+    case 'pick': (p.trail = p.trail || []).push({ x: e.clientX, y: e.clientY, t: now() }); pickAt(e.clientX, e.clientY); if (e.pointerType === 'touch') { loupePt = { x: e.clientX, y: e.clientY }; req(); } break;
     case 'gestureEnd': break; // remaining fingers no longer share the scrub origin
   }
 });
 function pointerUp(e) {
   const p = ptrs.get(e.pointerId); if (!p) return;
   ptrs.delete(e.pointerId); clearTimeout(lpTimer); if (loupePt) { loupePt = null; req(); }
-  const cancelled = e.type !== 'pointerup';
+  const cancelled = e.type !== 'pointerup', t = now();
   if (gmode === 'tap' && !cancelled) {
-    const d = screenToDoc(e.clientX, e.clientY);
-    strokeBegin(d.x, d.y, e); strokeEnd();
+    const s = settle, q = s ? restAt(s, t - PEEL) : p, moved = s && Math.hypot(q.x - s.x, q.y - s.y) > SETTLE;
+    const at = !s || moved ? q : settledPt(s, q), d = screenToDoc(at.x, at.y);
+    settle = null; strokeBegin(d.x, d.y, e); strokeEnd();
   }
-  if (gmode === 'draw') { if (e.pointerId === strokePtr) { cancelled ? strokeCancel() : strokeEnd(); strokePtr = null; lastScreen = null; gmode = null; } }
+  if (gmode === 'pick' && !cancelled && p.trail) { const q = restAt({ pts: p.trail }, t - PEEL); pickAt(q.x, q.y); }
+  if (gmode === 'draw') {
+    if (e.pointerId === strokePtr) {
+      if (settle && settle.dot && settle.rest && !cancelled) { const q = restAt(settle, t - PEEL); aimDot(settledPt(settle, q.t >= settle.rest.t ? q : settle.rest), e); loupePt = null; }
+      const dot = !!settle; settle = null; drawShift = null;
+      // iOS takes a touch away for calls, alerts and system swipes. A stroke that was really drawn is kept.
+      const real = stroke && stroke.moved && t - stroke.t0 > 350;
+      cancelled && (dot || !real) ? strokeCancel() : strokeEnd();
+      strokePtr = null; lastScreen = null; gmode = null;
+    }
+  }
   else if (gmode === 'gesture' || gmode === 'gestureEnd') {
     if (cancelled) gest.cancelled = true;
     clearTimeout(gest.holdT);
@@ -139,8 +207,9 @@ cv.addEventListener('wheel', e => {
     const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)); zoomAt(e.clientX, e.clientY, view.zoom * f);
   } else { view.ox -= e.deltaY; req(); }
 }, { passive: false });
-// iOS Safari pinch on canvas fallback
+// iOS Safari pinch on canvas fallback, and its swipe-from-the-edge "back", which would leave the drawing.
 document.addEventListener('gesturestart', e => e.preventDefault());
+cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 
 // auto-pan when drawing near the edge
 function startAutoPan() { if (autoPanOn || !S.autoPan) return; autoPanOn = true; requestAnimationFrame(autoPanTick); }
@@ -148,14 +217,14 @@ function autoPanTick() {
   if (!stroke || !S.autoPan || S.cursorMode || !lastScreen || lastScreen.type === 'mouse') { autoPanOn = false; return; }
   // A stationary touch at the rim must still be a dot or an eyedropper.
   const pointer = ptrs.get(strokePtr);
-  if (!pointer || Math.hypot(pointer.x - pointer.sx, pointer.y - pointer.sy) < 4) { requestAnimationFrame(autoPanTick); return; }
+  if (!pointer || settle || Math.hypot(pointer.x - pointer.sx, pointer.y - pointer.sy) < 4) { requestAnimationFrame(autoPanTick); return; }
   const r = stageRect(), m = Math.min(48, r.height / 4, r.width / 4), x = lastScreen.x - r.left, y = lastScreen.y - r.top;
   const dw = doc.w * view.zoom, dh = doc.h * view.zoom;
   let vx = 0, vy = 0;
   if (x < m && view.ox < 0) vx = (m - x) / m * 9; else if (x > r.width - m && view.ox + dw > r.width) vx = -(x - (r.width - m)) / m * 9;
   if (y < m && view.oy < 0) vy = (m - y) / m * 9; else if (y > r.height - m && view.oy + dh > r.height) vy = -(y - (r.height - m)) / m * 9;
   vx = clamp(vx, -9, 9); vy = clamp(vy, -9, 9);
-  if (vx || vy) { view.ox += vx; view.oy += vy; const d = screenToDoc(lastScreen.x, lastScreen.y); strokeMove(d.x, d.y); req(); }
+  if (vx || vy) { view.ox += vx; view.oy += vy; const d = screenToDoc(lastScreen.x + (drawShift ? drawShift.x : 0), lastScreen.y + (drawShift ? drawShift.y : 0)); strokeMove(d.x, d.y); req(); }
   requestAnimationFrame(autoPanTick);
 }
 // After a pan, zoom or asset change never paint with an off-screen cursor.

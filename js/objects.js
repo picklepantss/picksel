@@ -95,29 +95,32 @@ function objToFront() {
 }
 function objOpts(o) {
   const os = objsOf(doc), so = os.find(x => x.id === objSel), sep = () => h('div', { class: 'sep' });
-  o.append(chip('Move', !stampSource, () => { stampSource = null; buildOpts(); }));
   if (so) {
     const A = objSrc(so);
-    o.append(chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')),
-      chip('Behind tiles', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')),
-      chip('To front', false, objToFront), chip('Duplicate', false, objDuplicate), chip('Delete', false, objDelete),
-      chip('Edit ' + (A ? A.name : 'sprite') + ' →', false, () => A && switchAsset(A.id)), sep());
+    o.append(chip('Edit art', false, () => A && switchAsset(A.id)),
+      chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')), chip('Copy', false, objDuplicate), chip('Delete', false, objDelete),
+      chip(so.back ? 'Behind tiles' : 'In front', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')), chip('To front', false, objToFront), sep());
+  } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap a thing to select · drag to move'));
+  o.append(chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }),
+    chip('Move backdrops', S.moveBackdrop, () => { S.moveBackdrop = !S.moveBackdrop; stampSource = objSel = null; saveS(); buildOpts(); buildPalette(); req(); }));
+}
+// Everything you can put in a room, ready to stamp.
+function objTray(w) {
+  const mv = h('button', { class: 'tr' + (stampSource ? '' : ' on'), title: 'Select and move', 'aria-label': 'Select and move', html: I('move') });
+  mv.onclick = () => { stampSource = null; buildPalette(); buildOpts(); req(); }; w.append(mv);
+  for (const A of partSources()) {
+    const b = h('button', { class: 'tr' + (stampSource === A.id ? ' on' : ''), title: A.name, 'aria-label': 'Place ' + A.name }, assetThumb(A, 38));
+    longPress(b, () => assetMenu(A), () => { stampSource = S.objSrc = A.id; objSel = null; saveS(); buildPalette(); buildOpts(); req(); toast(A.name + ' · tap the room to place it'); });
+    b.addEventListener('click', e => { if (!e.detail) { stampSource = A.id; objSel = null; buildPalette(); buildOpts(); req(); } });
+    w.append(b);
   }
-  o.append(chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }), sep());
-  const srcs = partSources();
-  if (!srcs.length) { o.append(h('span', { class: 'chip', style: 'background:none;color:var(--dim)' }, 'No sprites yet — Select → Make part, or Project → + Sprite')); return; }
-  for (const A of srcs) {
-    const px = composite(0, { float: false }, A), c = arrToCanvas(mapArr(px, displayFn()), A.w, A.h), s = 30 / Math.max(A.w, A.h);
-    c.style.cssText = `width:${Math.max(4, Math.round(A.w * s))}px;height:${Math.max(4, Math.round(A.h * s))}px;image-rendering:pixelated;display:block`;
-    const b = h('button', { class: 'chip' + (stampSource === A.id ? ' on' : ''), style: 'padding:0 6px;height:40px', title: A.name }, c);
-    b.onclick = () => { stampSource = S.objSrc = A.id; objSel = null; saveS(); buildOpts(); req(); toast(A.name + ' · Tap to stamp, Move to select'); };
-    o.append(b);
-  }
-  o.append(chip('Move backdrops', S.moveBackdrop, () => {
-    S.moveBackdrop = !S.moveBackdrop;
-    stampSource = objSel = null;
-    saveS(); buildOpts(); req();
-  }));
+  const add = h('button', { class: 'tr', title: 'New thing', 'aria-label': 'New thing', html: I('plus') }); add.onclick = () => newThing(); w.append(add);
+}
+function assetThumb(A, size, f = 0) {
+  const c = document.createElement('canvas'), src = arrToCanvas(mapArr(composite(f, { float: false }, A), displayFn()), A.w, A.h), s = Math.min(size / A.w, size / A.h);
+  if (s >= 1) { c.width = A.w; c.height = A.h; } else { c.width = Math.max(1, Math.round(A.w * s * 2)); c.height = Math.max(1, Math.round(A.h * s * 2)); }
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = s < 1; x.drawImage(src, 0, 0, c.width, c.height);
+  const k = s >= 1 ? Math.max(1, Math.floor(s)) : s; c.style.cssText = `width:${Math.max(3, Math.round(A.w * k))}px;height:${Math.max(3, Math.round(A.h * k))}px`; return c;
 }
 function drawObjSel(ctx) {
   if (doc.kind !== 'map' || S.tool !== 'objects') return;
@@ -157,3 +160,4 @@ async function objExportFiles(dir) {
   const nodes = objsOf(doc).filter(o => tex[o.src]).map(o => ({ tex: tex[o.src].path, name: tex[o.src].name, x: o.x, y: o.y, flip: !!o.flip, back: !!o.back }));
   return { files, nodes };
 }
+async function newThing() { return newAssetDialog('sprite'); }
