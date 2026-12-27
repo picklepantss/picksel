@@ -3,6 +3,15 @@
    Steppers instead of number typing, dialogs that stay above the keyboard, sheets that swipe away, tools you can
    borrow while holding them, zoom with one thumb, and a guard against the browser's back swipe. */
 
+/* ---------- one tap, one thing ---------- */
+// A tap belongs to what the finger went down on. When lifting it already opened or closed something, some browsers still send the click, to whatever is under the finger by then:
+// a page that just opened closes again, or a tool changes that nobody touched. Such a click goes nowhere.
+{
+  let down = null, there = false, up = 0; addEventListener('pointerdown', e => { if (e.isPrimary) down = e.target; }, true);
+  addEventListener('pointerup', e => { if (e.isPrimary) { there = !!down && down.isConnected; up = now(); } }, true);
+  addEventListener('click', e => { const t = e.target; if (!e.detail || !there || now() - up > 700 || t === down || t.contains(down) || down.contains(t)) return; e.stopImmediatePropagation(); e.preventDefault(); }, true);
+}
+
 /* ---------- controls ---------- */
 // Tap for one step, hold to keep going, faster and faster. A swipe that begins here scrolls the page and changes nothing.
 // A page is never rebuilt under the finger (renderSheet waits for held): a button that is taken away does not hear the finger lift, and would go on forever.

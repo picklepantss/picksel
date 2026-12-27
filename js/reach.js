@@ -25,14 +25,14 @@ function pickselReach(PK) {
         if (p.does === 'move') { const len = Math.max(1, Math.abs(p.range || 3) * T), [dx, dy] = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] }[p.way] || [1, 0]; if (p.way === 'round') for (let k = 0; k < 16; k++) put({ does: 'still', thin: 1 }, Math.round(Math.cos(k / 8 * Math.PI) * len), Math.round(Math.sin(k / 8 * Math.PI) * len), '~' + k); else for (let k = 0; ; k += T) { const d = Math.min(k, len); put({ does: 'still', thin: 1 }, dx * d, dy * d, '~' + k); if (k >= len) break; } continue; }
         const soft = ['push', 'break', 'crumble'].includes(p.does); if (soft || p.hid) loosened = 1; if (p.does === 'push') crate = 1; if (loose ? soft : p.hid) continue; put({ does: 'still', ch: 0 });
       } else if (p.k === 'spring') put({}); else if (p.k === 'hazard') { if (p.move === 'still' && !p.hid) put({ hurts: 1 }); }
-      else if ((p.k === 'scenery' || p.k === 'talk') && p.solid) { if (p.hid) loosened = 1; if (p.hid && !loose) continue; put({ k: 'scenery', solid: 1, far: 0, drift: 0 }); }
+      else if ((p.k === 'scenery' || p.k === 'talk' || (p.k === 'door' && p.area && R.view === 'top')) && p.solid) { if (p.hid) loosened = 1; if (p.hid && !loose) continue; put({ k: 'scenery', solid: 1, far: 0, drift: 0, ...(p.k === 'door' ? { area: null } : {}) }); }
     }
     const role = r => r && r.k === 'player' ? { ...r, hearts: LIFE, jumps: (r.jumps || 1) + got.jumps, wall: r.wall || got.wall ? 1 : 0, dash: r.dash || got.dash ? 1 : 0, attack: '', jump: (r.jump == null ? PK.ROLES.player.jump : r.jump) + (loose && crate ? 1 : 0) } : r, ex = {}; for (const k in R.exits || {}) if (R.exits[k] != null) ex[k] = 0;
     const q = { ...quiet(pack), vars: [], start: 0, rooms: [{ ...R, rules: [], exits: ex, objs, song: null }] }; q.sprites = q.sprites.map(s => ({ ...s, role: role(s.role) })); return { pack: q, loosened };
   }
   // What there is to get to, with the bodies the game gives them.
   function aims(pack, i) {
-    const w = PK.world({ ...quiet(pack), start: i }, { seed: 1 }); return { w, list: w.ents.filter(e => ['pickup', 'goal', 'door', 'check', 'switch', 'talk', 'zone'].includes(e.k) && !String(e.id).startsWith('~')).map(e => ({ id: e.id, k: e.k, x: e.x, y: e.y - e.up, w: e.w, h: e.h + e.up, m: e.k === 'door' || e.k === 'talk' || (e.k === 'switch' && ['use', 'hit'].includes(e.p.how)) || e.p.solid ? Math.round(Math.max(w.R.tw, w.R.th) * .35) + 1 : 0, at: [e.x + e.w / 2, e.y + e.h] })) };
+    const w = PK.world({ ...quiet(pack), start: i }, { seed: 1 }); return { w, list: w.ents.filter(e => ['pickup', 'goal', 'door', 'check', 'switch', 'talk', 'zone'].includes(e.k) && !String(e.id).startsWith('~')).map(e => [e, w.part(e)]).map(([e, q]) => ({ id: e.id, k: e.k, x: q.x, y: q.y - q.up, w: q.w, h: q.h + q.up, mid: !!e.part && !!e.p.auto, m: e.k === 'door' || e.k === 'talk' || (e.k === 'switch' && ['use', 'hit'].includes(e.p.how)) || e.p.solid ? Math.round(Math.max(w.R.tw, w.R.th) * .35) + 1 : 0, back: e.part ? e.y : -1e9, at: [e.x + e.w / 2, e.y + e.h] })) };
   }
 
   /* One room. come(at) adds a way in; run(until) works until the clock says stop and answers true when there is nothing left to try. */
@@ -44,7 +44,7 @@ function pickselReach(PK) {
     const snap = () => KEYS.map(k => h[k]), back = s => { for (let k = 0; k < KEYS.length; k++) h[KEYS[k]] = s[k]; w.prev = idle; w.stop = w.shake = 0; w.fade = w.say = null; w.near = null; w.hearts = LIFE; };
     const see = () => { // where the body is now, and what it touches
       const top = h.y - h.up, x0 = Math.max(0, Math.floor(h.x / C)), x1 = Math.min(me.cols - 1, Math.floor((h.x + h.w - 1) / C)), y1 = Math.min(me.rows - 1, Math.floor((h.y + h.h - 1) / C)); for (let y = Math.max(0, Math.floor(top / C)); y <= y1; y++) for (let x = x0; x <= x1; x++) me.map[y * me.cols + x] = 1;
-      for (const t of left) if (h.x - t.m < t.x + t.w && h.x + h.w + t.m > t.x && top - t.m < t.y + t.h && h.y + h.h + t.m > t.y) { left.delete(t); me.found.add(t.id); }
+      for (const t of left) if ((t.mid ? Math.abs(h.x + h.w / 2 - t.x - t.w / 2) <= t.w / 2 + 1 : h.x - t.m < t.x + t.w && h.x + h.w + t.m > t.x) && top - t.m < t.y + t.h && h.y + h.h + t.m > t.y && h.y + h.h > t.back) { left.delete(t); me.found.add(t.id); }
     };
     const leave = e => { const k = e + ':' + Math.round((e === 'l' || e === 'r' ? h.y : h.x) / half); if (!seen.has(k)) { seen.add(k); out.push({ side: e, x: h.x, y: h.y }); } };
     const node = (key, f) => { if (seen.has(key)) return false; seen.add(key); const s = snap(); todo.push(() => f(s)); return true; };

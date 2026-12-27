@@ -54,21 +54,21 @@ function ellipsePts(x0, y0, x1, y1) {
   return pts;
 }
 function sameColor(a, b) { return a === b || (!(a >>> 24) && !(b >>> 24)); }
-function flood(c, x, y, col) {
+function flood(c, x, y, col, look = c) { // look: the picture that says where the area ends
   const W = doc.w, H = doc.h; if (x < 0 || y < 0 || x >= W || y >= H) return;
-  const i0 = y * W + x, target = c[i0];
+  const i0 = y * W + x, target = look[i0];
   const limit=doc.kind==='tileset' && S.tileFill!==false;
   const inside=i=>!limit || (Math.floor(i%W/doc.tile.w)===Math.floor(x/doc.tile.w) &&
     Math.floor(Math.floor(i/W)/doc.tile.h)===Math.floor(y/doc.tile.h));
   if (sel && !sel.mask[i0]) return;
   const lockA = stroke && stroke.l && stroke.l.alphaLock;
   const fill = i => { if (lockA && !(c[i] >>> 24)) return; if (!pattern || pattern(i % W, (i / W) | 0)) c[i] = lockA ? (((col & 0xFFFFFF) | (c[i] & 0xFF000000)) >>> 0) : col; };
-  if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (inside(i) && sameColor(c[i], target) && (!sel || sel.mask[i])) fill(i); return; }
-  if (sameColor(target, col) && !pattern) return;
+  if (!S.contiguous) { for (let i = 0; i < c.length; i++) if (inside(i) && sameColor(look[i], target) && (!sel || sel.mask[i])) fill(i); return; }
+  if (look === c && sameColor(target, col) && !pattern) return;
   const seen = new Uint8Array(W * H), st = [i0];
   while (st.length) {
     const i = st.pop(); if (seen[i]) continue; seen[i] = 1;
-    if (!inside(i) || !sameColor(c[i], target) || (sel && !sel.mask[i])) continue;
+    if (!inside(i) || !sameColor(look[i], target) || (sel && !sel.mask[i])) continue;
     fill(i);
     const px = i % W, py = (i / W) | 0;
     if (px > 0) st.push(i - 1); else if (S.wrap) st.push(i + W - 1);
@@ -76,6 +76,13 @@ function flood(c, x, y, col) {
     if (py > 0) st.push(i - W); else if (S.wrap) st.push(i + W * (H - 1));
     if (py < H - 1) st.push(i + W); else if (S.wrap) st.push(i - W * (H - 1));
   }
+}
+// Tapped where this layer is empty, with nothing around to hold the color in: then what you see decides, so lines on another layer do. It still goes onto this layer.
+function fillLook(c, x, y) {
+  const W = doc.w, H = doc.h, i0 = y * W + x; if (doc.layers.length < 2 || !S.contiguous || S.wrap || x < 0 || y < 0 || x >= W || y >= H || c[i0] >>> 24) return c;
+  const seen = new Uint8Array(W * H), todo = [i0]; let open = false; seen[i0] = 1;
+  while (todo.length && !open) { const i = todo.pop(), px = i % W, py = (i / W) | 0; if (!px || !py || px === W - 1 || py === H - 1) open = true; for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < seen.length && !seen[j] && !(c[j] >>> 24) && (!sel || sel.mask[j])) { seen[j] = 1; todo.push(j); } }
+  return open ? composite(cur.frame, { float: false }) : c;
 }
 function palIndex(c) { for (let i = 0; i < doc.palette.length; i++) if ((doc.palette[i] & 0xFFFFFF) === (c & 0xFFFFFF)) return i; return -1; }
 
@@ -101,6 +108,7 @@ function strokeBegin(x, y, e) {
   if (live && t !== 'picker') { const r = liveBegin(x, y); if (r === true) return; committedLive = !!r; }
   if (pickLayerNext) { pickLayerNext = false; stroke = { tool: 'none' }; if (!pickLayerAt(px, py)) toast('No layer has pixels there'); return; }
   if (t === 'picker') { stroke = { tool: t, t0: now() }; pickDoc(px, py); return; }
+  if (t === 'select' && overRepeat(x, y) && startRepeat(true)) { liveBegin(...repCorners(live)); stroke.start.x = x; stroke.start.y = y; return; }
   if (t === 'select' && overSelection({ x, y })) { // no tool change needed to move what you just selected
     if (!canEdit()) { stroke = { tool: 'none' }; return; }
     stroke = { tool: 'selmove', sx: x, sy: y, t0: now(), moved: false }; return;
@@ -121,6 +129,7 @@ function strokeBegin(x, y, e) {
   }
   if (t === 'objects') { if (doc.kind !== 'map') { stroke = { tool: 'none' }; return; } commitFloat(); return objBegin(x, y); }
   if (t === 'tiles') { if (doc.kind !== 'map') { stroke = { tool: 'none' }; return; } commitFloat(); return tilesBegin(x, y); }
+  if (sel && !float && t !== 'gradient' && farOutside(x, y)) { sel = null; toast('Selection ended: this is outside it'); buildOpts(); }
   let pt = null;
   if (doc.kind === 'map' && S.paintTiles !== false) { pt = paintThroughBegin(); if (!pt) { stroke = { tool: 'none' }; return; } }
   else if (!canEdit()) { stroke = { tool: 'none' }; return; }
@@ -131,7 +140,7 @@ function strokeBegin(x, y, e) {
   applyPressure(stroke, e);
   if (t === 'line' && S.chain && lastLineEnd && lastLineEnd.l === l && !pt) { stroke.sx = lastLineEnd.p[0]; stroke.sy = lastLineEnd.p[1]; }
   else if (SHAPE_TOOLS.includes(t) && S.snap !== false) { snapBaseFor(pt ? null : l, stroke.before); const sp = snapPoint(x, y); if (sp) { stroke.sx = sp[0]; stroke.sy = sp[1]; snapHint = { x: sp[0], y: sp[1], label: 'end' }; } }
-  if (t === 'fill') flood(c, px, py, S.fg);
+  if (t === 'fill') flood(c, px, py, S.fg, pt ? c : fillLook(c, px, py));
   else if (t === 'spray') { sprayAt(stroke, x, y); const s0 = stroke; s0.sp = [x, y]; s0.sprayT = setInterval(() => { if (stroke !== s0) return clearInterval(s0.sprayT); sprayAt(s0, s0.sp[0], s0.sp[1]); if (s0.via) propagateTiles(s0); dirty(true); }, 60); }
   else if (t === 'gradient') { stroke.region = regionAt(c, px, py); applyGradient(stroke, x, y); }
   else if (BRUSH_TOOLS.includes(t)) brushTo(px, py, true);
@@ -236,7 +245,7 @@ function strokeEnd() {
   if (s.path && s.path.length > 1 && BRUSH_TOOLS.includes(s.tool)) addSnapPts([s.path[0], s.path.at(-1)].map(p => [Math.floor(p[0]), Math.floor(p[1])]));
   if (s.sprayT) clearInterval(s.sprayT);
   switch (s.tool) {
-    case 'liveh': buildOpts(); req(); return;
+    case 'liveh': if (!s.moved && live && live.kind === 'repeat' && live.X.n * live.Y.n === 1) { live = null; startRepeat(); } buildOpts(); req(); return; // only tapped: a second one to begin with
     case 'livepend': if (!s.armed) commitLive(); return;
     case 'select':
       if (s.lasso) { if (s.moved && s.lasso.length > 2) applyMaskSel(polyMask(s.lasso), S.selAdd); else if (!S.selAdd) sel = null; buildOpts(); req(); return; }
@@ -252,15 +261,20 @@ function strokeEnd() {
     makeLive(s); dirty(); return;
   }
   if (s.via) paintThroughEnd(s);
-  else celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]);
+  else { if ((s.tool === 'eraser' || s.tool === 'shade') && doc.layers.length > 1 && eqArr(s.before, s.c)) otherLayer(s); celUndo(s.l, s.f, s.wasNull ? null : s.before, TOOL_LABEL[s.tool]); }
   if (s.tool !== 'eraser' && s.tool !== 'shade') addRecent(S.fg);
   dirty();
+}
+// Rubbed where this layer has nothing: what is seen there lies on another one. The next stroke works on that.
+function otherLayer(s) {
+  const n = new Map(); for (const [x, y] of s.path) { const i = Math.floor(y) * doc.w + Math.floor(x); if (x < 0 || y < 0 || x >= doc.w || y >= doc.h) continue; const l = doc.layers.findLast(l => l.visible && l.cels[s.f] && l.cels[s.f][i] >>> 24); if (l && l !== s.l && !l.locked) n.set(l, (n.get(l) || 0) + 1); }
+  const [l] = [...n].sort((a, b) => b[1] - a[1])[0] || []; if (!l) return; cur.layer = doc.layers.indexOf(l); compDirty = true; toast(`That is on “${l.name}”. Now you are on it too.`); if (sheetName === 'layers') renderSheet();
 }
 function strokeCancel() {
   clearTimeout(snapT); snapHint = null; snapBase = null; const s = stroke; stroke = null; if (!s) return;
   if (s.tool === 'livepend' || s.tool === 'selmove') return;
   if (s.sprayT) clearInterval(s.sprayT);
-  if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }); liveDraw(); return; }
+  if (s.tool === 'liveh') { Object.assign(live, { a: s.start.a, b: s.start.b, bend: s.start.bend }, live.kind === 'repeat' ? { X: s.start.X, Y: s.start.Y } : null); liveDraw(); buildOpts(); return; }
   if (s.tool === 'move') { if (s.mode === 'float') { float.x = s.fx; float.y = s.fy; } else s.c.set(s.base); }
   else if (s.tool === 'tiles') doc.tiles.set(s.before);
   else if (s.tool === 'objects') objCancel(s);
@@ -280,6 +294,11 @@ function pickDoc(px, py) {
 function pickAt(cx, cy) { const d = screenToDoc(cx, cy); pickDoc(Math.floor(d.x), Math.floor(d.y)); }
 
 /* ---------------- selection ---------------- */
+// A selection keeps paint inside it. Whoever begins well away from it has moved on: drawing would do nothing there, and not say why.
+function farOutside(x, y) {
+  const r = 20 / view.zoom, x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y - r), y1 = Math.floor(y + r); if (x1 < sel.x0 || y1 < sel.y0 || x0 > sel.x1 || y0 > sel.y1) return true;
+  for (let j = Math.max(0, y0); j <= Math.min(doc.h - 1, y1); j++) for (let i = Math.max(0, x0); i <= Math.min(doc.w - 1, x1); i++) if (sel.mask[j * doc.w + i]) return false; return true;
+}
 // Is this point on the selected or floating pixels? Forgiving by a few points, because the finger covers the edge.
 function overSelection(p) {
   if (S.selAdd || polySel || !(sel || float)) return false;

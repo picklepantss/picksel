@@ -80,12 +80,13 @@ function makeLive(s) {
   buildOpts(); req();
 }
 function liveDraw() {
-  const k = live; k.c.set(k.before); const col = k.col, fn = () => col;
+  const k = live; k.c.set(k.before); if (k.kind === 'repeat') { repDraw(k); return dirty(true); } const col = k.col, fn = () => col;
   if (k.kind === 'line' && k.bend) { let pts = curvePts([cenP(k.a), k.bend[0], k.bend[1], cenP(k.b)]); if (S.size === 1) pts = ppFilter(pts); for (const [x, y] of pts) stamp(k.c, x, y, fn, S.size); }
   else rasterShape(k.c, k.kind, k.a[0], k.a[1], k.b[0], k.b[1], fn, k.filled);
   dirty(true);
 }
 function liveHandles() {
+  if (live.kind === 'repeat') return [{ id: 'end', p: repCorners(live), kind: 'end' }];
   const k = live, A = cenP(k.a), Bp = cenP(k.b);
   if (k.kind === 'line') {
     const mid = k.bend ? bez(A, k.bend[0], k.bend[1], Bp, .5) : [(A[0] + Bp[0]) / 2, (A[1] + Bp[1]) / 2];
@@ -96,9 +97,10 @@ function liveHandles() {
   const x0 = Math.min(k.a[0], k.b[0]), x1 = Math.max(k.a[0], k.b[0]) + 1, y0 = Math.min(k.a[1], k.b[1]), y1 = Math.max(k.a[1], k.b[1]) + 1;
   return [{ id: 'tl', p: [x0, y0] }, { id: 'tr', p: [x1, y0] }, { id: 'bl', p: [x0, y1] }, { id: 'br', p: [x1, y1] }, { id: 'move', p: [(x0 + x1) / 2, (y0 + y1) / 2], kind: 'mid' }];
 }
+// A corner answers mostly on its outside: inside begins the next shape, like the pane in a window frame.
 function liveHit(x, y) {
-  const r = 30 / view.zoom; let best = null, bd = r;
-  for (const hh of liveHandles()) { const d = Math.hypot(hh.p[0] - x, hh.p[1] - y) * (hh.kind ? 1.1 : 1); if (d < bd) { bd = d; best = hh; } }
+  const z = view.zoom, box = live.kind !== 'line' && live.kind !== 'repeat'; let best = null, bd = 30;
+  for (const q of liveHandles()) { const out = box && !q.kind, ox = out ? (q.id[1] === 'l' ? -10 : 10) / z : 0, oy = out ? (q.id[0] === 't' ? -10 : 10) / z : 0, d = Math.hypot(q.p[0] + ox - x, q.p[1] + oy - y) * z * (out ? 30 / 26 : q.kind === 'mid' ? 1.1 : 1); if (d < bd) { bd = d; best = q; } }
   return best;
 }
 // Called at the start of any stroke while a live shape exists. true = a handle drag began; otherwise the shape is accepted.
@@ -110,11 +112,12 @@ function liveBegin(x, y) {
     setTimeout(() => { if (stroke === st) { st.armed = true; req(); toast('Moving this end — drag it'); } }, 260);
     return true;
   }
-  if (hit) { snapBaseFor(live.l, live.before); stroke = { tool: 'liveh', hit, start: { x, y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()) }, t0: now(), moved: false }; return true; }
+  if (hit) { snapBaseFor(live.l, live.before); stroke = { tool: 'liveh', hit, start: { x, y, a: live.a.slice(), b: live.b.slice(), bend: live.bend && live.bend.map(p => p.slice()), X: live.X, Y: live.Y }, t0: now(), moved: false }; return true; }
   commitLive(); return 'committed';
 }
 function liveDrag(hit, x, y, st) {
-  const k = live;
+  const k = live; x += hit.p[0] - st.x; y += hit.p[1] - st.y; // the handle moves with the finger, it does not jump under it
+  if (k.kind === 'repeat') return repDrag(x - (st.X.dir * REP_OUT) / view.zoom, y - (st.Y.dir * REP_OUT) / view.zoom, st);
   if (k.kind === 'line') {
     if (hit.id === 'a' || hit.id === 'b') {
       const other = hit.id === 'a' ? k.b : k.a, p = k.bend ? (snapPoint(x, y, other) || [Math.floor(x), Math.floor(y)]) : snapLineEnd(other[0], other[1], x, y); k[hit.id] = p;
@@ -124,7 +127,7 @@ function liveDrag(hit, x, y, st) {
       k.bend = [[A[0] + 2 / 3 * (Q[0] - A[0]), A[1] + 2 / 3 * (Q[1] - A[1])], [Bp[0] + 2 / 3 * (Q[0] - Bp[0]), Bp[1] + 2 / 3 * (Q[1] - Bp[1])]];
     } else k.bend[hit.id === 'c1' ? 0 : 1] = [x, y];
   } else if (hit.id === 'move') {
-    const rx = Math.round(x - st.x), ry = Math.round(y - st.y); k.a = [st.a[0] + rx, st.a[1] + ry]; k.b = [st.b[0] + rx, st.b[1] + ry];
+    const rx = Math.round(x - hit.p[0]), ry = Math.round(y - hit.p[1]); k.a = [st.a[0] + rx, st.a[1] + ry]; k.b = [st.b[0] + rx, st.b[1] + ry];
   } else {
     let x0 = Math.min(st.a[0], st.b[0]), x1 = Math.max(st.a[0], st.b[0]), y0 = Math.min(st.a[1], st.b[1]), y1 = Math.max(st.a[1], st.b[1]);
     if (hit.id.includes('l')) x0 = Math.round(x); else x1 = Math.round(x) - 1;
@@ -135,6 +138,7 @@ function liveDrag(hit, x, y, st) {
 }
 function commitLive() {
   if (!live) return; const k = live; live = null;
+  if (k.kind === 'repeat') { if (k.X.n * k.Y.n > 1) { repDone(k); celUndo(k.l, k.f, k.before, 'Repeat'); } dirty(); buildOpts(); return; }
   lastLineEnd = k.kind === 'line' ? { p: k.b.slice(), l: k.l } : null;
   addSnapPts(k.kind === 'line' ? [k.a, k.b] : [k.a, k.b, [k.a[0], k.b[1]], [k.b[0], k.a[1]]]);
   celUndo(k.l, k.f, k.wasNull ? null : k.before, k.kind === 'line' ? (k.bend ? 'Curve' : 'Line') : TOOL_LABEL[k.kind]);
@@ -142,6 +146,7 @@ function commitLive() {
 }
 function cancelLive() { if (!live) return; live.c.set(live.before); if (live.wasNull) live.l.cels[live.f] = null; live = null; dirty(); buildOpts(); }
 function liveOpts(o) {
+  if (live.kind === 'repeat') return repOpts(o);
   o.append(chip('✓ Apply', true, commitLive), chip('Cancel', false, cancelLive));
   if (live.kind !== 'line') o.append(chip('Filled', live.filled, () => { live.filled = !live.filled; liveDraw(); buildOpts(); }));
   o.append(h('span', { class: 'chip note' }, live.kind === 'line' ? 'Drag ends · drag middle to bend · tap away to accept' : 'Drag corners or center · tap away to accept'), h('div', { class: 'sep' }));
@@ -302,7 +307,8 @@ async function adjustDialog() {
 /* ---------- overlays for these tools ---------- */
 function drawExtras(ctx) {
   const z = view.zoom, ox = view.ox, oy = view.oy, P = p => [ox + p[0] * z, oy + p[1] * z];
-  if (live) {
+  drawRepeat(ctx);
+  if (live && live.kind !== 'repeat') {
     const hs = liveHandles(), q = p => P(p);
     if (live.bend) { const A = q(cenP(live.a)), Bq = q(cenP(live.b)), c1 = q(live.bend[0]), c2 = q(live.bend[1]); ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; ctx.beginPath(); ctx.moveTo(...A); ctx.lineTo(...c1); ctx.moveTo(...Bq); ctx.lineTo(...c2); ctx.stroke(); ctx.restore(); }
     else if (live.kind !== 'line') { const t = hs; ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(155,211,90,.9)'; const a = q(t[0].p), d = q(t[3].p); ctx.strokeRect(a[0], a[1], d[0] - a[0], d[1] - a[1]); ctx.restore(); }

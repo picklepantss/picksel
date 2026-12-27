@@ -67,7 +67,7 @@ function showPage(name, title, build) {
   $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show');
 }
 function renderSheet() { if (held) { held.late = true; return; } colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; updSheetUndo(); }
-function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
+function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset', 'area'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
 function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had && typeof sheetGone === 'function') sheetGone(); }
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
 $('sheetBack').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>`; $('sheetBack').onclick = popSheet; $('sheetUndo').innerHTML = I('undo'); $('sheetUndo').onclick = () => { undo(); renderSheet(); };
@@ -128,10 +128,10 @@ function setTool(id, keepFloat) {
 }
 function setSize(n) { S.size = clamp(n, 1, 32); saveS(); if (live) liveDraw(); buildOpts(); req(); }
 function chip(label, on, fn, icon, title) { const c = h('button', { class: 'chip' + (on ? ' on' : ''), title, html: icon ? I(icon) : '' }); if (label) c.append(h('span', {}, label)); c.onclick = fn; return c; }
-function buildOpts() { const o = $('opts'), key = S.tool + doc.id, at = o.dataset.key === key ? o.scrollLeft : 0; fillOpts(o); o.dataset.key = key; o.scrollLeft = at; fadeOpts(); }
+function buildOpts() { const o = $('opts'), key = [S.tool, doc.id, live && live.kind, !!(sel || float)].join(), at = o.dataset.key === key ? o.scrollLeft : 0; fillOpts(o); o.dataset.key = key; o.scrollLeft = at; fadeOpts(); }
 function fillOpts(o) {
-  o.innerHTML = ''; const t = S.tool;
-  const sep = () => h('div', { class: 'sep' });
+  o.innerHTML = ''; const t = S.tool, home = !live && !float && !sel && !polySel && cameFrom && assetById(cameFrom.id);
+  const sep = () => h('div', { class: 'sep' }); if (home && home !== doc) o.append(chip('', false, () => studioJump(home, cameFrom.tool), 'back', 'Back to ' + home.name), sep());
   const cb = ['pencil', 'eraser', 'dither'].includes(t) ? customBrush() : null;
   if (['pencil', 'eraser', 'dither'].includes(t) && (S.brushes || []).length) {
     o.append(chip(cb ? '■' : '■ Std', !cb, () => { S.brush = null; saveS(); buildOpts(); req(); }));
@@ -139,7 +139,7 @@ function fillOpts(o) {
     if (cb && t === 'pencil') o.append(chip('Brush colors', S.brushColor, () => { S.brushColor = !S.brushColor; saveS(); buildOpts(); }));
     o.append(h('div', { class: 'sep' }));
   }
-  if (live) liveOpts(o);
+  if (live) liveOpts(o); if (live && live.kind === 'repeat') return;
   if (SHAPE_TOOLS.includes(t)) o.append(chip('Snap', S.snap !== false, () => { S.snap = S.snap === false; saveS(); buildOpts(); }, null, 'Lock onto ends and clean pixel angles'));
   if (t === 'line') o.append(chip('Chain', S.chain, () => { S.chain = !S.chain; saveS(); buildOpts(); }, null, 'Each new line starts where the last one ended'));
   if (!cb && (BRUSH_TOOLS.includes(t) || ['line', 'spray'].includes(t) || ((t === 'rect' || t === 'ellipse') && !S.filled))) {
@@ -170,11 +170,10 @@ function fillOpts(o) {
   if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip note' }, 'Tip: long-press with any brush'));
   if (t === 'select' || t === 'move') {
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
-    if (sel || float) o.append(chip('Copy', false, () => copySel(false)), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
+    if (sel || float) o.append(chip('Copy', false, () => copySel(false)), doc.kind === 'map' ? null : chip('Repeat', false, () => startRepeat()), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
     if (clip) o.append(chip('Paste', false, paste));
     if (sel || float) o.append(chip('Make part', false, makePart, null, 'Save as a sprite you can place as linked copies in rooms'), chip('Make brush', false, makeBrush));
     if (sel && !float && t === 'select' && doc.kind !== 'tileset') o.append(chip('Crop', false, cropToSel));
-    if (sel && doc.kind === 'sprite') o.append(chip('Repeat…', false, () => openScene()));
     if (sel || float || clip) o.append(sep());
   }
   if (t === 'select') {
@@ -184,12 +183,13 @@ function fillOpts(o) {
     o.append(chip('+ Add', S.selAdd, () => { S.selAdd = !S.selAdd; saveS(); buildOpts(); }), sep(), chip('All', false, selectAll));
     if (sel || float) o.append(chip('None', false, deselect), chip('Invert', false, invertSel));
   }
-  if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip note' }, S.wrap ? 'Drag to offset layer (wraps — check seams!)' : 'Drag to move layer'));
+  if (t === 'move' && !sel && !float) o.append(h('span', { class: 'chip note' }, S.wrap ? 'Drag to offset layer (wraps — check seams!)' : doc.layers.length > 1 ? `Drag to move “${L().name}”` : 'Drag to move layer'));
 }
 
 /* ---------------- colors & palette bar ---------------- */
 let colorSync = null;
-function setFG(c) { S.fg = c >>> 0; saveS(); updColors(); if (colorSync) colorSync(); }
+function setFG(c) { if (live && live.kind !== 'repeat' && c >>> 0 !== S.fg) commitLive(); S.fg = c >>> 0; // another color is for the next shape
+  saveS(); updColors(); if (colorSync) colorSync(); }
 function swapColors() { const t = S.fg; S.fg = S.bg; S.bg = t; saveS(); updColors(); if (colorSync) colorSync(); }
 function updColors() {
   $('fgc').style.background = css(shown(S.fg)); $('bgc').style.background = css(shown(S.bg));
@@ -406,7 +406,7 @@ function colorSheet(b) {
     prev.style.background = css(S.fg);
     if (document.activeElement !== hexIn) hexIn.value = hex(S.fg) + (aa < 255 ? hex2(aa) : '');
   };
-  const apply = () => { const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); if (swEdit) req(); };
+  const apply = () => { if (live) commitLive(); const [r, g, bb] = hsv2rgb(hh, ss, vv); S.fg = pack(r, g, bb, aa); saveS(); updColors(); paint(); if (swEdit) req(); };
   const drag = (el, fn) => {
     el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); fn(e); });
     el.addEventListener('pointermove', e => { if (el.hasPointerCapture(e.pointerId)) fn(e); });

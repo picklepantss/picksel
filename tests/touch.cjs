@@ -32,6 +32,18 @@ const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; co
     await clear(p); await t.drag([await t.at(4.5, 6.5), await t.at(14.5, 6.5)]);
     assert.deepEqual(await pixels(p), Array.from({ length: 11 }, (_, i) => [4 + i, 6]));
 
+    // Short lines too, however slowly, also when the picture is small on the screen. Timed inside the page: 120 moves a second.
+    {
+      const short = await p.evaluate(async () => {
+        const z0 = [view.zoom, view.ox, view.oy], bad = []; view.zoom = 3; view.ox = 60; view.oy = 60; render(); const fire = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 7, isPrimary: true, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+        for (const len of [4, 6, 9]) for (const ms of [70, 160, 300, 480]) {
+          doc.layers[0].cels[0] = null; dirty(true); const q = docToScreen({ x: 8.5, y: 12.5 }), t0 = performance.now(); fire('pointerdown', q.x, q.y);
+          await new Promise(done => { const f = () => { const t = performance.now() - t0, k = Math.min(1, t / ms); fire('pointermove', q.x + len * 3 * k, q.y); k < 1 ? setTimeout(f, 8) : done(); }; setTimeout(f, 8); }); fire('pointerup', q.x + len * 3, q.y);
+          const got = [...cel(0, 0)].map((v, i) => v >>> 24 ? i : -1).filter(i => i >= 0); if (got.length !== len + 1 || got[0] !== 12 * doc.w + 8) bad.push([len + 1, ms, got.map(i => i % doc.w).join()]);
+        } [view.zoom, view.ox, view.oy] = z0; render(); return bad;
+      }); assert.deepEqual(short, [], 'a short line is a line');
+    }
+
     // 4. iOS can take a touch away. What was drawn stays; a dot that was only beginning does not.
     await clear(p); await t.drag([await t.at(4.5, 9.5), await t.at(16.5, 9.5)], { dt: 50, end: false }); await t.send('touchCancel', []); await t.wait(30);
     assert.equal((await pixels(p)).length, 13, 'an interrupted stroke is kept');
@@ -43,6 +55,11 @@ const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; co
     await t.drag([await t.at(8.5, 8.5), await t.at(20.5, 8.5)], { end: false });
     assert.equal((await pixels(p)).length, 32, 'nothing is filled while aiming'); await t.wait(70); await t.send('touchEnd', []);
     const filled = await pixels(p); assert(filled.some(q => q[0] === 20) && !filled.some(q => q[0] === 8), 'fills where the finger lifts');
+
+    // Lines on another layer hold the color in, and the paint goes to the layer one is on.
+    await clear(p); await p.evaluate(() => { const c = cel(0, 0); for (let i = 6; i < 20; i++) for (const q of [6 * 32 + i, 19 * 32 + i, i * 32 + 6, i * 32 + 19]) c[q] = 0xff0000ff; const l = mkLayer('Color', 1); doc.layers.push(l); cur.layer = 1; S.fg = 0xff00ff00; dirty(); setTool('fill'); });
+    await t.tap(...await t.at(12.5, 12.5)); await t.wait(80); const inside = await pixels(p); assert.equal(inside.length, 12 * 12, 'only inside the lines'); assert(inside.every(q => q[0] > 6 && q[0] < 19 && q[1] > 6 && q[1] < 19)); assert.equal(await p.evaluate(() => doc.layers[0].cels[0].filter(v => v >>> 24).length), 52, 'the lines are as they were');
+    await p.evaluate(() => { doc.layers.pop(); cur.layer = 0; dirty(); });
 
     // 6. Drag inside a selection to move it. No tool change.
     await clear(p); await p.evaluate(() => { const c = cel(0, 0); c[5 * 32 + 5] = 0xff0000ff; dirty(); setTool('select'); S.selMode = 'rect'; });

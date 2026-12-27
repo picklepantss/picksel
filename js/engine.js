@@ -13,7 +13,7 @@ function pickselEngine() {
     enemy: { move: 'patrol', way: 'right', speed: 2, range: 0, sees: 6, hp: 1, hurts: 1, stomp: 1, fires: 0, aim: 0, shot: -1, drop: -1, back: 0 },
     hazard: { move: 'still', way: 'right', speed: 3, range: 3, hurts: 1 },
     block: { does: 'still', way: 'right', range: 3, speed: 2, thin: 0, ch: 0, v: -1, n: 1, use: 0, drop: -1 },
-    door: { to: -1, at: '', auto: 0, v: -1, n: 1, use: 0 },
+    door: { to: -1, at: '', auto: 0, v: -1, n: 1, use: 0, solid: 0 },
     talk: { text: '', auto: 0, solid: 0 },
     spring: { power: 6 },
     check: {},
@@ -88,15 +88,15 @@ function pickselEngine() {
     };
     function make(o) {
       const sp = S[o.s]; if (!sp) return null;
-      const k = kindOf(o), p = roleOf(o); if (w.open[o.id]) p.v = -1; let [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], up = 0;
+      const k = kindOf(o), p = roleOf(o); if (w.open[o.id]) p.v = -1; const own = p.area && p.area[2] > 0 && p.area[3] > 0 ? p.area : null, house = own && k === 'door' && p.solid && !side; let [bx, by, bw, bh] = (!house && own) || sp.box || [0, 0, sp.w, sp.h], up = 0;
       // Fair play: what helps you is a little bigger than it looks, what hurts you a little smaller.
       const trim = (x, t) => { const i = Math.floor(bw * x), j = Math.floor(bh * t); bx += i; bw -= 2 * i; by += j; bh -= j; };
-      if (k === 'player') trim(bw > 5 ? .14 : 0, .08); else if (k === 'enemy') trim(.1, .1); else if (k === 'hazard') trim(.16, .22);
+      if (own) ; else if (k === 'player') trim(bw > 5 ? .14 : 0, .08); else if (k === 'enemy') trim(.1, .1); else if (k === 'hazard') trim(.16, .22);
       else if (k === 'pickup') { bx -= 2; bw += 4; by -= 2; bh += 4; }
       if (!side && (k === 'player' || k === 'enemy')) { up = Math.floor(bh * .4); by += up; bh -= up; } // seen from above, only the feet bump into walls
-      if (!side && k === 'scenery' && p.solid) { const f = foot(sp); up = f[1] - by; [bx, by, bw, bh] = f; } // and a tree is only as wide as its trunk
+      if (!side && (house || (k === 'scenery' && p.solid && !own))) { const f = foot(sp); up = f[1] - by; [bx, by, bw, bh] = f; } // and a tree is only as wide as its trunk
       const e = { id: o.id, s: o.s, k, p, w: Math.max(1, bw), h: Math.max(1, bh), bx, by, up, x: o.x + (o.f ? sp.w - bx - bw : bx), y: o.y + by, vx: 0, vy: 0, rx: 0, ry: 0, flip: !!o.f, face: o.f ? 'l' : 'r', back: !!o.b, tag: '', at: 0, t: 0, hp: p.hp || 1, hid: p.hid ? 1 : 0, on: 0, inv: 0, touch: false, u: 0, ud: 1, rest: 0, rules: (sp.rules || []).concat(o.r || []) };
-      e.hx = e.x; e.hy = e.y; e.hard = k === 'block' ? (p.thin ? 2 : 1) : p.solid ? 1 : 0;
+      e.hx = e.x; e.hy = e.y; e.hard = k === 'block' ? (p.thin ? 2 : 1) : p.solid && (k !== 'door' || house) ? 1 : 0; if (house) e.part = [o.x + (o.f ? sp.w - own[0] - own[2] : own[0]) - e.x, own[1] - by, own[2], own[3]]; // a house seen from above: walls, and a doorway in them
       return e;
     }
     const add = e => { if (e) { w.ents.push(e); if (e.hard) hard.push(e); } return e; };
@@ -104,6 +104,9 @@ function pickselEngine() {
     const forGood = e => { if (!String(e.id).startsWith('~')) goneIn(w.room)[e.id] = 1; };
     const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y - a.up < b.y + b.h && a.y + a.h > b.y - b.up;
     const close = (a, b, m) => a.x - m < b.x + b.w && a.x + a.w + m > b.x && a.y - a.up - m < b.y + b.h && a.y + a.h + m > b.y - b.up;
+    const part = w.part = e => e.part ? { x: e.x + e.part[0], y: e.y + e.part[1], w: e.part[2], h: e.part[3], up: 0 } : e, front = (h, e) => !e.part || h.y + h.h > e.y; // no way into a house through its back
+    // An open doorway takes in who walks up to it, not who walks by. After coming out, the thumb has to let go once.
+    const meets = (h, e) => e.part && e.p.auto ? (h.into === e && Math.abs(midX(h) - midX(part(e))) <= e.part[2] / 2 + 1) || (e.touch && h.rise) : e.hard === 1 ? front(h, e) && close(h, part(e), 1) : hit(h, e);
     const midX = e => e.x + e.w / 2, midY = e => e.y + (e.h - e.up) / 2;
     const puff = (x, y, n, c, sp = 1) => { if (pack.calm) return; for (let i = 0; i < n; i++) { const a = rnd() * 6.283, v = (.3 + rnd()) * sp; w.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - .3 * sp, n: 14 + rnd() * 16 | 0, c }); } };
 
@@ -203,7 +206,7 @@ function pickselEngine() {
         const p = h.p; w.abil = { ...p, jumps: p.jumps + (w.got.jumps || 0), wall: p.wall || w.got.wall, dash: p.dash || w.got.dash, attack: p.attack || w.got.attack || '' };
         if (from < 0 && !old) { w.max = p.hearts; w.hearts = p.hearts; }
         const put = (x, foot) => { h.x = Math.round(x - h.w / 2); h.y = Math.round(foot - h.h); };
-        const onto = e => { put(midX(e), side || e.k === 'zone' ? e.y + e.h : Math.min(RH, e.y + e.h + (e.hard ? h.h + 1 : 0))); if (old) h.flip = old.flip; };
+        const onto = e => { put(midX(part(e)), side || e.k === 'zone' ? e.y + e.h : Math.min(RH, e.y + e.h + (e.hard ? h.h + 1 : 0))); if (old) h.flip = old.flip; };
         const back = from >= 0 && from !== i ? w.ents.find(e => e.k === 'door' && e.p.to === from) : null, target = at && w.ents.find(e => e.id === at);
         if (edge && old) { // walked across the border: keep the height, step in from the other side
           const E = { l: [RW - h.w - 1, old.y], r: [1, old.y], u: [old.x, RH - h.h - 1], d: [old.x, 1] }[edge]; h.x = clamp(E[0], 0, RW - h.w); h.y = clamp(E[1], side ? -h.h : 0, RH - h.h); h.vx = old.vx; h.vy = edge === 'u' && side ? Math.min(old.vy, -G * 24) : old.vy; h.flip = old.flip; h.face = old.face;
@@ -211,7 +214,7 @@ function pickselEngine() {
         else if (target) onto(target); else if (back) onto(back); else if (!spot) freeSpot(h);
         unstick(h); if (old && !edge) h.face = old.face; if (h.flip && h.face === 'r') h.face = 'l';
         h.air = grounded(h) ? 0 : 9; h.ground = !h.air; h.safe = [h.x, h.y]; h.left = w.abil.jumps - 1; h.dashes = 1;
-        w.ents.forEach(e => { e.touch = e !== h && hit(h, e); }); // arriving on a door does not open it again
+        w.ents.forEach(e => { e.touch = e !== h && (!!e.part || meets(h, e)); }); // arriving on a door does not open it again
       } else w.abil = { ...ROLES.player, jump: 0 };
       if (!w.check || (from >= 0 && from !== i)) checkpoint(); // walking into a room is progress worth keeping
       if (from !== i || !old) { if (R.song != null) w.out.push(['m', R.song]); }
@@ -361,7 +364,7 @@ function pickselEngine() {
       if (P.c && a.dash && !e.dash && !(e.cool2 > 0) && (dx || dy)) { e.dash = 9; e.cool2 = 26; sfx('dash'); } if (e.cool2 > 0) e.cool2--; if (e.dash > 0) e.dash--;
       const v = a.speed * U / 60 * (e.dash > 0 ? 2.4 : e.lock > 0 ? 1.5 : 1) / (dx && dy ? Math.SQRT2 : 1); e.going = dx || dy;
       const bx = dx && moveX(e, dx * v), by = dy && moveY(e, dy * v);
-      if (bx && !dy) corner(e, dx, 0); if (by && !dx) corner(e, 0, dy); // a thumb is never lined up exactly with a doorway
+      e.rise = dy < 0; e.into = dy < 0 && by || null; if (bx && !dy) corner(e, dx, 0); if (by && !dx) corner(e, 0, dy); // a thumb is never lined up exactly with a doorway
       const b = bx && bx.k === 'block' ? bx : by && by.k === 'block' ? by : null;
       if (b && b.p.does === 'push' && !b.trip) { e.pushing = 4; if (b === e.pushes) { if (++e.pushT > 8) { e.pushT = 0; const X = bx ? Math.sign(dx) * tw : 0, Y = bx ? 0 : Math.sign(dy) * th; if (canGo(b, X, Y)) { b.trip = { x: X / 14, y: Y / 14, n: 14 }; sfx('step'); } } } else { e.pushes = b; e.pushT = 0; } } else e.pushes = null;
       if (b && b.p.does === 'break' && e.dash > 0) smash(b);
@@ -478,8 +481,8 @@ function pickselEngine() {
       let best = 1e9; w.near = null;
       for (const e of [...w.ents]) {
         if (e === h || e.hid || e.dead || e.k === 'shot' || w.fade) continue;
-        const t = e.hard === 1 ? close(h, e, 1) : hit(h, e), first = t && !e.touch; e.touch = t;
-        if (usable(e) && close(h, e, Math.round(T * .35))) { const d = Math.hypot(midX(h) - midX(e), midY(h) - midY(e)); if (d < best) { best = d; w.near = e; } }
+        const t = meets(h, e), first = t && !e.touch; e.touch = t;
+        if (usable(e) && front(h, e) && close(h, part(e), Math.round(T * .35))) { const q = part(e), d = Math.hypot(midX(h) - midX(q), midY(h) - midY(q)); if (d < best) { best = d; w.near = e; } }
         if (first) fire('touch', e);
         if (!t || w.state !== 'play') continue; const p = e.p;
         if (e.k === 'pickup') { if (!(e.wait > 0)) take(e); } else if (e.k === 'enemy') meet(h, e); else if (e.k === 'hazard') hurt(p.hurts, e);
@@ -828,7 +831,7 @@ function pickselEngine() {
     function paint() {
       const R = w.R, g = wg; if (!R || !vw) return; follow(); let cx = Math.round(cam.x), cy = Math.round(cam.y); if (w.shake > 0 && !paused) { const k = w.shake > 12 ? 3 : 2; cx += (w.t % 4 < 2 ? 1 : -1) * Math.min(k, w.shake >> 1); cy += (w.t % 3 ? 1 : -1) * Math.min(1, w.shake >> 2); } cam.rx = cx; cam.ry = cy;
       g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(-cam.ra, w.side && R.h >= vh ? -vh : 0, R.w + cam.ra + cam.rb, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
-      const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || e.k === 'door' ? 1 : 2, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
+      const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || (e.k === 'door' && !e.hard) ? 1 : 2, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
       const ts = pack.tilesets[R.ts]; if (ts && ts.px && R.tiles) { const pic = picture(pack, ts, R.mood), { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(-Math.ceil(cam.ra / tw), Math.floor(cx / tw)), x1 = Math.min(cols - 1 + Math.ceil(cam.rb / tw), Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)); for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + clamp(x, 0, cols - 1)]; if (t >= 0 && t < m) g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); } }
       const rank = e => flat(e) > 8 ? 2 : e === w.hero ? 1 : 0; front.sort(w.side ? (a, b) => rank(a) - rank(b) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); for (const e of front) thing(g, e, cx, cy);
       const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
@@ -844,8 +847,8 @@ function pickselEngine() {
       let x = px(Math.max(inset.l, 10)), y = px(inset.t + 12); if (w.hero && pack.hearts !== 0) { for (let i = 0; i < w.max; i++) heart(g, x + (i % 10) * 9, y + (i / 10 | 0) * 9, i < w.hearts); y += 9 * Math.ceil(w.max / 10) + 3; } if (w.lives > 0) { const sp = w.hero && pack.sprites[w.hero.s]; let X = x; if (sp && sp.px) { const [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], a = Math.min(11, bw), b = Math.min(11, bh); g.drawImage(picture(pack, sp), bx + (bw - a >> 1), by, a, b, x, y - 2, a, b); X += a + 3; } text(g, (X > x ? '' : 'x') + w.lives, X, y, '#fff', { edge: BLACK }); y += 13; } // the player's face and how often they can still try
       (pack.vars || []).forEach((v, i) => { if (!v.show || (v.show === 'some' && !w.vars[i])) return; const sp = pack.sprites[v.icon], of = v.of > 0 ? v.of : w.collect && !w.asked[i] && w.total[i] > 1 ? w.total[i] : 0, n = w.vars[i] + (of ? '/' + of : ''); let X = x; if (sp) X += icon(g, sp, x, y - 1, 10) + 3; else X += text(g, v.name, x, y, '#fff', { edge: BLACK }) + 4; text(g, n, X, y, '#fff', { edge: BLACK }); y += 13; });
       if (pack.clock) text(g, clock(w.time), Math.round(uw / 2), px(inset.t + 12), '#fff', { edge: BLACK, mid: 1 });
-      if (w.near && !w.say && !touchy) { const e = w.near, X = (e.x + e.w / 2 - cam.rx) * s / u, Y = (w.at(e)[1] - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, '↑ ' + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
-      if (w.near && touchy && !w.say) { const e = w.near, X = Math.round((e.x + e.w / 2 - cam.rx) * s / u), Y = Math.round((w.at(e)[1] - cam.ry) * s / u) - 10 - (w.t >> 4) % 2; g.fillStyle = BLACK; g.fillRect(X - 6, Y - 5, 13, 9); g.fillRect(X - 2, Y + 4, 5, 3); g.fillStyle = ui.hi; g.fillRect(X - 5, Y - 4, 11, 7); g.fillRect(X - 1, Y + 3, 3, 2); g.fillStyle = BLACK; for (const i of [-3, 0, 3]) g.fillRect(X + i, Y - 1, 1, 1); }
+      if (w.near && !w.say && !touchy) { const e = w.near, q = w.part(e), X = (q.x + q.w / 2 - cam.rx) * s / u, Y = ((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, '↑ ' + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
+      if (w.near && touchy && !w.say) { const e = w.near, q = w.part(e), X = Math.round((q.x + q.w / 2 - cam.rx) * s / u), Y = Math.round(((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u) - 10 - (w.t >> 4) % 2; g.fillStyle = BLACK; g.fillRect(X - 6, Y - 5, 13, 9); g.fillRect(X - 2, Y + 4, 5, 3); g.fillStyle = ui.hi; g.fillRect(X - 5, Y - 4, 11, 7); g.fillRect(X - 1, Y + 3, 3, 2); g.fillStyle = BLACK; for (const i of [-3, 0, 3]) g.fillRect(X + i, Y - 1, 1, 1); }
       if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const t = oneTouch() ? (touchy ? 'Tap to jump' : 'Space or click to jump') : !touchy && w.time > 20 ? (w.side ? '← → move   Space jump' : 'Arrows move   Space ' + (w.abil.attack ? 'hit' : 'use')) : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
     }
     const clock = n => { const q = Math.floor(n / 60); return Math.floor(q / 60) + ':' + String(q % 60).padStart(2, '0'); };

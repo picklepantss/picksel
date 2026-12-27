@@ -10,9 +10,9 @@ const touches = () => [...ptrs.values()].filter(p => p.type === 'touch');
    A fingertip rolls 3–9pt while it presses, which is often further than the pixel it is aiming at.
    For the first AIM ms nobody has had time to react to the loupe, so any movement is skin, not intent: the dot stays
    exactly where the finger landed. After that, movement is a correction and nudges the dot, relative to where the
-   finger came to rest. Past SETTLE points it is a stroke, drawn from the dot. Lifting drags the contact point one last
-   time, so the final PEEL ms never move anything. */
-const SETTLE = 10, AIM = 220, PEEL = 50;
+   finger came to rest: a finger that is still under way has not rested, it is drawing a short line. Past SETTLE points
+   it is a stroke, drawn from the dot. Lifting drags the contact point one last time, so the final PEEL ms never move anything. */
+const SETTLE = 10, AIM = 220, PEEL = 50, STILL = 100;
 let settle = null;
 const SLOP_TOOLS = ['select', 'move', 'objects', 'line', 'rect', 'ellipse', 'gradient'];
 function settleBegin(e, dot) {
@@ -21,7 +21,7 @@ function settleBegin(e, dot) {
 const restAt = (s, t) => { let p = s.pts[0]; for (const q of s.pts) { if (q.t > t) break; p = q; } return p; };
 function settleTrack(e) { // returns the finger's distance from where it is resting
   const s = settle, t = now();
-  if (!s.rest && t - s.t0 >= AIM) { s.rest = restAt(s, s.t0 + AIM); s.dx = s.x - s.rest.x; s.dy = s.y - s.rest.y; }
+  if (!s.rest && t - s.t0 >= AIM) { const p = s.pts.at(-1), q = restAt(s, t - STILL); if (Math.hypot(p.x - q.x, p.y - q.y) < 2) { s.rest = p; s.dx = s.x - p.x; s.dy = s.y - p.y; } }
   s.pts.push({ x: e.clientX, y: e.clientY, t }); if (s.pts.length > 240) s.pts.splice(1, 80);
   const o = s.rest || s.pts[0]; return Math.hypot(e.clientX - o.x, e.clientY - o.y);
 }
@@ -41,8 +41,8 @@ function settleBreak(e) { // the finger means to draw or drag
   drawShift = s.rest ? { x: s.dx, y: s.dy } : null;
   if (!stroke) return;
   if (s.dot) for (const q of s.pts) { if (s.rest && q.t <= s.rest.t) continue; const d = screenToDoc(q.x + s.dx, q.y + s.dy); strokeMove(d.x, d.y, e); }
-  else if (stroke.tool === 'objects' || stroke.tool === 'move' || stroke.tool === 'selmove') { // pick it up without a jump
-    const jx = (e.clientX - from.x) / view.zoom, jy = (e.clientY - from.y) / view.zoom;
+  else if (['objects', 'move', 'selmove'].includes(stroke.tool)) { // pick it up without a jump, and never fall further behind the finger than that
+    const dx = e.clientX - from.x, dy = e.clientY - from.y, k = Math.min(1, SETTLE / (Math.hypot(dx, dy) || 1)) / view.zoom, jx = dx * k, jy = dy * k;
     if (stroke.tool === 'objects') { stroke.dx += jx; stroke.dy += jy; } else { stroke.sx += jx; stroke.sy += jy; }
   }
 }
@@ -139,7 +139,7 @@ cv.addEventListener('pointermove', e => {
       lastScreen = { x: e.clientX, y: e.clientY, type: e.pointerType };
       if (settle) {
         const far = settleTrack(e);
-        if (far < SETTLE) { if (settle.dot && settle.rest) aimDot(settledPt(settle, { x: e.clientX, y: e.clientY }), e); return; }
+        if (far < (stroke && stroke.tool === 'liveh' ? 3 : SETTLE)) { if (settle.dot && settle.rest) aimDot(settledPt(settle, { x: e.clientX, y: e.clientY }), e); return; }
         const dot = settle.dot; settleBreak(e);
         if (dot) { loupePt = { x: e.clientX, y: e.clientY }; req(); break; }
       }

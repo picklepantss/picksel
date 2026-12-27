@@ -76,7 +76,7 @@ function reframe(nw, nh, dx, dy, label) {
   entries.push({ type: 'doc', aid: doc.id, before, after: snap() }, ...followFrame(doc, W, dx, dy));
   pushUndo({ type: 'multi', aid: doc.id, entries }, label); dirty(); refreshAll(); fit();
 }
-const followFrame = (a, W, dx, dy) => roomsOf().filter(r => (r.objects || []).some(o => o.src === a.id)).map(r => { const before = cloneObjs(r.objects); for (const o of r.objects) if (o.src === a.id) { o.x -= o.flip ? a.w - W - dx : dx; o.y -= dy; } return { type: 'objs', aid: r.id, stay: true, before, after: cloneObjs(r.objects) }; });
+const followFrame = (a, W, dx, dy, area = true) => [...roomsOf().filter(r => (r.objects || []).some(o => o.src === a.id)).map(r => { const before = cloneObjs(r.objects); for (const o of r.objects) if (o.src === a.id) { o.x -= o.flip ? a.w - W - dx : dx; o.y -= dy; } return { type: 'objs', aid: r.id, stay: true, before, after: cloneObjs(r.objects) }; }), ...(area ? areaEntries(a, q => [q[0] + dx, q[1] + dy, q[2], q[3]]) : [])];
 async function resizeCanvas() {
   const st = { w: doc.w, h: doc.h, a: 4 };
   if (!await dialog((box, close) => {
@@ -95,11 +95,16 @@ async function scaleSprite() {
   const r = await ask('Scale sprite (nearest neighbor)', [{ key: 's', label: 'Scale', type: 'select', value: '2', options: [['0.25', '25%'], ['0.5', '50%'], ['2', '200%'], ['3', '300%'], ['4', '400%']] }]);
   if (!r) return; const s = +r.s, nw = Math.max(1, Math.round(doc.w * s)), nh = Math.max(1, Math.round(doc.h * s));
   if (nw > 2048 || nh > 2048) return toast('Too large (max 2048)');
-  nextLabel = 'Scale sprite'; structural(() => { const W = doc.w; mapCels(c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[Math.floor(y / s) * W + Math.floor(x / s)]; return o; }, nw, nh); sel = null; });
-  fit();
+  const W = doc.w, Hh = doc.h; reshape('Scale sprite', c => { const o = new Uint32Array(nw * nh); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) o[y * nw + x] = c[Math.floor(y / s) * W + Math.floor(x / s)]; return o; }, nw, nh, q => q.map(v => v * s));
+  if (doc.kind === 'sprite') toast(`${doc.w} × ${doc.h} pixels · in the rooms it still stands where it stood`);
 }
-function flipCanvas(horiz) { nextLabel = 'Flip canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = horiz ? c[y * W + W - 1 - x] : c[(H - 1 - y) * W + x]; return o; }); }); }
-function rotateCanvas() { nextLabel = 'Rotate canvas'; structural(() => { const W = doc.w, H = doc.h; mapCels(c => { const o = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[x * H + (H - 1 - y)] = c[y * W + x]; return o; }, H, W); sel = null; }); fit(); }
+// The whole picture turned, mirrored or scaled. Where it stands in a room, its feet stay in place.
+function reshape(label, fn, nw, nh, area) {
+  commitFloat(); const W = doc.w, Hh = doc.h, before = snap(); mapCels(fn, nw, nh); sel = null; const entries = [{ type: 'doc', aid: doc.id, before, after: snap() }, ...areaEntries(doc, area)]; if (nw !== W || nh !== Hh) entries.push(...followFrame(doc, W, Math.floor((nw - W) / 2), nh - Hh, false));
+  pushUndo(entries.length > 1 ? { type: 'multi', aid: doc.id, entries } : entries[0], label); dirty(); refreshAll(); if (nw !== W || nh !== Hh) fit();
+}
+function flipCanvas(horiz) { const W = doc.w, H_ = doc.h; reshape('Flip canvas', c => { const o = new Uint32Array(W * H_); for (let y = 0; y < H_; y++) for (let x = 0; x < W; x++) o[y * W + x] = horiz ? c[y * W + W - 1 - x] : c[(H_ - 1 - y) * W + x]; return o; }, W, H_, ([x, y, w, hh]) => horiz ? [W - x - w, y, w, hh] : [x, H_ - y - hh, w, hh]); }
+function rotateCanvas() { const W = doc.w, H_ = doc.h; reshape('Rotate canvas', c => { const o = new Uint32Array(W * H_); for (let y = 0; y < H_; y++) for (let x = 0; x < W; x++) o[x * H_ + (H_ - 1 - y)] = c[y * W + x]; return o; }, H_, W, ([x, y, w, hh]) => [H_ - y - hh, x, hh, w]); }
 function cropToSel() {
   if (!sel) return; const { x0, y0, x1, y1 } = sel;
   if (doc.kind === 'map') { const T = doc.tile, a = Math.floor(x0 / T.w), b = Math.floor(y0 / T.h), c = Math.ceil((x1 + 1) / T.w), d = Math.ceil((y1 + 1) / T.h); if (growRoom(doc, -a, -b, c - doc.cols, d - doc.rows)) homeView(); return buildOpts(); }

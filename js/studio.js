@@ -12,8 +12,9 @@ function studioRoom() {
 function studioJump(asset, tool) {
   closeSheet();
   if (live) commitLive();
-  switchAsset(asset.id);
+  const was = doc; switchAsset(asset.id);
   if (tool) setTool(tool);
+  if (was && was.kind === 'sprite' && doc.kind === 'map' && S.tool === 'objects') backInRoom(was);
   if (asset.frames.length > 1 && !S.showTimeline) {
     S.showTimeline = true; saveS(); buildTimeline(); fit();
   }

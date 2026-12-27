@@ -189,6 +189,10 @@ function roomFocus() {
   const os = (doc.objects || []).map(o => [o, objSrc(o)]).filter(q => q[1]), q = os.find(([o, A]) => paramsOf(A, o).k === 'player') || os.find(([o]) => !o.back);
   return q ? { x: q[0].x + q[1].w / 2, y: q[0].y + q[1].h / 2 } : seenFrom(doc) === 'side' ? { x: Math.min(40, doc.w / 2), y: doc.h - Math.min(40, doc.h / 2) } : { x: doc.w / 2, y: doc.h / 2 };
 }
+function zoomBox(x, y, w, hh) { // the view goes to one part of the picture
+  const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return; let z = Math.min((W - 40) / w, (H - 40) / hh); z = z >= 1 ? Math.min(40, Math.floor(z)) : Math.max(.25, z);
+  view.zoom = z; view.ox = Math.round(W / 2 - (x + w / 2) * z); view.oy = Math.round(H / 2 - (y + hh / 2) * z); cursorPos = { x: x + w / 2, y: y + hh / 2 }; showZoom(); req();
+}
 function fit() {
   const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return;
   let z = Math.min((W - 40) / doc.w, (H - 40) / doc.h); z = z >= 1 ? Math.floor(z) : Math.max(0.25, z);

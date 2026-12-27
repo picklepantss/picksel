@@ -48,10 +48,20 @@ function objHit(x, y) {
 function objPlaceAt(o, A, x, y) {
   let nx = Math.round(x), ny = Math.round(y);
   if (S.objGrid) { const tw = doc.tile.w, th = doc.tile.h; nx = Math.round(nx / tw) * tw; ny = Math.round((ny + A.h) / th) * th - A.h; } // sits on the tile line
+  else { const g = standAt(doc, A, nx, ny, o.id); if (g != null) ny = g; }
   o.x = nx; o.y = ny;
 }
+// Seen from the side, whatever is let go close to a floor stands on it: on ground, a platform or a crate. Answers where its picture goes then.
+function standAt(r, A, x, y, id) {
+  if (S.stand === false || seenFrom(r) !== 'side') return null; const ts = tsOf(r), T = r.tile, [bx, by, bw, bh] = pictureBox(A), l = x + bx, foot = y + by + bh, slack = Math.max(3, Math.round(T.h * .4)), props = ts && ts.tileProps || {}; let best = null, d = slack + 1;
+  const kind = (c, w) => { if (!ts || !r.tiles || c < 0 || w < 0 || c >= r.cols || w >= r.rows) return null; const v = r.tiles[w * r.cols + c]; return v < 0 ? null : props[tileBase(ts, v)]; }, floor = top => { const q = Math.abs(top - foot); if (q < d) { d = q; best = top - by - bh; } };
+  const c0 = Math.floor((l + bw * .3) / T.w), c1 = Math.floor((l + bw * .7) / T.w); for (let w = Math.floor((foot - slack) / T.h); w * T.h <= foot + slack; w++) for (let c = c0; c <= c1; c++) { const k = kind(c, w); if ((k === 'solid' || k === 'oneway') && kind(c, w - 1) !== 'solid') floor(w * T.h); }
+  for (const o of r.objects || []) { const q = o.id !== id && objSrc(o); if (!q || paramsOf(q, o).k !== 'block') continue; const b = paramsOf(q, o).area || pictureBox(q), X = o.x + b[0]; if (l + bw * .7 > X && l + bw * .3 < X + b[2]) floor(o.y + b[1]); }
+  return best;
+}
 function objBegin(x, y) {
-  const before = cloneObjs(doc.objects), hit = stampSource ? null : objHit(x, y);
+  const same_ = stampSource && objsOf(doc).findLast(o => { const A = o.src === stampSource && objSrc(o); return A && Math.abs(x - o.x - A.w / 2) < A.w * .3 && Math.abs(y - o.y - A.h / 2) < A.h * .3; }); // nobody wants two in the same place
+  const before = cloneObjs(doc.objects), hit = stampSource ? same_ : objHit(x, y);
   if (hit) {
     const was = objSel; objSel = hit.id;
     stroke = { tool: 'objects', o: hit, before, dx: x - hit.x, dy: y - hit.y, t0: now(), moved: false, again: was === hit.id, label: 'Move object' };
@@ -101,6 +111,7 @@ function objOpts(o) {
       chip(so.back ? 'Behind tiles' : 'In front', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')), chip('To front', false, objToFront), sep());
   } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap twice to set it up'));
   o.append(...reachChips(), chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }),
+    ...(seenFrom(doc) === 'side' && !S.objGrid ? [chip('Stand on ground', S.stand !== false, () => { S.stand = S.stand === false; saveS(); buildOpts(); })] : []),
     chip('Move backdrops', S.moveBackdrop, () => { S.moveBackdrop = !S.moveBackdrop; stampSource = objSel = null; saveS(); buildOpts(); buildPalette(); req(); }));
 }
 // Everything you can put in a room, ready to stamp.
@@ -128,7 +139,7 @@ function drawObjSel(ctx) {
     const A = objSrc(o); if (!A) continue;
     const on = o.id === objSel, X = view.ox + o.x * z, Y = view.oy + o.y * z;
     ctx.save(); ctx.setLineDash(on ? [] : [4, 4]); ctx.lineWidth = on ? 2 : 1; ctx.strokeStyle = on ? '#9bd35a' : 'rgba(255,255,255,.45)';
-    ctx.strokeRect(X + .5, Y + .5, A.w * z - 1, A.h * z - 1); ctx.restore();
+    ctx.strokeRect(X + .5, Y + .5, A.w * z - 1, A.h * z - 1); const q = on && paramsOf(A, o).area; if (q) { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#fff'; ctx.strokeRect(X + (o.flip ? A.w - q[0] - q[2] : q[0]) * z + .5, Y + q[1] * z + .5, q[2] * z - 1, q[3] * z - 1); } ctx.restore();
     if (on && o.back) { ctx.font = '600 11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = '#000b'; ctx.fillRect(X, Y - 18, 82, 16); ctx.fillStyle = '#9bd35a'; ctx.fillText('behind tiles', X + 5, Y - 6); }
   }
 }

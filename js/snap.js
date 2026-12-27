@@ -18,8 +18,8 @@ function snapBaseFor(layer, before) {
 }
 function snapPoint(x, y, exclude) {
   if (S.snap === false) return null;
-  // A window can be narrower than a fingertip at scene scale.
-  const r = Math.min(S.tool === 'line' ? 12 : 5, Math.max(1.5, 14 / view.zoom)); let best = null, bd = r;
+  // A window can be narrower than a fingertip at scene scale, and its pane sits only two pixels inside the frame.
+  const r = S.tool === 'line' ? Math.min(12, Math.max(1.5, 14 / view.zoom)) : Math.min(5, Math.max(1, 5 / view.zoom)); let best = null, bd = r;
   const consider = (px, py, w) => { if (exclude && exclude[0] === px && exclude[1] === py) return; const d = Math.hypot(px + .5 - x, py + .5 - y) * w; if (d < bd) { bd = d; best = [px, py]; } };
   for (const m of snapMarks) if (m.aid === doc.id) consider(m.x, m.y, 0.8);
   if (!snapBase) { ensureComp(); }

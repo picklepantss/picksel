@@ -161,7 +161,7 @@ function switchAsset(id, fromHistory) {
   if (!fromHistory) commitFloat();
   if (playing) stopPlay();
   if (doc) assetViews.set(doc.id, { view: { ...view }, cur: { ...cur } });
-  stampSource = objSel = null;
+  if (a.kind === 'map') cameFrom = null; else if (doc && doc.kind === 'map') cameFrom = { id: doc.id, tool: ['tiles', 'objects'].includes(S.tool) ? S.tool : 'objects' }; stampSource = objSel = null;
   doc = a; project.active = id; sel = null; float = null;
   onionCache.clear(); compDirty = true; docVer++;
   const v = assetViews.get(id);
@@ -169,6 +169,11 @@ function switchAsset(id, fromHistory) {
   else { cur = { layer: doc.layers.length - 1, frame: 0 }; homeView(); }
   if (!fromHistory) { refreshAll(); scheduleSave(); toast(doc.name); }
   return true;
+}
+let cameFrom = null; // the room a drawing was opened from: one tap leads back
+// Back from drawing: what stands nowhere yet is in the hand, anything else is chosen where it stands.
+function backInRoom(a) {
+  const o = objsOf(doc).findLast(o => o.src === a.id); if (o) objSel = o.id; else if (!usesOf(a.id) && !isEmpty(firstLook(a))) { stampSource = S.objSrc = a.id; toast('Tap to place ' + a.name); } else return; buildPalette(); buildOpts(); req();
 }
 const addAsset = (a, label) => addAssets([a], a, label);
 function mergePalette(cols) {

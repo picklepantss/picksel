@@ -30,7 +30,7 @@ function buildPack(opts = {}) {
   const spriteAt = id => { if (!id || id === true) return -1; if (sIdx.has(id)) return sIdx.get(id); const a = find(id); if (!a || a.kind !== 'sprite') return -1; sIdx.set(id, sprites.length); sprites.push({ a }); return sIdx.get(id); };
   const cook = (r, a) => { // ids become places in the lists; whatever equals the default is left out
     const p = { ...r }, d = PK.ROLES[p.k] || {}; for (const k of ['shot', 'drop']) if (k in p) p[k] = spriteAt(p[k]); if ('to' in p) p.to = roomAt(p.to); if ('v' in p) p.v = p.v ? V(p.v) : -1; if (p.k === 'pickup' && (p.gives || 'count') === 'count' && !(p.v >= 0)) p.v = V('#' + a.id);
-    delete p.show; for (const k of Object.keys(p)) if (k !== 'k' && (p[k] == null || same(p[k], d[k]))) delete p[k]; return p;
+    if (p.area) p.area = inPicture(a, p.area); delete p.show; for (const k of Object.keys(p)) if (k !== 'k' && (p[k] == null || same(p[k], d[k]))) delete p[k]; return p;
   };
   const todo = l => (l || []).map(a => { const q = { ...a }; if ('v' in q) q.v = V(q.v); if ('r' in q) q.r = roomAt(q.r); if ('i' in q) q.i = q.a === 'song' ? songAt(q.i) : typeof q.i === 'string' && q.i.startsWith('!') ? q.i.slice(1) : soundAt(q.i); if ('s' in q) q.s = spriteAt(q.s); if (q.who && q.who !== 'me' && q.who !== 'hero') q.who = spriteAt(q.who); if (q.o) q.o = q.o.map(x => ({ t: x.t, do: todo(x.do) })); return q; }).filter(q => !(q.a === 'go' && q.r < 0) && !((q.a === 'add' || q.a === 'set') && q.v < 0) && !((q.a === 'make' || q.a === 'look') && q.s < 0));
   const rule = r => { const on = { ...r.on }; if ('v' in on) on.v = V(on.v); if ('s' in on) on.s = spriteAt(on.s); const q = { on, do: todo(r.do) }; if (r.if && r.if.length) q.if = r.if.map(c => 'v' in c ? { ...c, v: V(c.v) } : { ...c }); if (r.el && r.el.length) q.el = todo(r.el); if (r.once) q.once = 1; return q; };
@@ -38,7 +38,7 @@ function buildPack(opts = {}) {
   roomAt(first.id); let danger = false; const art = g.art ? spriteAt(g.art) : -1; const rules = cookRules(g.rules);
   // a player for rooms that have none: yours if the game has one, otherwise the bot
   const heroes = project.assets.filter(a => a.kind === 'sprite' && roleOf(a).k === 'player'); let bot = opts.bot; if (!heroes.length && !bot && !first.game?.still && !(first.objects || []).some(o => paramsOf(find(o.src) || {}, o).k === 'player')) bot = botSprite(); if (bot) { extra.set(bot.id, bot); }
-  for (let i = 0, j = 0; i < rooms.length || j < sprites.length;) {
+  for (let i = 0, j = 0, spare = heroes[0] || bot; ;) {
     if (i < rooms.length) {
       const R = rooms[i++], a = R.a, s = roomSet(a); R.ts = find(a.tilesetId);
       const exits = {}; for (const k of 'lrud') { const q = s.exits && s.exits[k] ? roomAt(s.exits[k]) : -1; if (q >= 0) exits[k] = q; }
@@ -47,11 +47,10 @@ function buildPack(opts = {}) {
       const over = paintedOver(a); if (over.under) { extra.set(over.under.a.id, over.under.a); R.out.objs.push({ id: a.id + ':u', s: spriteAt(over.under.a.id), x: over.under.x, y: over.under.y, p: { k: 'scenery', flat: 1 } }); }
       for (const o of a.objects || []) { const A_ = find(o.src); if (!A_) continue; const q = { id: o.id, s: spriteAt(o.src), x: o.x, y: o.y }; if (o.flip) q.f = 1; if (o.back) q.b = 1; if (o.p) { const base = { ...roleOf(A_), ...o.p }, full = cook(base, A_), own = {}; for (const k of Object.keys(o.p)) own[k] = k in full ? full[k] : (PK.ROLES[base.k] || {})[k] ?? o.p[k]; q.p = own; } if (o.r && o.r.length) q.r = cookRules(o.r); const k = paramsOf(A_, o).k; if (k === 'enemy' || k === 'hazard') danger = true; R.out.objs.push(q); }
       if (over.top) { extra.set(over.top.a.id, over.top.a); R.out.objs.push({ id: a.id + ':t', s: spriteAt(over.top.a.id), x: over.top.x, y: over.top.y, p: { k: 'scenery', flat: 2 } }); }
-      if (i === rooms.length && j >= sprites.length) for (const q of heroes.length ? heroes.slice(0, 1) : bot ? [bot] : []) spriteAt(q.id);
-    } else {
+    } else if (j < sprites.length) {
       const s = sprites[j++], a = s.a, fr = a.frames.map((f, k) => composite(k, { float: false }, a)), idle = a.tags.find(t => /^(idle|stand)/i.test(t.name)), px = new Uint32Array(a.w * a.h * fr.length); fr.forEach((f, k) => px.set(f, k * a.w * a.h)); const lead = fr[idle ? clamp(idle.from, 0, fr.length - 1) : 0] || fr[0];
       s.out = { id: a.id, name: a.name, w: a.w, h: a.h, box: opaqueBox(lead, a.w, a.h), durs: a.frames.map(f => Math.max(16, f.dur || 100)), tags: a.tags.map(t => [t.name, t.from, t.to]), role: cook(roleOf(a), a), rules: cookRules(a.rules), c: mainColor(lead), px: number(px) };
-    }
+    } else if (spare && !sprites.some(s => s.out.role.k === 'player') && !rooms.some(r => r.out.objs.some(o => o.p && o.p.k === 'player'))) { spriteAt(spare.id); spare = null; } else break;
   }
   for (const ts of new Set(rooms.map(r => r.ts).filter(Boolean))) { // only the tiles these rooms use, edges finished
     const mine = rooms.filter(r => r.ts === ts), B = expandTiles(ts, mine.map(r => r.a), true), props = B.kinds.map(k => WALLS[k] || 0); if (props.includes(3)) danger = true;

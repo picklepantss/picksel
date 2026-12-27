@@ -28,7 +28,7 @@ function openScene(fresh = false) {
       onclick:e=>{if(!e.detail && !gesture)fn();}
     },name);
   }
-  let mode='Terrace', seed=341, skyId, gesture, base, motif;
+  let mode='Terrace', seed=341, skyId, gesture, base, motif, chosen=null;
   const start = H.cur;
   if (sel) {
     const {x0,y0,x1,y1,mask}=sel, pixels=composite(frame);
@@ -40,7 +40,7 @@ function openScene(fresh = false) {
     }
   }
   const tools=bar(), skies=bar();
-  const instructions = () => mode==='Move' ? 'Drag a building or light to reposition it' :
+  const instructions = () => mode==='Move' ? 'Drag to move a building, tap it to change it' :
     mode==='Repeat' ? 'Drag a box to repeat your selection at its original size' :
     mode==='Lamp' ? 'Tap to light the street or drag from bulb to ground' :
     'Drag a box or tap to build along the curb';
@@ -49,9 +49,34 @@ function openScene(fresh = false) {
     base=arrToCanvas(composite(frame),W,Ht,base);
     ctx.clearRect(0,0,W,Ht);ctx.drawImage(base,0,0);
     undoBtn.disabled=H.cur===start;
-    hint.textContent=instructions();
+    if(mode!=='Move'||!doc.layers.includes(chosen))chosen=null;
+    if(chosen)choices(); else hint.textContent=instructions();
     for(const el of tools.children) el.classList.toggle('chosen',el.textContent===mode);
     for(const el of skies.children) el.classList.toggle('chosen',doc.layers.some(l=>l.id===skyId && l.name===el.textContent));
+  }
+  // One building by itself: it is a layer of its own, so its neighbors stay as they are.
+  const boxOf=l=>l.cels[frame]?opaqueBox(l.cels[frame],W,Ht):[0,0,1,1];
+  function choices() {
+    const l=chosen, [x,y,w,hh]=boxOf(l), z=cv.width/Math.max(1,cv.clientWidth);
+    ctx.save();ctx.strokeStyle='#9bd35a';ctx.lineWidth=Math.max(1,Math.round(1.5*z));ctx.strokeRect(x-.5,y-.5,w+1,hh+1);ctx.restore();
+    const change=(label,fn)=>()=>{structural(fn,label+' '+l.name);refresh();};
+    hint.replaceChildren(
+      button('Paint on it',()=>{
+        done();cur.layer=doc.layers.indexOf(l);setTool('pencil');compDirty=true;
+        zoomBox(x,y,w,hh);toast('You paint on “'+l.name+'” only');
+      }),
+      ...(['Terrace','Gable','Shop'].includes(l.name)?[button('Other look',change('Other look for',()=>{
+        pen.clearRect(0,0,W,Ht);paintHouse(pen,x,y,w,hh,l.name,seed+=1019);l.cels[frame]=canvasToArr(sheet);
+      }))]:[]),
+      button('Copy',change('Copy',()=>{
+        const c=mkLayer(l.name,doc.frames.length), px=l.cels[frame], o=new Uint32Array(px.length);
+        const step=x+2*w+2<=W?w+2:x-w-2>=0?-w-2:Math.min(8,W-x-w);
+        for(let j=0;j<Ht;j++)for(let i=0;i<W;i++){const p=px[j*W+i];if(p>>>24&&i+step>=0&&i+step<W)o[j*W+i+step]=p;}
+        c.cels[frame]=o;doc.layers.splice(doc.layers.indexOf(l)+1,0,c);cur.layer=doc.layers.indexOf(c);chosen=c;
+      })),
+      button('Delete',change('Delete',()=>{
+        doc.layers.splice(doc.layers.indexOf(l),1);cur.layer=Math.min(cur.layer,doc.layers.length-1);chosen=null;
+      })));
   }
   function add(name,background=false) {
     const pixels=canvasToArr(sheet);
@@ -130,7 +155,7 @@ function openScene(fresh = false) {
     gesture={a,b,id:e.pointerId};
     if(mode==='Move'){
       const layer=doc.layers.slice().reverse().find(l=>l.visible&&!l.locked&&l.id!==skyId&&(l.cels[frame]?.[b*W+a]>>>24));
-      if(!layer){gesture=null;hint.textContent='Touch an unlocked painted pixel';return;}
+      if(!layer){gesture=null;chosen=null;refresh();return;}
       gesture.layer=layer;gesture.source=arrToCanvas(layer.cels[frame],W,Ht);
     }
     cv.setPointerCapture(e.pointerId);preview(e);
@@ -145,7 +170,7 @@ function openScene(fresh = false) {
       const pixels=canvasToArr(sheet);
       if(!isEmpty(pixels)&&!eqArr(pixels,layer.cels[frame]))
         structural(()=>{layer.cels[frame]=pixels;},'Move '+layer.name);
-      refresh();
+      chosen=doc.layers.find(l=>l.id===layer.id)||null;refresh();
     } else {add(mode);seed+=1019;}
   };
   for(const name of ['Night','Dusk','Dawn']) skies.append(button(name,()=>sky(name)));
