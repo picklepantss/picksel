@@ -11,7 +11,7 @@ const { phone } = require('./phone.cjs');
     const cell = (x, y) => t.at(x * 16, y * 16);
     await say('My own room', 300); await press('#dlgBox .btn.pri', 500);
     const floor = await p.evaluate(() => [...Array(doc.rows).keys()].find(y => doc.tiles[y * doc.cols] >= 0)); await press('#tools [title^="Objects"]', 250);
-    const add = async (name, spots) => { await press('#swatches [aria-label="New thing"]', 300); await press(`[aria-label="Add ${name}"]`, 300); for (const [x, y] of spots) { await tap(...await cell(x, y)); await wait(120); } };
+    const add = async (name, spots) => { await press('#swatches [aria-label="New thing"]', 300); await press(`[aria-label="Add ${name}"]`, 100); await p.waitForFunction(() => !sheetName && stampSource); await wait(200); for (const [x, y] of spots) { await tap(...await cell(x, y)); await wait(120); } };
     await add('Hero', [[1.5, floor - 1]]); await add('Coin', [[7.5, floor - .6], [9.5, floor - .6]]); await add('Villager', [[4.5, floor - 1]]);
     await press('#swatches [aria-label="Select and move"]'); const v = await cell(4.5, floor - .7); for (let i = 0; i < 2 && !await p.evaluate(() => $('sheet').classList.contains('show')); i++) { await tap(...v); await wait(500); } assert.equal(await p.evaluate(() => sheetName), 'behavior'); await shot('villager');
 

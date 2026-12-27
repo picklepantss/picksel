@@ -106,7 +106,7 @@ function tilesOpts(o) {
   for (const [m, label] of [['paint', 'Paint'], ['erase', 'Erase'], ['rect', 'Box'], ['fill', 'Fill'], ['pick', 'Pick']]) o.append(chip(label, S.tileMode === m, () => { S.tileMode = m; saveS(); buildOpts(); req(); }));
   const t = tileBase(ts, S.tileIdx), k = (ts.tileProps || {})[t] || null;
   o.append(h('div', { class: 'sep' }), chip(COLL_NAMES[COLL.indexOf(k)], !!k, () => menu(S.tileIdx >= TERR ? 'This ground is…' : 'Tile ' + (t + 1) + ' is…', COLL.map((q, i) => ({ label: (q === k ? '✓ ' : '') + ['Open: nothing stops you', 'Solid: walls and floors', 'Ledge: jump up through it, stand on it', 'Hurts: spikes, lava, deep water', 'Ladder: climb up and down'][i], fn: () => { setCollision(ts, t, q); buildOpts(); } }))), null, 'What this tile does'),
-    chip('Edit it', false, () => editTile(ts, t)), chip('Collision', S.showColl, () => { S.showColl = !S.showColl; saveS(); buildOpts(); req(); }, null, 'Show what every tile does'), chip('Set by tapping', false, () => { S.tileMode = 'collide'; saveS(); buildOpts(); req(); }));
+    chip('Edit it', false, () => editTile(ts, t)), chip('Collision', S.showColl, () => { S.showColl = !S.showColl; saveS(); buildOpts(); req(); }, null, 'Show what every tile does'), ...reachChips(), chip('Set by tapping', false, () => { S.tileMode = 'collide'; saveS(); buildOpts(); req(); }));
 }
 function tileTray(w) {
   const ts = tsOf(doc); if (!ts) return;

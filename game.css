@@ -118,6 +118,18 @@ small.gHint{display:block;margin-top:5px}
 /* ---------- sounds ---------- */
 .gHear{display:flex;gap:5px;align-items:stretch}
 .gHear .ib{height:auto;width:50px;background:var(--panel2);border-radius:12px;color:var(--acc)}
+.gNav.note b{white-space:normal}
+.gNav.bad .gIcon{box-shadow:0 0 0 2px var(--danger)}
+.gTop{display:flex;gap:12px;align-items:center;background:var(--panel2);border-radius:16px;padding:14px 12px;margin:2px 0 10px}
+.gTop b{display:block;font-size:18px}
+.gTop small{display:block;color:var(--dim);font-size:14px;line-height:1.35;margin-top:3px}
+.gTop .gIcon{width:44px;height:44px;border-radius:12px}
+.gTop.good{background:color-mix(in srgb,var(--acc) 16%,var(--panel2))}
+.gTop.good .gIcon{background:var(--acc);color:#14200a}
+.gTop.bad{background:color-mix(in srgb,var(--danger) 18%,var(--panel2))}
+.gTop.bad .gIcon{background:var(--danger);color:#fff}
+.gSpin{width:28px;height:28px;margin:8px;flex:none;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc);animation:gspin .9s linear infinite}
+@keyframes gspin{to{transform:rotate(360deg)}}
 .gHear .gNav{padding-left:14px;flex:1;min-width:0;width:auto}
 .gScreen{display:block;width:100%;position:relative;background:#14171d;border-radius:14px;overflow:hidden;padding:0}
 .gWave{display:block;width:100%;height:68px}

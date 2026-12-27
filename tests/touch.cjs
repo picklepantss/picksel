@@ -61,6 +61,11 @@ const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; co
     const lens = await p.locator('#zoomBtn').boundingBox(), lx = lens.x + 23, ly = lens.y + 23, z0 = await p.evaluate(() => view.zoom);
     await t.drag([[lx, ly], [lx, ly - 80]], { steps: 10 }); assert(await p.evaluate(() => view.zoom) > z0 * 1.8, 'dragging the lens zooms in'); await p.evaluate(() => fit());
 
+    // 8b. The small map folds away when the view rests, so its corner can be drawn in. A tap unfolds it, and the view stays.
+    await p.evaluate(() => { view.zoom = Math.ceil(stage.clientWidth / 16); view.ox = view.oy = 0; req(); }); await t.wait(120); const nav = () => p.evaluate(() => { const r = $('nav').getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), Math.round(r.width), view.ox + ':' + view.oy]; });
+    const wide_ = await nav(); assert(wide_[2] > 100, 'large while the view moves ' + wide_); await t.wait(2100); const chip = await nav(); assert.equal(chip[2], 44); await clear(p); await t.tap(wide_[0] - wide_[2] / 4, wide_[1]); await t.wait(120); assert.equal((await pixels(p)).length, 1, 'where the map was, one can draw');
+    await t.tap(chip[0], chip[1]); await t.wait(150); const again = await nav(); assert(again[2] > 100 && again[3] === chip[3], 'a tap opens it and moves nothing'); await t.tap(again[0] - 30, again[1] + 30); await t.wait(150); assert.notEqual((await nav())[3], chip[3], 'then a tap in it goes there'); await p.evaluate(() => fit());
+
     // 9. Every sheet can be swiped away.
     await p.tap('#bMore'); await t.wait(300); const hd = await p.locator('#sheet header').boundingBox();
     await t.drag([[hd.x + 90, hd.y + 16], [hd.x + 90, hd.y + 190]]); await t.wait(60); assert.equal(await p.evaluate(() => $('sheet').classList.contains('show')), false);
@@ -72,5 +77,5 @@ const clear = p => p.evaluate(() => { doc.layers[0].cels[0] = null; docVer++; co
     assert.deepEqual(t.errors, []);
   } finally { await t.browser.close(); }
 
-  console.log('Exact dots, aimed fills, kept strokes, borrowed tools, one-thumb zoom, swipe-away sheets');
+  console.log('Exact dots, aimed fills, kept strokes, borrowed tools, one-thumb zoom, a map that gets out of the way, swipe-away sheets');
 })().catch(e => { console.error(e); process.exit(1); });

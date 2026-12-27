@@ -99,8 +99,8 @@ function objOpts(o) {
     if (A) o.append(chip('Behavior', false, () => openBehavior(A, doc, so.id), 'gear'), chip('Edit art', false, () => switchAsset(A.id)));
     o.append(chip('Copy', false, objDuplicate), chip('Delete', false, objDelete), chip('Flip', so.flip, () => objEdit(x => { x.flip = !x.flip; }, 'Flip object')),
       chip(so.back ? 'Behind tiles' : 'In front', so.back, () => objEdit(x => { x.back = !x.back; }, so.back ? 'In front of tiles' : 'Behind tiles')), chip('To front', false, objToFront), sep());
-  } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap to select · tap again to set it up'));
-  o.append(chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }),
+  } else o.append(h('span', { class: 'chip note' }, stampSource ? 'Tap the room to place it' : 'Tap twice to set it up'));
+  o.append(...reachChips(), chip('Snap to tiles', S.objGrid, () => { S.objGrid = !S.objGrid; saveS(); buildOpts(); }),
     chip('Move backdrops', S.moveBackdrop, () => { S.moveBackdrop = !S.moveBackdrop; stampSource = objSel = null; saveS(); buildOpts(); buildPalette(); req(); }));
 }
 // Everything you can put in a room, ready to stamp.

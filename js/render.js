@@ -112,7 +112,7 @@ function render() {
   else if (sel) drawMaskOutline(sel.mask, doc.w, doc.h, 0, 0, sel);
   drawExtras(ctx);
   drawSnapHint(ctx);
-  drawCollision(ctx);
+  drawCollision(ctx); drawReach(ctx);
   drawTerrainMarks(ctx);
   drawObjSel(ctx);
   drawLint(ctx);

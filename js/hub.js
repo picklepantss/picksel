@@ -11,7 +11,7 @@ function card(a, fn) {
 }
 function hubSheet(b) {
   const rooms = roomsOf(), things = project.assets.filter(a => a.kind === 'sprite'), sets = project.assets.filter(a => a.kind === 'tileset'), open = a => { if (a === doc) return closeSheet(); studioJump(a, a.kind === 'map' ? (['tiles', 'objects'].includes(S.tool) ? S.tool : 'objects') : ['tiles', 'objects'].includes(S.tool) ? 'pencil' : null); };
-  b.append(h('div', { class: 'gNow' }, h('span', { class: 'pic' }, assetThumb(doc, 46)), h('div', { class: 't' }, h('b', {}, doc.name), h('small', {}, kindName(doc) + ' · ' + sizeText(doc))), h('button', { type: 'button', class: 'ib', 'aria-label': 'More about ' + doc.name, html: I('dots'), onclick: () => assetMenu(doc) })),
+  b.append(h('div', { class: 'gNow' }, h('span', { class: 'pic' }, doc.kind === 'map' ? roomThumb(doc, 58, 54) : assetThumb(doc, 46)), h('div', { class: 't' }, h('b', {}, doc.name), h('small', {}, kindName(doc) + ' · ' + sizeText(doc))), h('button', { type: 'button', class: 'ib', 'aria-label': 'More about ' + doc.name, html: I('dots'), onclick: () => assetMenu(doc) })),
     h('div', { class: 'gRow' }, doc.kind === 'map' ? [btn('Room settings', () => openRoomSet(doc), '', 'gear'), btn('Tiles', () => studioJump(doc, 'tiles'), '', 'tiles'), btn('Things', () => studioJump(doc, 'objects'), '', 'objects')]
       : doc.kind === 'tileset' ? [btn('New ground', () => { closeSheet(); newTerrain(doc); }, '', 'plus'), btn('Size', () => { closeSheet(); resizeTileset(); }, '', 'tiles')] : [btn('Behavior', () => openBehavior(doc), '', 'gear'), btn('Light', () => { closeSheet(); openLight(); }, '', 'shade'), btn('Scene', () => { closeSheet(); openScene(); }, '', 'room')]));
   b.append(h('div', { class: 'gRow' }, rooms.length ? btn('Play from the start', () => openPlay('start'), 'pri', 'play') : btn('Make a room to play in', () => newRoomDialog(), 'pri', 'room'), rooms.length ? btn('Share', openShare, '', 'share') : null));
@@ -19,7 +19,7 @@ function hubSheet(b) {
   b.append(h('h4', {}, 'Things'), h('div', { class: 'gCards' }, things.map(a => card(a, open)), plusCard('New thing', newThing)));
   b.append(h('h4', {}, 'Tiles'), h('div', { class: 'gCards' }, sets.map(a => card(a, open)), plusCard('New tiles', newTilesDialog)));
   b.append(h('div', { class: 'gList' }, navRow('music', 'Sound and music', [songsOf().length ? `${songsOf().length} tune${songsOf().length > 1 ? 's' : ''}` : '', soundsOf().length ? `${soundsOf().length} sound${soundsOf().length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || 'Tunes, effects, what plays when', openSounds),
-    navRow('rules', 'Game settings', 'Title, lives, counters, rules, endings', openGame), navRow('menu', 'Files and projects', 'New, import, export, backups', () => openSheet('file', 'Picksel  v' + VERSION, fileSheet))));
+    rooms.length ? navRow('goal', 'Check the game', 'Can it be won? Is everything in reach?', openCheck) : null, navRow('rules', 'Game settings', 'Title, lives, counters, rules, endings', openGame), navRow('menu', 'Files and projects', 'New, import, export, backups', () => openSheet('file', 'Picksel  v' + VERSION, fileSheet))));
 }
 const plusCard = (label, fn) => h('button', { type: 'button', class: 'gCard plus', 'aria-label': label, onclick: fn }, h('span', { class: 'pic', html: I('plus') }), h('b', {}, label));
 
@@ -84,7 +84,7 @@ function newRoomDialog(fresh = false) {
     const ok = async () => {
       const [c, r] = st.size === 'same' ? [last.cols, last.rows] : st.size === 'own' ? [st.cols, st.rows] : st.size.split('x').map(Number), had = assetById(st.tiles), t = had ? had.tile.w : last ? last.tile.w : 16; if (c * t > 4096 || r * t > 4096) return toast('Too large (max 4096 px)');
       if (fresh) { if (!await saveBeforeSwitch()) return; if (run) closePlay(); blankProject('My game', st.view); } let ts = fresh ? null : had; if (!ts) { ts = mkTileset(sets.some(s => s.name === 'Ground') ? st.tiles + ' tiles' : 'Ground', t, [...new Set(st.view === 'top' ? [st.tiles, 'Path', 'Water'] : [st.tiles])]); project.assets.push(ts); }
-      const a = mkRoom(name.value.trim() || 'Room', ts, c, r, st.view), g = terrainsOf(ts)[0]; close(a); if (fresh) { project.assets.unshift(a); project.active = a.id; doc = a; setupDoc(); scheduleSave(); } else addAssets(had ? [a] : [ts, a], a);
+      const a = mkRoom(name.value.trim() || 'Room', ts, c, r, st.view), g = terrainsOf(ts)[0], like = had && roomsOf().findLast(q => q.tilesetId === ts.id && seenFrom(q) === st.view), sky = like ? roomSet(like).sky : had || !GROUNDS[st.tiles] ? '' : hex(nearest(fromHex(GROUNDS[st.tiles].behind[st.view === 'top' ? 1 : 0]), project.palette.filter(c => A(c) === 255))); if (sky) a.game = { ...a.game, sky }; close(a); if (fresh) { project.assets.unshift(a); project.active = a.id; doc = a; setupDoc(); scheduleSave(); } else addAssets(had ? [a] : [ts, a], a);
       closeSheet(); S.tileMode = 'paint'; S.tileIdx = g ? TERR + g.t : 0; setTool('tiles'); homeView(); toast(g ? 'Drag to paint ground · ▶ to walk on it' : 'Pick a tile below and paint the room');
     };
     box.append(h('h3', {}, 'New room'), field('Name', name), more, h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn pri', onclick: ok }, 'Create')));

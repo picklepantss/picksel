@@ -2,7 +2,7 @@
 // A new version is fetched whole and beside the old one, so it is never half old and half new. It takes over when the page asks, or once the app was closed.
 const VERSION = '2.2.0', CACHE = 'picksel-v' + VERSION;
 const FILES = ['./', 'index.html', 'play.html', 'phone.css', 'scene.css', 'game.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'street.png',
-  ...'formats core render tools history color assist worlds terrain objects extra snap nav input ui touch panels io animation street synth engine codec game pack parts behavior hub audio share keep starters play light studio house skyline stage scene main'.split(' ').map(f => 'js/' + f + '.js')];
+  ...'formats core render tools history color assist worlds terrain objects extra snap nav input ui touch panels io animation street synth engine codec game pack parts behavior hub reach check audio share keep starters play light studio house skyline stage scene main'.split(' ').map(f => 'js/' + f + '.js')];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => { if (!self.registration.active) return self.skipWaiting(); })));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('picksel-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('message', e => { if (e.data === 'now') self.skipWaiting(); if (e.data === 'version' && e.ports[0]) e.ports[0].postMessage(VERSION); });

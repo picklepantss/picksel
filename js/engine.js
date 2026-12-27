@@ -99,9 +99,9 @@ function pickselEngine() {
       if (y + e.h > RH) return side && pit ? false : !(me && X.d != null);
       return false;
     }
-    function blocked(e, x, y) { // would it be inside something hard there?
+    function blocked(e, x, y) { // would it be inside something hard there? What is solid in the top row goes on upward, so nobody walks over the wall of a level.
       if (outside(e, x, y)) return true;
-      for (let cy = Math.max(0, Math.floor(y / th)), r1 = Math.min(rows - 1, Math.floor((y + e.h - 1) / th)), c0 = Math.max(0, Math.floor(x / tw)), c1 = Math.min(cols - 1, Math.floor((x + e.w - 1) / tw)); cy <= r1; cy++)
+      for (let cy = Math.max(0, Math.floor(y / th)), r1 = Math.max(0, Math.min(rows - 1, Math.floor((y + e.h - 1) / th))), c0 = Math.max(0, Math.floor(x / tw)), c1 = Math.min(cols - 1, Math.floor((x + e.w - 1) / tw)); cy <= r1; cy++)
         for (let cx = c0; cx <= c1; cx++) if (walls[cy * cols + cx] === 1) return true;
       for (const s of hard) if (s !== e && s.hard === 1 && x < s.x + s.w && x + e.w > s.x && y < s.y + s.h && y + e.h > s.y) return s;
       return false;
@@ -317,7 +317,8 @@ function pickselEngine() {
         else { e.vy = 0; const v = (I.d - I.u) * 4.5 * U / 60; e.vx = 0; moveX(e, want * max * .5); const b = v && moveY(e, v); e.going = v || want; if (I.d && b) e.climb = 0; e.ground = false; e.air = 0; e.left = a.jumps - 1; e.dashes = 1; if (e.climb) return; }
       }
       const acc = max / (e.ground ? 5 : 8); if (!(e.lock > 0)) e.vx += clamp(want * max * (e.pushing > 0 ? .5 : 1) - e.vx, -acc, acc);
-      const grip = a.wall && !e.ground ? (blocked(e, e.x + 1, e.y) ? 1 : blocked(e, e.x - 1, e.y) ? -1 : 0) : 0; e.grip = grip && want === grip && e.vy > 0 ? grip : 0;
+      // Walls can be climbed, the edge of the room cannot, and neither can the sky above it.
+      const grip = a.wall && !e.ground && e.y + e.h > 0 ? (e.x + e.w < RW && blocked(e, e.x + 1, e.y) ? 1 : e.x > 0 && blocked(e, e.x - 1, e.y) ? -1 : 0) : 0; e.grip = grip && want === grip && e.vy > 0 ? grip : 0;
       if (e.grip) e.vy = Math.min(e.vy, 2.6 * U / 60);
       if (e.buf > 0 && a.jump > 0) {
         if (e.air <= 6) { jump(e, a.jump); puff(midX(e), e.y + e.h, 3, '#fff', .5); }

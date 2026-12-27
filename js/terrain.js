@@ -65,8 +65,8 @@ function drawTerrainMarks(ctx) { // in the tileset: which six tiles belong toget
 
 /* ---------- making ground ---------- */
 const GROUNDS = {
-  Grass: { edge: 'turf', body: 'soil', c: ['5fae4a', '8a5a3c'], solid: 1 }, Rock: { edge: 'lip', body: 'cobble', c: ['a9b4cc', '6b7690'], solid: 1 }, Brick: { edge: 'cap', body: 'brick', c: ['d8956a', 'a8553c'], solid: 1 }, Sand: { edge: 'lip', body: 'grain', c: ['f4dba0', 'dcae6c'], solid: 1 },
-  Snow: { edge: 'turf', body: 'cobble', c: ['f2f7ff', '7d90b8'], solid: 1 }, Wood: { edge: 'cap', body: 'plank', c: ['c98f56', '9a6239'], solid: 1 }, Metal: { edge: 'lip', body: 'panel', c: ['c3cede', '7a879e'], solid: 1 }, Path: { edge: 'soft', body: 'grain', c: ['d9b07a', 'c69a63'], solid: 0 }, Water: { edge: 'shore', body: 'wave', c: ['c8f0ff', '3f8fd4'], solid: 1 }, Lava: { edge: 'shore', body: 'wave', c: ['ffd34d', 'e0432f'], solid: 0, kind: 'hurt' },
+  Grass: { edge: 'turf', body: 'soil', c: ['5fae4a', '8a5a3c'], solid: 1, behind: ['0a98da', '63c74d'] }, Rock: { edge: 'lip', body: 'cobble', c: ['a9b4cc', '6b7690'], solid: 1, behind: ['262b44', '5a6988'] }, Brick: { edge: 'cap', body: 'brick', c: ['d8956a', 'a8553c'], solid: 1, behind: ['3a4466', 'c28569'] }, Sand: { edge: 'lip', body: 'grain', c: ['f4dba0', 'dcae6c'], solid: 1, behind: ['0a98da', 'ead4aa'] },
+  Snow: { edge: 'turf', body: 'cobble', c: ['f2f7ff', '7d90b8'], solid: 1, behind: ['8b9bb4', 'c0cbdc'] }, Wood: { edge: 'cap', body: 'plank', c: ['c98f56', '9a6239'], solid: 1, behind: ['3a4466', 'b86f50'] }, Metal: { edge: 'lip', body: 'panel', c: ['c3cede', '7a879e'], solid: 1, behind: ['262b44', '8b9bb4'] }, Path: { edge: 'soft', body: 'grain', c: ['d9b07a', 'c69a63'], solid: 0 }, Water: { edge: 'shore', body: 'wave', c: ['c8f0ff', '3f8fd4'], solid: 1 }, Lava: { edge: 'shore', body: 'wave', c: ['ffd34d', 'e0432f'], solid: 0, kind: 'hurt' },
 };
 const nearest = (c, list) => list.reduce((b, p) => { const d = q => (R(q) - R(c)) ** 2 * 3 + (G(q) - G(c)) ** 2 * 4 + (B(q) - B(c)) ** 2 * 2; return d(p) < d(b) ? p : b; }, list[0]);
 // Lighter and darker neighbors, taken from the project's own palette so the ground belongs to the picture.

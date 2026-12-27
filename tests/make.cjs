@@ -22,7 +22,7 @@ const { phone } = require('./phone.cjs');
 
     // things that already know what to do
     await press('#tools [data-t="objects"], #tools [aria-label^="Objects"], #tools [title^="Objects"]', 250); await shot('objects');
-    const add = async (name, spots) => { await press('#swatches [aria-label="New thing"]', 300); await press(`[aria-label="Add ${name}"]`, 300); for (const [x, y] of spots) { await tap(...await cell(x, y)); await wait(120); } };
+    const add = async (name, spots) => { await press('#swatches [aria-label="New thing"]', 300); await press(`[aria-label="Add ${name}"]`, 100); await p.waitForFunction(() => !sheetName && stampSource); await wait(200); for (const [x, y] of spots) { await tap(...await cell(x, y)); await wait(120); } };
     await add('Hero', [[1.5, floor - 1]]); await shot('hero'); await add('Coin', [[4.5, floor - .6], [7.5, floor - 3.6], [9.5, floor - .6]]); await add('Trophy', [[11, floor - 1]]); await shot('things');
     s = await state(); assert.deepEqual(s.objects.map(o => o[0]), ['Hero', 'Coin', 'Coin', 'Coin', 'Trophy']);
 

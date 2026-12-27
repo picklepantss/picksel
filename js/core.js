@@ -95,7 +95,7 @@ const S = Object.assign({
   dither: 50, shadeDir: -1, selMode: 'rect', selAdd: false, fg: pack(24, 20, 37), bg: 0xFFFFFFFF,
   onion: true, onionN: 1, grid: true, tileGrid: false, wrap: false, tiled: false, preview: false,
   cursorMode: false, penOnly: 'auto', penSeen: false, longPress: true, autoPan: true, showTimeline: false,
-  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', chain: false, nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false, hand: 'right',
+  recent: [], lastProject: null, smooth: 0, pressure: true, gradMode: 'dither', chain: false, nav: 'auto', snap: true, objGrid: false, objSrc: null, sprayDensity: 1, groupSel: {}, tileMode: 'paint', tileIdx: 0, paintTiles: true, showColl: false, showReach: false, reachBare: false, loupe: true, smartSnap: true, lint: false, toolUse: {}, brushes: [], brush: null, brushColor: true, pickLayer: false, isolate: false, hand: 'right',
 }, (() => { try { return JSON.parse(localStorage.getItem('picksel.settings') || '{}'); } catch { return {}; } })());
 let saveSTimer = 0;
 function flushSettings() {

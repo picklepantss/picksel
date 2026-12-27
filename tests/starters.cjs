@@ -20,6 +20,11 @@ const { phone } = require('./phone.cjs');
       const r = await play(which, log); if (log) { console.log(which, JSON.stringify({ ...r, notes: undefined })); r.notes.forEach(n => console.log('  ', n.join(' · '))); }
       assert.equal(r.end, 1, which + ' cannot be finished: ' + JSON.stringify(r)); done.push(`${which} in ${r.secs}s`);
     }
-    assert.deepEqual(t.errors, []); console.log('Finished by walking through them: ' + done.join(', '));
+    // The check people run on their own games agrees, and has nothing to complain about.
+    if (!only) for (const id of ['side', 'top', 'run']) {
+      const r = await p.evaluate(async id => { project = STARTERS[id][2](); doc = project.assets[0]; setupDoc(); startCheck(); for (let i = 0; i < 400 && !checked.done; i++) await new Promise(f => setTimeout(f, 50)); const n = gameNotes(checked); return { done: checked.done, late: checked.late, ends: n.ends.map(e => [e.ok, e.text, e.why]), notes: n.notes.map(n => n.text + ' ' + n.sub) }; }, id);
+      assert(r.done && !r.late && r.ends.length && r.ends.every(e => e[0]), id + ' can be won: ' + JSON.stringify(r)); assert.deepEqual(r.notes, [], id);
+    }
+    assert.deepEqual(t.errors, []); console.log('Finished by walking through them: ' + done.join(', ') + '. The check finds nothing to complain about');
   } finally { await t.browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
