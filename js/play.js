@@ -23,7 +23,7 @@ async function openPlay(how = '') {
   let pack; try { pack = buildPack(opts); } catch (e) { console.error(e); return toast(e.message || 'Could not start the game'); }
   closePlay(); closeSheet(); closeFlyout();
   run = { pack, opts, test, hidden: false, sel: null };
-  run.api = PK.mount(pack, { synth: pickselSynth, title: how === 'start', exit: 'Edit', onExit: closePlay, onPause: pausePanel, onPick() {} });
+  run.api = PK.mount(pack, { synth: pickselSynth, title: how === 'start', exit: 'Edit', onExit: closePlay, onPause: pausePanel, onResume: resumePlay, onPick() {} });
   run.api.root.style.zIndex = 18; updPlayBtn(); hush();
 }
 function repack() { // the project changed: carry the running game over to it

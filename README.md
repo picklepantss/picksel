@@ -39,6 +39,8 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 
 **Text.** Line tool → *Text*, then tap where the words go. Three sets of letters, sizes up to 16, outline, shadow or depth, any language. They stay words until you accept them: drag, tap to change, tap a color. In *Game settings* the name becomes a logo on the title screen.
 
+**Playing.** Upright or sideways, with only the buttons the game needs right now. A keyboard works too, and so does a **game controller** (Backbone, Xbox, PlayStation), from the title to the end. The touch buttons leave the picture while it is in use, in the games you share as well.
+
 **See what can be reached.** *Reach* paints where the player can get to, with the same jumps and rules as the game. **Check the game** walks through the whole game and tells you whether it can be won, and what is out of reach, never opened or missing. Each finding leads to its place.
 
 ## Made for a thumb on glass

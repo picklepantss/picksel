@@ -50,5 +50,6 @@ The tests run in Chromium with an iPhone's screen and touch, and the engine, the
 - the keyboard, the Home indicator and the back swipe of real Safari, and what happens when iOS closes the app
 - how the sounds sound through a phone's speaker. They were judged by numbers
 - from which length on a messenger cuts a link
+- game controllers in the hand. The test uses an emulated one
 
 **The next field test:** three people who have never seen Picksel, their own iPhones, and one sentence: *make a small game and send it to me*. Write down wrong taps, detours, lost work and the time until something can be played.

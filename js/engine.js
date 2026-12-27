@@ -744,7 +744,7 @@ function pickselEngine() {
     const padsOn = () => touchy && w.hero && mode === 'play' && !paused && !menu, oneTouch = () => !!(w.hero && w.abil.auto);
     function layout() {
       W = root.clientWidth; H = root.clientHeight; if (!W || !H) return; dpr = window.devicePixelRatio || 1; portrait = H > W * 1.05; const q = getComputedStyle(probe); inset = { t: parseFloat(q.paddingTop) || 0, r: parseFloat(q.paddingRight) || 0, b: parseFloat(q.paddingBottom) || 0, l: parseFloat(q.paddingLeft) || 0 };
-      const padH = portrait && touchy && w.hero && !oneTouch() ? clamp(Math.round(H * .25), 168, 236) + inset.b : 0; areaH = H - padH; const R = w.R || { w: 16, h: 16 }, pw = W * dpr, ph = areaH * dpr, z = { near: 1.35, far: .72 }[pack.zoom] || 1, t = w.U;
+      const padH = portrait && touchy && w.hero && !oneTouch() && mode !== 'title' ? clamp(Math.round(H * .25), 168, 236) + inset.b : 0; areaH = H - padH; const R = w.R || { w: 16, h: 16 }, pw = W * dpr, ph = areaH * dpr, z = { near: 1.35, far: .72 }[pack.zoom] || 1, t = w.U;
       const whole = Math.min(pw / R.w, ph / R.h), nice = Math.min(pw / (12 * t), ph / (9.5 * t)) * z, most = Math.min(pw / (9.5 * t), ph / (7.6 * t)) * Math.max(1, z), fill = Math.max(pw / R.w, ph / R.h);
       s = Math.max(1, Math.floor(whole >= nice * .97 ? whole : clamp(Math.max(nice, fill), 1, Math.max(1, most)) + .02)); vw = Math.ceil(pw / s); vh = Math.ceil(ph / s);
       u = Math.max(1, Math.round(dpr * 1.7), Math.floor(Math.min(pw / 330, H * dpr / 250))); if (pw / u < 170) u = Math.max(1, Math.floor(pw / 170)); uw = Math.ceil(pw / u); uh = Math.ceil(H * dpr / u);
@@ -783,7 +783,7 @@ function pickselEngine() {
     }
     const press = (id, k) => { held.set(id, k); if (k) tapped.add(k); lit(); }, lit = () => { const on = new Set(held.values()); btns.forEach((b, i) => b.classList.toggle('on', !!spots[i] && on.has(spots[i].k))); };
     root.addEventListener('pointerdown', e => {
-      if (e.target.closest('button')) return; e.preventDefault(); if (e.pointerType === 'touch' && !touchy) { touchy = true; layout(); } snd.unlock(); const [x, y] = local(e);
+      if (e.target.closest('button')) return; e.preventDefault(); if (e.pointerType === 'touch' && !touchy) { touchy = true; padded = ''; layout(); } snd.unlock(); const [x, y] = local(e);
       if (menu) { menuDown(x, y); return; } if (paused) { if (opt.onPick) opt.onPick(pick(x, y), x, y); return; } if (mode !== 'play') return;
       if (w.say) { const o = optionAt(x, y); if (o >= 0) pickNow = o; else tapNow = true; return; }
       try { root.setPointerCapture(e.pointerId); } catch {}
@@ -806,16 +806,26 @@ function pickselEngine() {
     const KEYS = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', Space: 'a', KeyZ: 'a', KeyK: 'a', KeyX: 'b', KeyJ: 'b', Enter: 'b', KeyC: 'c', KeyL: 'c', ShiftLeft: 'c' };
     function onKey(e) {
       if (dead || (e.target && e.target.matches && e.target.matches('input,textarea,select'))) return; const k = KEYS[e.code], downNow = e.type === 'keydown';
-      if (opt.keys === false && paused) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (downNow && !e.repeat) { if (paused) { if (!opt.onPause) pause(false); } else pause(true); } e.preventDefault(); e.stopImmediatePropagation(); return; } if (!k) return; e.preventDefault(); e.stopImmediatePropagation(); snd.unlock(); if (touchy && downNow) { touchy = false; layout(); }
+      if (opt.keys === false && paused) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (downNow && !e.repeat) { if (paused) { if (!opt.onPause) pause(false); } else pause(true); } e.preventDefault(); e.stopImmediatePropagation(); return; } if (!k) return; e.preventDefault(); e.stopImmediatePropagation(); snd.unlock(); if (downNow && (touchy || padded)) { touchy = false; padded = ''; layout(); }
       if (downNow && !e.repeat) { if (menu) { menuKey(k); return; } keys.add(e.code); tapped.add(k); } else if (!downNow) keys.delete(e.code);
     }
     const onBlur = () => { keys.clear(); held.clear(); stick = hand = null; lit(); }, onHide = () => { if (doc.hidden) { onBlur(); snd.pause(true); if (mode === 'play' && !menu && !paused) pause(true); } else { snd.pause(false); last = 0; } };
     window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKey, true); window.addEventListener('blur', onBlur); doc.addEventListener('visibilitychange', onHide);
     const sizer = new ResizeObserver(layout); sizer.observe(root);
-    let gpWas = {};
+    // A controller works wherever a finger does, from the title to the end. While it is in use, the touch buttons leave the picture.
+    let gp = {}, padded = ''; const mute = new Set(), coarse = touchy;
+    function readPad() {
+      let list = []; try { list = [...navigator.getGamepads()].filter(g => g && g.connected); } catch {} // some sites that show games forbid it
+      const q = {}; let name = ''; for (const g of list) { const b = i => !!(g.buttons[i] && g.buttons[i].pressed), x = g.axes[0] || 0, y = g.axes[1] || 0, on = { l: b(14) || x < -.4, r: b(15) || x > .4, u: b(12) || y < -.5, d: b(13) || y > .5, a: b(0), b: b(1) || b(2), c: b(3) || b(5) || b(7), go: b(9), no: b(1) }; for (const k in on) if (on[k]) { q[k] = 1; name = g.id || ' '; } }
+      const fresh = Object.keys(q).filter(k => !gp[k]); gp = q; for (const k of mute) if (!q[k]) mute.delete(k);
+      if (padded && !list.length) { padded = ''; touchy = coarse; layout(); if (!menu && !paused) pause(true); return; } // its battery ran out
+      if (!fresh.length) return; if (touchy || !padded) { padded = /054c|dual ?(sense|shock)|playstation/i.test(name) ? 'Cross' : 'A'; touchy = false; layout(); }
+      if (fresh.includes('go')) { if (menu && mode !== 'play') menuKey('a'); else if (!paused) pause(true); else if (opt.onResume) opt.onResume(); else if (!opt.onPause) pause(false); }
+      else if (menu) { if (fresh.includes('no') && mode === 'play') pause(false); else for (const k of fresh) if (menu) menuKey(k); } else return; for (const k of fresh) mute.add(k); // what chose something in a menu does not also jump
+    }
     function input() {
       const I = { l: 0, r: 0, u: 0, d: 0, a: 0, b: 0, c: 0, pick: -1 }; if (stick) for (const k of 'lrud') if (stick[k]) I[k] = 1; for (const k of held.values()) if (k) I[k] = 1; for (const c of keys) I[KEYS[c]] = 1; for (const k of tapped) I[k] = 1; tapped.clear();
-      const pads_ = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of pads_) if (g && g.connected) { const b = i => g.buttons[i] && g.buttons[i].pressed, x = g.axes[0] || 0, y = g.axes[1] || 0; if (b(14) || x < -.4) I.l = 1; if (b(15) || x > .4) I.r = 1; if (b(12) || y < -.5) I.u = 1; if (b(13) || y > .5) I.d = 1; if (b(0)) I.a = 1; if (b(2) || b(1)) I.b = 1; if (b(3) || b(5) || b(7)) I.c = 1; if (b(9) && !gpWas[9]) pause(true); gpWas = { 9: b(9) }; }
+      for (const k in gp) if (I[k] === 0 && !mute.has(k)) I[k] = 1;
       if (I.l && I.r) I.l = I.r = 0; I.tap = tapNow; I.pick = pickNow; tapNow = false; pickNow = -1; return I;
     }
 
@@ -886,9 +896,9 @@ function pickselEngine() {
       let x = px(Math.max(inset.l, 10)), y = px(inset.t + 12); if (w.hero && pack.hearts !== 0) { for (let i = 0; i < w.max; i++) heart(g, x + (i % 10) * 9, y + (i / 10 | 0) * 9, i < w.hearts); y += 9 * Math.ceil(w.max / 10) + 3; } if (w.lives > 0) { const sp = w.hero && pack.sprites[w.hero.s]; let X = x; if (sp && sp.px) { const [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], a = Math.min(11, bw), b = Math.min(11, bh); g.drawImage(picture(pack, sp), bx + (bw - a >> 1), by, a, b, x, y - 2, a, b); X += a + 3; } text(g, (X > x ? '' : 'x') + w.lives, X, y, '#fff', { edge: BLACK }); y += 13; } // the player's face and how often they can still try
       (pack.vars || []).forEach((v, i) => { if (!v.show || (v.show === 'some' && !w.vars[i])) return; const sp = pack.sprites[v.icon], of = v.of > 0 ? v.of : w.collect && !w.asked[i] && w.total[i] > 1 ? w.total[i] : 0, n = w.vars[i] + (of ? '/' + of : ''); let X = x; if (sp) X += icon(g, sp, x, y - 1, 10) + 3; else X += text(g, v.name, x, y, '#fff', { edge: BLACK }) + 4; text(g, n, X, y, '#fff', { edge: BLACK }); y += 13; });
       if (pack.clock) text(g, clock(w.time), Math.round(uw / 2), px(inset.t + 12), '#fff', { edge: BLACK, mid: 1 });
-      if (w.near && !w.say && !touchy) { const e = w.near, q = w.part(e), X = (q.x + q.w / 2 - cam.rx) * s / u, Y = ((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, '↑ ' + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
+      if (w.near && !w.say && !touchy) { const e = w.near, q = w.part(e), X = (q.x + q.w / 2 - cam.rx) * s / u, Y = ((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u - 14 - (w.t >> 4) % 2; text(g, (w.side ? '↑ ' : (padded || 'Space') + ': ') + w.label(e), Math.round(X), Math.round(Y), '#fff', { edge: BLACK, mid: 1 }); }
       if (w.near && touchy && !w.say) { const e = w.near, q = w.part(e), X = Math.round((q.x + q.w / 2 - cam.rx) * s / u), Y = Math.round(((e.p.area ? q.y : w.at(e)[1]) - cam.ry) * s / u) - 10 - (w.t >> 4) % 2; g.fillStyle = BLACK; g.fillRect(X - 6, Y - 5, 13, 9); g.fillRect(X - 2, Y + 4, 5, 3); g.fillStyle = ui.hi; g.fillRect(X - 5, Y - 4, 11, 7); g.fillRect(X - 1, Y + 3, 3, 2); g.fillStyle = BLACK; for (const i of [-3, 0, 3]) g.fillRect(X + i, Y - 1, 1, 1); }
-      if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const t = oneTouch() ? (touchy ? 'Tap to jump' : 'Space or click to jump') : !touchy && w.time > 20 ? (w.side ? '← → move   Space jump' : 'Arrows move   Space ' + (w.abil.attack ? 'hit' : 'use')) : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
+      if (helped < 200 && w.time < 420 && mode === 'play' && !w.say) { const key = padded || 'Space', t = oneTouch() ? (touchy ? 'Tap to jump' : padded ? key + ' to jump' : 'Space or click to jump') : !touchy && w.time > 20 ? (padded ? key + ': ' : (w.side ? '← → move   ' : 'Arrows move   ') + key + ' ') + (w.side ? 'jump' : w.abil.attack ? 'hit' : 'use') : ''; if (t && !w.hero) return; if (t) text(g, t, Math.round(uw / 2), px(areaH) - 20, '#fff', { edge: BLACK, mid: 1 }); }
     }
     const clock = n => { const q = Math.floor(n / 60); return Math.floor(q / 60) + ':' + String(q % 60).padStart(2, '0'); };
     function sayBox() { const x = Math.max(4, px(portrait ? 6 : inset.l + 8)), full = uw - x - Math.max(4, px(portrait ? 6 : inset.r + 8)), a = Math.min(full, 280), bx = x + Math.round((full - a) / 2), face = 34; return { x: bx, w: a, tw: a - 16 - face, face, h: 48 }; }
@@ -900,8 +910,8 @@ function pickselEngine() {
       if (full && !opts && (w.t >> 4) % 2 === 0) text(g, '↓', B.x + B.w - 11, y + B.h - 11, ui.hi); if (opts) opts.forEach((o, i) => { const Y = y + B.h + 2 + i * (rowH + 2); panel(g, B.x, Y, B.w, rowH, i === q.sel && !touchy ? ui.hi : ui.bg); text(g, o.t, B.x + 10, Y + Math.round((rowH - 7) / 2), i === q.sel && !touchy ? ui.bg : ui.fg); optRects.push([B.x, Y, B.w, rowH]); });
     }
     const mixDark = '#00000038';
-    function menuDown(x, y) { if (menu.t < 8) return; const X = px(x), Y = px(y), i = (menu.hits || []).findIndex(r => X >= r[0] && Y >= r[1] && X < r[0] + r[2] && Y < r[1] + r[3]); if (i >= 0) choose(i); else if (menu.any) choose(0); }
-    function menuKey(k) { if (k === 'u' || k === 'd') { menu.sel = (menu.sel + (k === 'u' ? menu.rows.length - 1 : 1)) % menu.rows.length; snd.play('blip'); } else if (k === 'a' || k === 'b') choose(menu.sel); }
+    function menuDown(x, y) { if ((menu.t || 0) < 8) return; const X = px(x), Y = px(y), i = (menu.hits || []).findIndex(r => X >= r[0] && Y >= r[1] && X < r[0] + r[2] && Y < r[1] + r[3]); if (i >= 0) choose(i); else if (menu.any) choose(0); }
+    function menuKey(k) { if ((menu.t || 0) < (mode === 'end' ? 36 : 12) && k !== 'u' && k !== 'd') return; /* pressed for the game that just ended */ if (k === 'u' || k === 'd') { menu.sel = (menu.sel + (k === 'u' ? menu.rows.length - 1 : 1)) % menu.rows.length; snd.play('blip'); } else if (k === 'a' || k === 'b') choose(menu.sel); }
     function choose(i) { const r = menu.rows[i]; if (!r) return; snd.play('blip'); r[1](); }
     function menuDraw(g) {
       menu.t = (menu.t || 0) + 1; g.fillStyle = menu.dim || '#0009'; g.fillRect(0, 0, uw, uh); const mid = Math.round(uw / 2), rowH = Math.max(18, px(48)), title = menu.title || ''; let k = clamp(Math.floor((uw - 24) / Math.max(1, Math.max(...title.split(' ').map(measure), measure(title) / 2.2))), 1, menu.big ? 4 : 2); const art = menu.art && pack.sprites[menu.art[0]]; const lines = title ? wrapK(title, uw - 20, k) : [];
@@ -921,7 +931,7 @@ function pickselEngine() {
     const toggles = () => [[() => 'Sound: ' + (snd.sfx ? 'on' : 'off'), () => snd.set('sfx', !snd.sfx)], ...(pack.songs && pack.songs.length ? [[() => 'Music: ' + (snd.music ? 'on' : 'off'), () => snd.set('music', !snd.music)]] : [])];
     const setMenu = m => { menu = m; if (m) m.sel = 0; onBlur(); pauseBtn.style.display = m || mode !== 'play' ? 'none' : ''; layout(); };
     const begin = data => { w = fresh(); prep(); if (data) w.load(data); mode = 'play'; paused = false; setMenu(null); flush(); };
-    function title() { mode = 'title'; const d = stored(); setMenu({ big: 1, title: pack.title || pack.name, sub: pack.sub || '', art: pack.art, dim: '#0007', any: !d, rows: d ? [['Continue', () => begin(d)], ['New game', () => begin()]] : [[touchy ? 'Tap to play' : 'Press Space', () => begin()]] }); }
+    function title() { mode = 'title'; const d = stored(); setMenu({ big: 1, title: pack.title || pack.name, sub: pack.sub || '', art: pack.art, dim: '#0007', any: !d, rows: d ? [['Continue', () => begin(d)], ['New game', () => begin()]] : [[() => padded ? 'Press ' + padded : touchy ? 'Tap to play' : 'Press Space', () => begin()]] }); }
     function finish(won) {
       mode = 'end'; if (opt.save && won) try { localStorage.removeItem(saveKey); } catch {} const some = (pack.vars || []).map((v, i) => v.show && w.vars[i] ? v.name + ' ' + w.vars[i] : '').filter(Boolean);
       setMenu({ big: 1, title: won ? pack.won || 'You did it!' : pack.lost || 'Game over', sub: won ? ['Time ' + clock(w.time), ...some].join('  ·  ').replace(/·/g, '•') : '', rows: [...(won ? [] : stored() ? [['Continue', () => begin(stored())]] : []), ['Play again', () => begin()], ...(opt.onExit ? [[opt.exit || 'Back', () => opt.onExit()]] : [])] }); if (opt.onEnd) opt.onEnd(won);
@@ -934,7 +944,7 @@ function pickselEngine() {
     function prep() { w.usables = pack.sprites.some(q => q.role && /talk|door|switch/.test(q.role.k)) || pack.sprites.some(q => (q.rules || []).some(r => r.on && r.on.e === 'use')); w.ladders = pack.tilesets.some(t => (t.props || []).some(k => k > 3)); }
     let roomWas = -1, sizeWas = 0;
     function frame(t) {
-      raf = requestAnimationFrame(frame); if (dead) return; if (!W || !H) { last = 0; return; } let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60;
+      raf = requestAnimationFrame(frame); if (dead) return; if (!W || !H) { last = 0; return; } let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60; readPad(); if (dead) return;
       if (mode === 'play' && !paused) { acc += dt; let n = 0; while (acc >= 1000 / 60 - .01 && n++ < 6) { w.step(input()); acc -= 1000 / 60; flush(); } if (n > 5) acc = 0; }
       if (w.room !== roomWas || w.U !== sizeWas) { roomWas = w.room; sizeWas = w.U; cam.snap = true; cam.free = null; layout(); } if (padsOn() && sig() !== padSig) place(); paint(); overlay(); if (mode === 'play' && w.state !== 'play' && w.end > (w.state === 'won' ? 50 : 40)) finish(w.state === 'won');
     }
