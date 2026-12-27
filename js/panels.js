@@ -122,17 +122,17 @@ function refEdit(label, ref) { const before = doc.ref && { ...doc.ref }; doc.ref
 function fileSheet(b) {
   b.append(h('div', { class: 'gRow' }, btn('New', () => pushSheet('start', 'Start something', startSheet), 'pri', 'plus'), btn('Open a file', () => pickFile('', importFile)), btn('Rename', renameDoc)));
   b.append(h('h4', {}, 'Your projects, on this device'));
-  const grid = h('div', { class: 'projects' }, 'Loading…'); b.append(grid);
-  DB.allMeta().then(list => {
-    grid.innerHTML = '';
-    list.sort((a, b) => b.updated - a.updated).forEach(m => {
+  const grid = h('div', { class: 'projects' }, 'Loading…'); b.append(grid); let seen = '';
+  const show = list => {
+    const key = JSON.stringify(list.sort((a, b) => b.updated - a.updated)); if (key === seen) return; seen = key; grid.innerHTML = '';
+    list.forEach(m => {
       const card = h('div', { class: 'proj' + (m.id === project.id ? ' cur' : ''), role: 'button', tabindex: '0', 'aria-label': m.name }, h('img', { src: m.thumb || '', alt: '' }), h('div', {}, m.name), h('small', { style: 'color:var(--dim)' }, m.assets > 1 ? `${m.assets} assets` : `${m.w}×${m.h}${m.frames > 1 ? ' · ' + m.frames + 'f' : ''}`));
       longPress(card, () => projectMenu(m), () => { if (m.id !== project.id) openProject(m.id); else closeSheet(); });
       grid.append(card);
     });
     if (!list.length) grid.append('No saved projects yet');
-  }).catch(() => { grid.textContent = 'Storage unavailable'; });
-  b.append(h('div', { class: 'gList' }, roomsOf().length ? navRow('share', 'Share the game', 'A link that plays, itch.io, one file', openShare) : null, navRow('more', 'Export ' + doc.name, 'PNG, GIF, Aseprite, Godot', () => pushSheet('export', 'Export ' + doc.name, exportSheet)), navRow('layers', 'Save the project as a file', 'Everything in one .picksel, opens on any device', exportProject), navRow('undo', 'History', 'Every step, also the ones you undid', () => pushSheet('history', 'History', historySheet)), ...keepRows()));
+  }; if (DB.shelf) show([...DB.shelf.values()]); DB.allMeta().then(show).catch(() => { grid.textContent = 'Storage unavailable'; });
+  b.append(h('div', { class: 'gList' }, roomsOf().length ? navRow('share', 'Share the game', 'A link that plays, itch.io, one file', openShare) : null, navRow('more', 'Export ' + doc.name, 'PNG, GIF, Aseprite, Godot', () => pushSheet('export', 'Export ' + doc.name, exportSheet)), navRow('layers', 'Save the project as a file', 'Everything in one .picksel, opens on any device', madeFile(exportProject)), navRow('undo', 'History', 'Every step, also the ones you undid', () => pushSheet('history', 'History', historySheet)), ...keepRows()));
   b.append(h('div', { class: 'item gGap' }, h('div', { class: 't', style: 'white-space:normal' }, 'Picksel ' + VERSION, h('small', {}, WHATS_NEW)), h('button', { class: 'btn', onclick: () => checkForUpdate(true) }, 'Check')));
 }
 function exportSheet(b) {
@@ -145,7 +145,7 @@ function exportSheet(b) {
     exportItem('Godot TileSet', 'Tile atlas PNG + .tres using your tile size (with collision)', exportTileset),
     exportItem('Picksel project', '.picksel backup — everything, reopen on any device', exportProject)));
 }
-const exportItem = (title, sub, fn) => { const it = h('div', { class: 'item', style: 'cursor:pointer' }, h('div', { class: 't' }, title, h('small', {}, sub))); it.onclick = fn; return it; };
+const exportItem = (title, sub, fn) => { const it = h('div', { class: 'item', role: 'button', tabindex: '0', style: 'cursor:pointer' }, h('div', { class: 't' }, title, h('small', {}, sub))); it.onclick = madeFile(fn); return it; };
 function projectMenu(m) {
   menu(m.name, [
     { label: 'Open', fn: () => openProject(m.id) },

@@ -31,6 +31,7 @@
 .sheet header h3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gHint{color:var(--dim);font-size:13px;line-height:1.35}
 p.gHint{margin:4px 2px 8px}
+.gSame{display:grid}.gSame>*{grid-area:1/1}.gSame>:last-child{visibility:hidden}
 small.gHint{display:block;margin-top:5px}
 .gGap{margin-top:10px}
 .gRow{display:flex;gap:6px;margin:8px 0}

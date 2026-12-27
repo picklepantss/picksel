@@ -112,7 +112,9 @@ A complete pixel-art game maker for the iPhone: drawing, animation, rooms, behav
 
 `node tests/run.cjs` runs everything in about a minute with [Playwright](https://playwright.dev) and Chromium (set `CHROMIUM` to the browser if needed). `node tests/run.cjs reach touch` runs only those.
 
-The tests use real touch events on emulated iPhones. They build a game from an empty project, play it to its end, fight by thumb, send it through a link, break the network and the storage, undo a hundred edits of every kind and measure every control. The engine has no screen and no clock of its own, so the same input always gives the same game: 30 small games and 30 rooms are played without a browser.
+The tests use real touch events on emulated iPhones. They build a game from an empty project, play it to its end, fight by thumb, send it through a link, break the network and the storage, undo a hundred edits of every kind, measure every control and read every exported file back pixel for pixel. The engine has no screen and no clock of its own, so the same input always gives the same game: 30 small games and 30 rooms are played without a browser.
+
+Safari may change every color slightly when a page reads its own canvas, as a protection against tracking. Art therefore never passes through a canvas readback: PNG and GIF are read and written by Picksel itself. `LIES=1 node tests/run.cjs` runs all tests in a browser that falsifies what is read.
 
 Two longer checks run on their own, a few minutes each. `node tests/long/press.cjs` presses every kind of control on every page and in every box: nothing may fail, change without a step, or come back different after Undo and Redo. `node tests/long/monkey.cjs` lets random fingers loose on all screens at once and prints the seed of every run, so a fault can be repeated.
 

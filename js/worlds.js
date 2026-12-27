@@ -152,12 +152,12 @@ async function exportRoom() {
   const tsName = safeName(ts.name), roomName = safeName(doc.name), te = new TextEncoder();
   const cells = []; for (let cy = 0; cy < doc.rows; cy++) for (let cx = 0; cx < doc.cols; cx++) { const t = T[cy * doc.cols + cx]; if (t >= 0) cells.push([cx, cy, t % cols, Math.floor(t / cols)]); }
   const files = [
-    { name: tsName + '.png', data: await blobBytes(await canvasBlob(arrToCanvas(arr, E.w, E.h))) },
+    { name: tsName + '.png', data: await Formats.png(arr, E.w, E.h) },
     { name: tsName + '.tres', data: te.encode(Formats.godotTileSet(dir + tsName + '.png', ts.tile.w, ts.tile.h, coords, solidOf)) },
   ];
   const ob = await objExportFiles(dir);
   files.push(...ob.files,
     { name: roomName + '.tscn', data: te.encode(Formats.godotRoom(dir + tsName + '.tres', roomName, cells, ob.nodes)) },
-    { name: roomName + '_preview.png', data: await blobBytes(await canvasBlob(arrToCanvas(composite(0, { float: false }), doc.w, doc.h))) });
+    { name: roomName + '_preview.png', data: await Formats.png(composite(0, { float: false }), doc.w, doc.h) });
   deliver(Formats.zip(files), roomName + '_godot.zip');
 }

@@ -3,6 +3,7 @@
 /* ---------------- storage ---------------- */
 const DB = {
   db: null,
+  shelf: null, // the projects as last seen: a page shows them at once, and nothing moves under the finger
   open() {
     if (this.db) return Promise.resolve(this.db);
     // Safari sometimes never answers the first request after a start. Ask once more before giving up.
@@ -33,12 +34,12 @@ const DB = {
   put(d, thumb, when) {
     const a = d.assets ? (d.assets.find(x => x.id === d.active) || d.assets[0]) : d;
     const meta = { id: d.id, name: d.name, w: a.w, h: a.h, frames: a.frames.length, assets: d.assets ? d.assets.length : 1, updated: when || Date.now(), thumb: thumb || '' };
-    return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').put(d); t.objectStore('meta').put(meta); });
+    return this.run(['projects', 'meta'], 'readwrite', t => { t.objectStore('projects').put(d); t.objectStore('meta').put(meta); }).then(() => { if (this.shelf) this.shelf.set(d.id, meta); });
   },
-  del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); }); },
+  del(id) { return this.run(['projects', 'meta', 'history'], 'readwrite', t => { t.objectStore('projects').delete(id); t.objectStore('meta').delete(id); t.objectStore('history').delete(id); }).then(() => { if (this.shelf) this.shelf.delete(id); }); },
   putHist(id, hist) { return this.run(['history'], 'readwrite', t => { t.objectStore('history').put(hist, id); }); },
   getHist(id) { return this.run(['history'], 'readonly', t => t.objectStore('history').get(id)); },
-  allMeta() { return this.run(['meta'], 'readonly', t => t.objectStore('meta').getAll()); },
+  allMeta() { return this.run(['meta'], 'readonly', t => t.objectStore('meta').getAll()).then(l => { this.shelf = new Map(l.map(m => [m.id, m])); return l; }); },
 };
 let saveT = 0, activeSave = null;
 function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(() => saveNow(), 1500); }
@@ -177,6 +178,8 @@ function backInRoom(a) {
   const o = objsOf(doc).findLast(o => o.src === a.id); if (o) objSel = o.id; else if (!usesOf(a.id) && !isEmpty(firstLook(a))) { stampSource = S.objSrc = a.id; toast('Tap to place ' + a.name); } else return; buildPalette(); buildOpts(); req();
 }
 const addAsset = (a, label) => addAssets([a], a, label);
+// A picture comes in together with its colors, and both go again with one step back.
+function bringIn(a, cols) { let n = 0; together('Import ' + a.name, () => { if (cols.some(c => !project.palette.includes(c))) projUndo('Import colors', () => { n = mergePalette(cols); }); addAssets([a], a); }); return n ? ` · ${n} new color${n > 1 ? 's' : ''}` : ''; }
 function mergePalette(cols) {
   const have = new Set(project.palette); let n = 0;
   for (const c of cols) if (!have.has(c)) { project.palette.push(c); have.add(c); n++; }
@@ -198,6 +201,20 @@ function loadImage(file) { return new Promise((res, rej) => { const u = URL.crea
 function imageArr(img, w = img.width, hh = img.height, sx = 0, sy = 0) {
   const c = document.createElement('canvas'); c.width = w; c.height = hh; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(img, sx, sy, w, hh, 0, 0, w, hh); return canvasToArr(c);
 }
+// A picture file as pixels: { w, h, frames: [{ px, dur }] }. PNG and GIF are read here and stay exactly what they are; anything else the browser has to read.
+// One that is larger than `most` comes back without frames. A room may be wider than any picture that is let in from outside.
+async function readPicture(file, most = 1 / 0) {
+  const u8 = new Uint8Array(await file.arrayBuffer()), g = Formats.readGIF(u8); if (g) return g;
+  const q = await Formats.readPNG(u8, most); if (q) return { w: q.w, h: q.h, frames: q.px ? [{ px: q.px, dur: 100 }] : [] };
+  const img = await loadImage(file); if (img.width > most || img.height > most) return { w: img.width, h: img.height, frames: [] };
+  if (canvasLies()) setTimeout(() => toast('Safari changes colors a little when it reads this kind of picture. PNG and GIF come in exactly.'), 1200); return { w: img.width, h: img.height, frames: [{ px: imageArr(img), dur: 100 }] };
+}
+// Some browsers give back slightly other colors than were drawn, to protect people from being recognized.
+let lies = null;
+function canvasLies() { if (lies == null) { const a = Uint32Array.from({ length: 64 }, (_, i) => 0xff000000 | (i * 0x3f1d2b + 0x204060) & 0xffffff); lies = !eqArr(a, canvasToArr(arrToCanvas(a, 8, 8))); } return lies; }
+// The colors to draw with, from dark to light. A photo has too many.
+const fewColors = frames => { const s = new Set(); for (const f of frames) for (const c of f.px) if (c >>> 24 === 255) { s.add(c); if (s.size > 128) return []; } return [...s].sort((a, b) => luma(a) - luma(b)); };
+const cutOut = (px, w, x, y, cw, ch) => { const o = new Uint32Array(cw * ch); for (let j = 0; j < ch; j++) o.set(px.subarray((y + j) * w + x, (y + j) * w + x + cw), j * cw); return o; };
 async function importFile(file, intoProject) {
   const name = file.name.replace(/\.[^.]+$/, ''), ext = (file.name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
   if (ext === 'aseprite' || ext === 'ase') {
@@ -206,28 +223,29 @@ async function importFile(file, intoProject) {
       layers: a.layers.map(l => ({ id: nid(), name: l.name, visible: l.visible, locked: false, opacity: l.opacity, blend: l.blend, cels: l.cels })) };
     const msg = `${a.layers.length} layer${a.layers.length > 1 ? 's' : ''}, ${a.frames.length} frame${a.frames.length > 1 ? 's' : ''}`;
     const asNew = async () => { if (!await saveBeforeSwitch()) return; doc = hydrate({ ...sprite, palette: a.palette.length ? a.palette : DEFAULT_PAL(), created: Date.now() }); setupDoc(); closeSheet(); toast('Opened ' + msg); };
-    const addIn = () => { const n = mergePalette(a.palette); addAsset(hydrateAsset(sprite)); closeSheet(); toast(`Added ${name}${n ? ` · ${n} new colors` : ''}`); };
+    const addIn = () => { const more = bringIn(hydrateAsset(sprite), a.palette); closeSheet(); toast(`Added ${name}${more}`); };
     if (intoProject) return addIn();
     return menu(`${file.name} · ${msg}`, [{ label: 'Open as new project', fn: asNew }, { label: `Add to "${project.name}"`, fn: addIn }]);
   }
   if (['gpl', 'hex', 'pal', 'txt'].includes(ext)) return importPaletteFile(file);
   if (ext === 'picksel' || ext === 'zip') return importPicksel(file);
-  const img = await loadImage(file);
-  if (img.width > 2048 || img.height > 2048) return toast('Image too large (max 2048px)');
-  const addSprite = () => { const a = mkAsset(img.width, img.height, name); a.layers[0].cels[0] = imageArr(img); addAsset(a); closeSheet(); };
+  const { w, h: hh, frames } = await readPicture(file, 2048); if (w > 2048 || hh > 2048) return toast('Image too large (max 2048px)');
+  const px = frames[0].px, many = frames.length > 1, cols = fewColors(frames);
+  const fill = a => { a.frames = frames.map(f => ({ dur: f.dur })); a.layers[0].cels = frames.map(f => f.px); return a; }, more = () => { if (many && !S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } };
+  const addSprite = () => { const c = bringIn(fill(mkAsset(w, hh, name)), cols); closeSheet(); more(); toast(`Added ${name}${c}`); };
   if (intoProject) return addSprite();
-  menu(`${file.name} · ${img.width}×${img.height}`, [
-    { label: 'Open as new project', fn: async () => { if (!await saveBeforeSwitch()) return; doc = newDoc(img.width, img.height, name); doc.layers[0].cels[0] = imageArr(img); setupDoc(); closeSheet(); } },
+  menu(`${file.name} · ${w}×${hh}${many ? ` · ${frames.length} frames` : ''}`, [
+    { label: 'Open as new project', fn: async () => { if (!await saveBeforeSwitch()) return; doc = fill(newDoc(w, hh, name, cols.length > 1 ? cols : null)); setupDoc(); closeSheet(); more(); } },
     { label: `Add as new sprite in "${project.name}"`, fn: addSprite },
-    { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length); const c = new Uint32Array(doc.w * doc.h); const a = imageArr(img); for (let y = 0; y < Math.min(img.height, doc.h); y++) for (let x = 0; x < Math.min(img.width, doc.w); x++) c[y * doc.w + x] = a[y * img.width + x]; l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
-    { label: 'Spritesheet → animated sprite', fn: async () => {
-      const guess = img.width > img.height && img.width % img.height === 0 ? img.height : 32;
-      const r = await ask('Slice spritesheet', [{ key: 'w', label: 'Frame width', type: 'number', value: guess }, { key: 'h', label: 'Frame height', type: 'number', value: img.height < guess * 2 ? img.height : guess }, { key: 'ms', label: 'Frame duration (ms)', type: 'number', value: 100 }]);
+    many ? null : { label: 'Add as new layer', fn: () => structural(() => { const l = mkLayer(name, doc.frames.length), c = new Uint32Array(doc.w * doc.h), k = Math.min(w, doc.w); for (let y = 0; y < Math.min(hh, doc.h); y++) c.set(px.subarray(y * w, y * w + k), y * doc.w); l.cels[cur.frame] = c; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }, 'Import layer') },
+    many ? null : { label: 'Spritesheet → animated sprite', fn: async () => {
+      const guess = w > hh && w % hh === 0 ? hh : 32;
+      const r = await ask('Slice spritesheet', [{ key: 'w', label: 'Frame width', type: 'number', value: guess }, { key: 'h', label: 'Frame height', type: 'number', value: hh < guess * 2 ? hh : guess }, { key: 'ms', label: 'Frame duration (ms)', type: 'number', value: 100 }]);
       if (!r || r.w < 1 || r.h < 1) return;
-      const cols = Math.floor(img.width / r.w), rows = Math.floor(img.height / r.h); if (!cols || !rows) return toast('Frame size larger than image');
+      const nx = Math.floor(w / r.w), ny = Math.floor(hh / r.h); if (!nx || !ny) return toast('Frame size larger than image');
       const a = mkAsset(r.w, r.h, name); a.frames = []; a.layers[0].cels = [];
-      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const arr = imageArr(img, r.w, r.h, x * r.w, y * r.h); if (isEmpty(arr) && a.frames.length) continue; a.frames.push({ dur: r.ms || 100 }); a.layers[0].cels.push(arr); }
-      addAsset(a); closeSheet(); if (!S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } toast(`${a.frames.length} frames imported`);
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const c = cutOut(px, w, x * r.w, y * r.h, r.w, r.h); if (isEmpty(c) && a.frames.length) continue; a.frames.push({ dur: r.ms || 100 }); a.layers[0].cels.push(c); }
+      bringIn(a, cols); closeSheet(); if (!S.showTimeline) { S.showTimeline = true; saveS(); buildTimeline(); } toast(`${a.frames.length} frames imported`);
     } },
     { label: 'Use as reference image', fn: () => loadRef(file) },
   ]);
@@ -249,7 +267,7 @@ async function readPicksel(files, name) {
       for (const name of l.cels) {
         const u8 = name && files[name]; if (!u8) { cels.push(null); continue; }
         if (name.endsWith('.rgba')) { cels.push(new Uint32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + A.w * A.h * 4))); continue; }
-        const bmp = await createImageBitmap(new Blob([u8], { type: 'image/png' })), c = document.createElement('canvas'); c.width = A.w; c.height = A.h; c.getContext('2d').drawImage(bmp, 0, 0); cels.push(canvasToArr(c));
+        const q = await readPicture(new Blob([u8], { type: 'image/png' })), c = new Uint32Array(A.w * A.h), k = Math.min(q.w, A.w); for (let y = 0; y < Math.min(q.h, A.h); y++) c.set(q.frames[0].px.subarray(y * q.w, y * q.w + k), y * A.w); cels.push(c);
       }
       const id = nid(); layerOf.set(ai + ':' + li, id); layers.push({ id, name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
@@ -268,6 +286,8 @@ async function readPicksel(files, name) {
 }
 
 /* ---------------- export ---------------- */
+// A file that could not be made says so.
+const madeFile = fn => async () => { try { await fn(); } catch (e) { console.error(e); toast('Could not make the file: ' + (e.message || e)); } };
 function deliver(blob, filename) {
   const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
   const kb = blob.size < 1024 * 1024 ? (blob.size / 1024).toFixed(1) + ' KB' : (blob.size / 1048576).toFixed(2) + ' MB';
@@ -282,32 +302,34 @@ function deliver(blob, filename) {
     box.append(acts);
   });
 }
-const canvasBlob = c => new Promise(res => c.toBlob(res, 'image/png'));
+const pngBlob = async (px, w, hh, k) => new Blob([await Formats.png(px, w, hh, k)], { type: 'image/png' });
 const blobBytes = async b => new Uint8Array(await b.arrayBuffer());
-function scaledCanvas(arr, s) {
-  const src = arrToCanvas(arr, doc.w, doc.h); if (s === 1) return src;
-  const c = document.createElement('canvas'); c.width = doc.w * s; c.height = doc.h * s; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(src, 0, 0, c.width, c.height); return c;
+// Only sizes that an iPhone can show: a picture of more than 16 777 216 pixels stays empty there.
+const scaleField = (want, frames = 1) => { const l = [1, 2, 4, 8, 16].filter(v => v === 1 || doc.w * doc.h * v * v * frames <= 16777216); return { key: 's', label: 'Scale', type: 'select', value: String(l.filter(v => v <= want).at(-1) || 1), options: l.map(v => [String(v), v + '×' + (v === 1 ? ' (original)' : '')]) }; };
+// A room is exported the way it looks here: in front of its sky, unless that should stay open.
+const skyField = () => doc.kind === 'map' ? [{ key: 'sky', label: 'Sky', type: 'select', value: '1', options: [['1', 'As you see it'], ['', 'See-through']] }] : [];
+function pictureOf(f, r) {
+  const fn = moodFnById(r.mood), a = mapArr(composite(f), fn); if (!r.sky) return a;
+  const sky = fromHex(roomSky(doc)), out = new Uint32Array(a.length).fill(fn ? fn(sky) : sky); for (let i = 0; i < a.length; i++) if (a[i] >>> 24) blendPx(out, i, a[i], 255); return out;
 }
-const scaleOpts = [['1', '1× (original)'], ['2', '2×'], ['4', '4×'], ['8', '8×'], ['16', '16×']];
 async function exportPNG() {
   commitFloat();
-  const r = await ask('Export PNG', [{ key: 's', label: 'Scale', type: 'select', value: doc.w <= 64 ? '8' : '1', options: scaleOpts },
-    { key: 'which', label: 'Frames', type: 'select', value: 'cur', options: [['cur', 'Current frame'], ...(doc.frames.length > 1 ? [['all', 'All frames (zip of PNGs)']] : [])] }, ...moodField()], 'Export');
-  if (!r) return; const s = +r.s, fn = moodFnById(r.mood), base = safeName(doc.name) + moodSuffix(r.mood);
+  const r = await ask('Export PNG', [scaleField(doc.w <= 64 ? 8 : 1),
+    { key: 'which', label: 'Frames', type: 'select', value: 'cur', options: [['cur', 'Current frame'], ...(doc.frames.length > 1 ? [['all', 'All frames (zip of PNGs)']] : [])] }, ...skyField(), ...moodField()], 'Export');
+  if (!r) return; const s = +r.s, base = safeName(doc.name) + moodSuffix(r.mood);
   if (r.which === 'all') {
-    const files = []; for (let f = 0; f < doc.frames.length; f++) files.push({ name: `${base}_${String(f).padStart(3, '0')}.png`, data: await blobBytes(await canvasBlob(scaledCanvas(mapArr(composite(f), fn), s))) });
+    const files = []; for (let f = 0; f < doc.frames.length; f++) files.push({ name: `${base}_${String(f).padStart(3, '0')}.png`, data: await Formats.png(pictureOf(f, r), doc.w, doc.h, s) });
     return deliver(Formats.zip(files), base + '_frames.zip');
   }
-  deliver(await canvasBlob(scaledCanvas(mapArr(composite(cur.frame), fn), s)), `${base}${s > 1 ? '@' + s + 'x' : ''}.png`);
+  deliver(await pngBlob(pictureOf(cur.frame, r), doc.w, doc.h, s), `${base}${s > 1 ? '@' + s + 'x' : ''}.png`);
 }
 function moodField() { return project.moods.length ? [{ key: 'mood', label: 'Colors', type: 'select', value: project.activeMood || '', options: [['', 'Base colors'], ...project.moods.map(m => [m.id, m.name])] }] : []; }
 function moodSuffix(id) { const m = project.moods.find(x => x.id === id); return m ? '_' + safeName(m.name).toLowerCase() : ''; }
 function buildSheet(layout, pad, fn) {
   const n = doc.frames.length, cols = layout === 'row' ? n : layout === 'col' ? 1 : Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
-  const sw = cols * doc.w + (cols - 1) * pad, sh = rows * doc.h + (rows - 1) * pad, c = document.createElement('canvas'); c.width = sw; c.height = sh;
-  const x = c.getContext('2d'), rects = [];
-  for (let f = 0; f < n; f++) { const cx = (f % cols) * (doc.w + pad), cy = Math.floor(f / cols) * (doc.h + pad); x.drawImage(arrToCanvas(mapArr(composite(f), fn), doc.w, doc.h), cx, cy); rects.push({ x: cx, y: cy, w: doc.w, h: doc.h }); }
-  return { c, rects, sw, sh };
+  const sw = cols * doc.w + (cols - 1) * pad, sh = rows * doc.h + (rows - 1) * pad, px = new Uint32Array(sw * sh), rects = [];
+  for (let f = 0; f < n; f++) { const x = (f % cols) * (doc.w + pad), y = Math.floor(f / cols) * (doc.h + pad), a = mapArr(composite(f), fn); for (let j = 0; j < doc.h; j++) px.set(a.subarray(j * doc.w, (j + 1) * doc.w), (y + j) * sw + x); rects.push({ x, y, w: doc.w, h: doc.h }); }
+  return { px, rects, sw, sh };
 }
 async function exportGodot() {
   commitFloat();
@@ -315,11 +337,11 @@ async function exportGodot() {
     doc.tags.length ? `Tags → animations: ${doc.tags.map(t => t.name).join(', ')}` : 'Tip: add tags in the timeline (frame menu) to get named animations like idle / walk.');
   if (!r) return;
   const dir = godotDir(r.dir);
-  const base = safeName(doc.name), { c, rects, sw, sh } = buildSheet(r.layout, Math.max(0, r.pad | 0)), durs = doc.frames.map(f => f.dur);
-  const png = await blobBytes(await canvasBlob(c));
+  const base = safeName(doc.name), { px, rects, sw, sh } = buildSheet(r.layout, Math.max(0, r.pad | 0)), durs = doc.frames.map(f => f.dur);
+  const png = await Formats.png(px, sw, sh);
   const tres = Formats.godotSpriteFrames(dir + base + '.png', rects, durs, doc.tags), json = Formats.asepriteJSON(base + '.png', rects, durs, doc.tags, doc.w, doc.h, sw, sh);
   const te = new TextEncoder(), files = [{ name: base + '.png', data: png }, { name: base + '.tres', data: te.encode(tres) }, { name: base + '.json', data: te.encode(json) }];
-  if (r.moods === 'all') for (const m of project.moods) files.push({ name: base + moodSuffix(m.id) + '.png', data: await blobBytes(await canvasBlob(buildSheet(r.layout, Math.max(0, r.pad | 0), moodFnById(m.id)).c)) });
+  if (r.moods === 'all') for (const m of project.moods) files.push({ name: base + moodSuffix(m.id) + '.png', data: await Formats.png(buildSheet(r.layout, Math.max(0, r.pad | 0), moodFnById(m.id)).px, sw, sh) });
   deliver(Formats.zip(files), base + '_godot.zip');
 }
 function godotDir(v) { let d = (v || 'res://').trim(); if (!d.startsWith('res://')) d = 'res://' + d.replace(/^\/+/, ''); if (!d.endsWith('/')) d += '/'; S.godotDir = d; saveS(); return d.slice(6); }
@@ -334,16 +356,15 @@ async function exportTileset() {
     let any = false; for (let y = 0; y < th && !any; y++) for (let x = 0; x < tw; x++) if (arr[(ty * th + y) * doc.w + tx * tw + x] >>> 24) { any = true; break; }
     if (any || (doc.tileProps && doc.tileProps[ty * cols + tx])) coords.push([tx, ty]);
   }
-  const base = safeName(doc.name), png = await blobBytes(await canvasBlob(arrToCanvas(arr, doc.w, doc.h)));
+  const base = safeName(doc.name), png = await Formats.png(arr, doc.w, doc.h);
   deliver(Formats.zip([{ name: base + '.png', data: png }, { name: base + '_tileset.tres', data: new TextEncoder().encode(Formats.godotTileSet(dir + base + '.png', tw, th, coords, tilePropsByCoord(doc))) }]), base + '_tileset.zip');
 }
 async function exportGIF() {
   commitFloat();
-  const r = await ask('Animated GIF', [{ key: 's', label: 'Scale', type: 'select', value: String([16, 8, 4, 2, 1].find(v => v * Math.max(doc.w, doc.h) <= 512) || 1), options: scaleOpts }, ...moodField()], 'Export');
+  const r = await ask('Animated GIF', [scaleField(512 / Math.max(doc.w, doc.h, 1), Math.max(1, doc.frames.length / 2)), ...skyField(), ...moodField()], 'Export');
   if (!r) return; toast('Encoding GIF…');
   await new Promise(r => setTimeout(r, 30));
-  const mf = moodFnById(r.mood), frames = doc.frames.map((f, i) => mapArr(composite(i), mf));
-  deliver(Formats.gif(frames, doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + moodSuffix(r.mood) + '.gif');
+  deliver(Formats.gif(doc.frames.map((f, i) => pictureOf(i, r)), doc.w, doc.h, doc.frames.map(f => f.dur), +r.s), safeName(doc.name) + moodSuffix(r.mood) + '.gif');
 }
 async function exportProject() { commitFloat(); await deliver(await packProject(serialize(), Date.now()), safeName(project.name) + '.picksel'); }
 // A number that changes when anything in the project does. Dates lie: they move every time the app saves.
@@ -362,8 +383,8 @@ async function packProject(d, updated) {
       const cels = [];
       for (let f = 0; f < A.frames.length; f++) {
         const c = l.cels[f]; if (!c || isEmpty(c)) { cels.push(null); continue; }
-        const soft = c.some(v => { const a = v >>> 24; return a && a < 255; }), name = `assets/${ai}/${li}_${f}.${soft ? 'rgba' : 'png'}`; // a PNG made by the browser rounds see-through colors, so those are kept raw
-        files.push({ name, data: soft ? new Uint8Array(c.slice().buffer) : await blobBytes(await canvasBlob(arrToCanvas(c, A.w, A.h))) }); cels.push(name);
+        const soft = c.some(v => { const a = v >>> 24; return a && a < 255; }), name = `assets/${ai}/${li}_${f}.${soft ? 'rgba' : 'png'}`; // older versions read a PNG through the browser, which rounds see-through colors, so those are kept raw
+        files.push({ name, data: soft ? new Uint8Array(c.slice().buffer) : await Formats.png(c, A.w, A.h) }); cels.push(name);
       }
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
@@ -378,6 +399,6 @@ async function packProject(d, updated) {
 async function exportAse() {
   commitFloat();
   if (typeof CompressionStream === 'undefined') return toast('Needs iOS 16.4+ / a newer browser');
-  deliver(await Formats.writeAseprite(doc), safeName(doc.name) + '.aseprite');
+  deliver(await Formats.writeAseprite(doc.kind === 'map' ? { w: doc.w, h: doc.h, frames: doc.frames, tags: doc.tags, tile: doc.tile, palette: project.palette, layers: roomLayers(doc) } : doc), safeName(doc.name) + '.aseprite');
 }
 

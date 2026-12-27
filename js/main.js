@@ -13,7 +13,7 @@ async function init() {
   if (lost) dialog((box, close) => box.append(h('h3', {}, 'Your projects do not answer'), h('p', {}, 'The storage of this device is busy. Nothing is deleted. Trying again usually helps; if not, close the app completely and open it again.'), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close() }, 'Start something new'), h('button', { class: 'btn pri', onclick: () => { S.lastProject = lost; flushSettings(); location.reload(); } }, 'Try again'))));
   else if (empty) openStart();
   guardBack();
-  startWorker(); guardStorage();
+  startWorker(); guardStorage(); DB.allMeta().catch(() => {});
   if (S.seenVersion !== VERSION) { if (S.seenVersion) setTimeout(() => toast('Updated to v' + VERSION + ' ✓'), 900); S.seenVersion = VERSION; saveS(); }
   setTimeout(() => checkForUpdate(false), 2500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(false); });

@@ -10,7 +10,7 @@ function openScene(fresh = false) {
   const W = doc.w, Ht = doc.h, street = Math.floor(Ht*.8), frame = cur.frame;
   const root = h('section',{id:'scene',role:'dialog','aria-label':'Scene builder'});
   const cv = arrToCanvas(null,W,Ht), ctx = cv.getContext('2d');
-  const sheet = arrToCanvas(null,W,Ht), pen = sheet.getContext('2d');
+  const sheet = arrToCanvas(null,W,Ht), pen = pixelPen(W,Ht);
   const hint = h('div',{class:'sceneHint'});
   const bar = (...items) => h('div',{class:'sceneBar'},...items);
   // A browser can suppress the compatibility click immediately after a drag.
@@ -34,8 +34,8 @@ function openScene(fresh = false) {
     const {x0,y0,x1,y1,mask}=sel, pixels=composite(frame);
     for(let i=0;i<pixels.length;i++) if(!mask[i]) pixels[i]=0;
     if (!isEmpty(pixels)) {
-      motif=arrToCanvas(null,x1-x0+1,y1-y0+1);
-      motif.getContext('2d').drawImage(arrToCanvas(pixels,W,Ht),-x0,-y0);
+      motif={width:x1-x0+1,height:y1-y0+1};
+      motif.px=cutOut(pixels,W,x0,y0,motif.width,motif.height);
       mode='Repeat';
     }
   }
@@ -66,7 +66,7 @@ function openScene(fresh = false) {
         zoomBox(x,y,w,hh);toast('You paint on “'+l.name+'” only');
       }),
       ...(['Terrace','Gable','Shop'].includes(l.name)?[button('Other look',change('Other look for',()=>{
-        pen.clearRect(0,0,W,Ht);paintHouse(pen,x,y,w,hh,l.name,seed+=1019);l.cels[frame]=canvasToArr(sheet);
+        pen.clearRect(0,0,W,Ht);paintHouse(pen,x,y,w,hh,l.name,seed+=1019);l.cels[frame]=pen.px.slice();
       }))]:[]),
       button('Copy',change('Copy',()=>{
         const c=mkLayer(l.name,doc.frames.length), px=l.cels[frame], o=new Uint32Array(px.length);
@@ -79,7 +79,7 @@ function openScene(fresh = false) {
       })));
   }
   function add(name,background=false) {
-    const pixels=canvasToArr(sheet);
+    const pixels=pen.px.slice();
     if(isEmpty(pixels)) return refresh();
     structural(()=>{
       const layer=mkLayer(name,doc.frames.length);
@@ -111,17 +111,15 @@ function openScene(fresh = false) {
     const dx=x-a,dy=y-b,tap=Math.abs(dx)+Math.abs(dy)<5;
     pen.clearRect(0,0,W,Ht);
     if(mode==='Move'){
-      pen.drawImage(gesture.source,dx,dy);
+      pen.stamp(gesture.source,W,Ht,dx,dy);
       const l=gesture.layer,old=l.cels[frame];
-      try { l.cels[frame]=canvasToArr(sheet); arrToCanvas(composite(frame),W,Ht,cv); }
+      try { l.cels[frame]=pen.px; arrToCanvas(composite(frame),W,Ht,cv); }
       finally { l.cels[frame]=old; }
       hint.textContent=l.name+' · '+dx+', '+dy+' px';return;
     }
     if(mode==='Lamp'){
-      const pixels=new Uint32Array(W*Ht);
-      lightPixels(pixels,W,Ht,{mode:'Lamp',x:a,y:b,angle:tap?0:Math.atan2(-dx,dy)*180/Math.PI,
+      lightPixels(pen.px,W,Ht,{mode:'Lamp',x:a,y:b,angle:tap?0:Math.atan2(-dx,dy)*180/Math.PI,
         size:Math.max(8,tap?street-b:Math.hypot(dx,dy)),width:42,power:85,color:fromHex('ffb452'),finish:'Dither'});
-      arrToCanvas(pixels,W,Ht,sheet);
       // Keep the fixture on the same layer as its pool of light.
       const side=a<W/2?-1:1;
       const pole=clamp(a+side*Math.round(Ht*.095),2,W-3);
@@ -138,7 +136,7 @@ function openScene(fresh = false) {
     } else if(mode==='Repeat'){
       const left=Math.min(a,x),top=Math.min(b,y);
       for(let j=top;j<=Math.max(y,b);j+=motif.height+2)
-        for(let i=left;i<=Math.max(x,a);i+=motif.width+2) pen.drawImage(motif,i,j);
+        for(let i=left;i<=Math.max(x,a);i+=motif.width+2) pen.stamp(motif.px,motif.width,motif.height,i,j);
     } else {
       const w=tap?Math.round(W*.29):Math.max(Math.min(24,W),Math.abs(dx)+1);
       const left=clamp(tap?a-Math.floor(w/2):Math.min(a,x),0,W-w);
@@ -147,7 +145,7 @@ function openScene(fresh = false) {
       paintHouse(pen,left,foot-height,w,height,mode,seed);
       hint.textContent=mode+' · '+w+' × '+height+(foot===street?' · curb':'');
     }
-    ctx.clearRect(0,0,W,Ht);ctx.drawImage(base,0,0);ctx.drawImage(sheet,0,0);
+    ctx.clearRect(0,0,W,Ht);ctx.drawImage(base,0,0);ctx.drawImage(arrToCanvas(pen.px,W,Ht,sheet),0,0);
   }
   ownTouch(cv);
   cv.onpointerdown=e=>{
@@ -157,7 +155,7 @@ function openScene(fresh = false) {
     if(mode==='Move'){
       const layer=doc.layers.slice().reverse().find(l=>l.visible&&!l.locked&&l.id!==skyId&&(l.cels[frame]?.[b*W+a]>>>24));
       if(!layer){gesture=null;chosen=null;refresh();return;}
-      gesture.layer=layer;gesture.source=arrToCanvas(layer.cels[frame],W,Ht);
+      gesture.layer=layer;gesture.source=layer.cels[frame];
     }
     cv.setPointerCapture(e.pointerId);preview(e);
   };
@@ -168,7 +166,7 @@ function openScene(fresh = false) {
     preview(e);
     const {layer}=gesture;gesture=null;
     if(layer){
-      const pixels=canvasToArr(sheet);
+      const pixels=pen.px.slice();
       if(!isEmpty(pixels)&&!eqArr(pixels,layer.cels[frame]))
         structural(()=>{layer.cels[frame]=pixels;},'Move '+layer.name);
       chosen=doc.layers.find(l=>l.id===layer.id)||null;refresh();

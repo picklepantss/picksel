@@ -36,6 +36,12 @@ function roomArr(a) {
   return out;
 }
 
+// The same for other programs, one layer for each: what stands behind, the tiles, what stands in front, and what is drawn over the room.
+function roomLayers(a) {
+  const layer = (name, px) => ({ ...mkLayer(name, a.frames.length), cels: a.frames.map(() => px) }), some = back => { const px = new Uint32Array(a.w * a.h); drawObjs(px, a, back); return px; };
+  return [layer('Behind', some(true)), layer('Tiles', tilesArr(a)), layer('In front', some(false))].filter(l => !isEmpty(l.cels[0])).concat(a.layers);
+}
+
 /* ---------- Objects tool ---------- */
 // A finger means what can be seen under it, as in the game. Something small also answers from close by, because something large can be touched anywhere.
 // Last comes the dashed frame, for what is empty or see-through at that place.
@@ -172,7 +178,7 @@ async function objExportFiles(dir) {
   const files = [], tex = {};
   for (const A of used) {
     const name = 'obj_' + safeName(A.name) + '.png';
-    files.push({ name, data: await blobBytes(await canvasBlob(arrToCanvas(composite(0, { float: false }, A), A.w, A.h))) });
+    files.push({ name, data: await Formats.png(composite(0, { float: false }, A), A.w, A.h) });
     tex[A.id] = { path: dir + name, name: safeName(A.name) };
   }
   const nodes = objsOf(doc).filter(o => tex[o.src]).map(o => ({ tex: tex[o.src].path, name: tex[o.src].name, x: o.x, y: o.y, flip: !!o.flip, back: !!o.back }));

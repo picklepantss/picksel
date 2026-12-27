@@ -1,4 +1,4 @@
-// Every control on every sheet, dialog and in the paused game answers to a fingertip. Run: node tests/sheets.cjs [device …]
+// Every control on every sheet, dialog and in the paused game answers to a fingertip, and nothing on a page moves once it is open. Run: node tests/sheets.cjs [device …]
 const assert = require('node:assert/strict');
 const { phone } = require('./phone.cjs');
 const only = process.argv.slice(2), PAGES = {
@@ -23,16 +23,17 @@ const small = async (p, where, box, wrong) => { // the area that really answers,
     if (!await p.evaluate(box => { const b = box === '#sheet' ? $('sheetBody') : $('dlgBox'), a = b.scrollTop; b.scrollTop += b.clientHeight * (box === '#sheet' ? .75 : .4); return b.scrollTop > a + 2; }, box)) break; await p.waitForTimeout(20);
   } return n;
 };
+const spots = p => p.evaluate(() => Object.fromEntries([...$('sheetBody').querySelectorAll('button, select, input, .item')].map(e => [(e.getAttribute('aria-label') || e.textContent).slice(0, 40), Math.round(e.getBoundingClientRect().top - $('sheet').getBoundingClientRect().top)])));
 async function sweep(name) {
-  const t = await phone(name), { p, wait } = t, wrong = new Map(); let n = 0;
+  const t = await phone(name), { p, wait } = t, wrong = new Map(), moved = []; let n = 0;
   try {
-    await p.evaluate(async () => { await openStarter('side'); closePlay(); }); await wait(200);
-    for (const k in PAGES) { await p.evaluate(() => closeSheet()); await wait(40); await p.evaluate(new Function('return (' + PAGES[k] + ')()')); if (k === 'check') await p.waitForFunction(() => checked.done && !document.querySelector('.gSpin')); await wait(280); const m = await small(p, k, '#sheet', wrong); assert(m, 'nothing on ' + k); n += m; }
+    await p.evaluate(async () => { await openStarter('side'); closePlay(); }); await wait(200); await p.evaluate(() => { const run = DB.run; DB.run = async function (...a) { await new Promise(r => setTimeout(r, 200)); return run.apply(this, a); }; }); // a phone with slow storage
+    for (const k in PAGES) { await p.evaluate(() => closeSheet()); await wait(40); await p.evaluate(new Function('return (' + PAGES[k] + ')()')); const at = await spots(p); if (k === 'check') await p.waitForFunction(() => checked.done && !document.querySelector('.gSpin')); await wait(280); const is = await spots(p); for (const l in at) if (is[l] != null && Math.abs(is[l] - at[l]) > 1) moved.push(`${k}: ${l} ${at[l]} → ${is[l]}`); const m = await small(p, k, '#sheet', wrong); assert(m, 'nothing on ' + k); n += m; }
     for (const part of ['hero', 'coin', 'slime', 'door', 'platform', 'gate', 'lever', 'spikes', 'trophy', 'spring', 'flag', 'zone', 'tree']) { await p.evaluate(part => { closeSheet(); const a = buildPart(part); addAssets([a]); openBehavior(a); }, part); await wait(280); n += await small(p, part, '#sheet', wrong); }
     await p.evaluate(() => { closeSheet(); openSong(songsOf()[0].id); }); await wait(300); n += await small(p, 'tune', '#tune', wrong); await p.evaluate(() => closeTune());
     for (const [k, f] of [['new room', 'newRoomDialog()'], ['draw a thing', 'drawThing()'], ['new counter', 'newCounter()'], ['words', "writeWords({ s: 'a\\nb' })"], ['canvas', "switchAsset(project.assets.find(a => a.name === 'Hero').id); resizeCanvas()"]]) { await p.evaluate(f => { closeSheet(); (0, eval)(f); }, f); await wait(220); const m = await small(p, k, '#dlgBox', wrong); assert(m, 'nothing in ' + k); n += m; await p.evaluate(() => $('dlg').click()); await wait(60); }
     await p.evaluate(() => { switchAsset(roomsOf()[0].id); openPlay(); }); await wait(500); await p.evaluate(() => { if (run.api.mode === 'title') run.api.restart(); run.api.pause(true); }); await wait(300); for (const box of ['#pkGame', '#pkEdit']) n += await small(p, 'paused', box, wrong);
-    assert.deepEqual([...wrong].map(q => q.join(' ')), [], name); assert.deepEqual(t.errors, []); return n;
+    assert.deepEqual([...wrong].map(q => q.join(' ')), [], name); assert.deepEqual(moved, [], name + ': moved after the page had opened'); assert.deepEqual(t.errors, []); return n;
   } finally { await t.browser.close(); }
 }
-Promise.all((only.length ? only : ['iphone15', 'se', 'seLandscape']).map(sweep)).then(n => console.log(`${n.reduce((a, b) => a + b, 0)} controls on sheets, dialogs and in the paused game are big enough for a fingertip`)).catch(e => { console.error(e); process.exit(1); });
+Promise.all((only.length ? only : ['iphone15', 'se', 'seLandscape']).map(sweep)).then(n => console.log(`${n.reduce((a, b) => a + b, 0)} controls on sheets, dialogs and in the paused game are big enough for a fingertip, and stay where they are`)).catch(e => { console.error(e); process.exit(1); });

@@ -174,6 +174,12 @@ function arrToCanvas(arr, w, hh, canvas) {
   if (arr) ctx.putImageData(new ImageData(new Uint8ClampedArray(arr.buffer, arr.byteOffset, w * hh * 4), w, hh), 0, 0); else ctx.clearRect(0, 0, w, hh);
   return canvas;
 }
+// Draws boxes and stamps like the pen of a canvas, but straight into pixels. What is read back from a canvas is not always the color that was drawn: see Formats.png.
+function pixelPen(w, hh) {
+  const px = new Uint32Array(w * hh); let ink = 0; const box = (x, y, a, b, c) => { const l = Math.max(0, x), r = Math.min(w, x + a); if (r > l) for (let j = Math.max(0, y); j < Math.min(hh, y + b); j++) px.fill(c, j * w + l, j * w + r); };
+  return { px, save() {}, restore() {}, set fillStyle(c) { ink = fromHex(c); }, fillRect: (x, y, a, b) => box(x, y, a, b, ink), clearRect: (x, y, a, b) => box(x, y, a, b, 0),
+    stamp(s, sw, sh, x, y) { for (let j = Math.max(0, -y); j < sh && y + j < hh; j++) for (let i = Math.max(0, -x); i < sw && x + i < w; i++) { const c = s[j * sw + i]; if (c >>> 24) px[(y + j) * w + x + i] = c; } } };
+}
 function canvasToArr(canvas) {
   const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
   return new Uint32Array(d.buffer.slice(0));

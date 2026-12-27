@@ -42,7 +42,7 @@ function asProject(d, fn) { const was = [project, doc]; try { return fn(hydrate(
 /* ---------- where it lives ---------- */
 function keepRows() {
   const last = S.lastBackup ? 'Last one: ' + daysAgo(S.lastBackup) : 'One file for iCloud Drive or a computer. None made yet';
-  return [navRow('save', 'Back up everything', last, backupAll), inSafariTab() ? navRow('home', 'Keep it safe: use it as an app', 'Safari deletes the work of sites you do not visit', keepSafe) : null];
+  return [navRow('save', 'Back up everything', last, madeFile(backupAll)), inSafariTab() ? navRow('home', 'Keep it safe: use it as an app', 'Safari deletes the work of sites you do not visit', keepSafe) : null];
 }
 async function keepSafe() {
   S.toldSafe = 1; saveS(); const worth = canUndo() || (await DB.allMeta().catch(() => [])).length > 1;

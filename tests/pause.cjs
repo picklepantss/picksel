@@ -32,7 +32,7 @@ const { phone } = require('./phone.cjs');
     const a = await t.at(dot[0] + .5, dot[1] + .5), b = await t.at(dot[0] + 3.5, dot[1] + .5); await drag([a, b], { steps: 6, dt: 12 }); await wait(250);
     const painted = await p.evaluate(([x, y]) => [0, 1, 2, 3].map(i => hex(composite(cur.frame, { float: false })[y * doc.w + x + i]).replace('#', '').toLowerCase()), dot); assert(painted.every(c => c === 'ff00ff'), 'the stroke is on the sprite: ' + painted);
     await press('#bGame', 500); assert.deepEqual(await p.evaluate(() => [run.hidden, run.api.paused]), [false, false], 'one tap on play goes on');
-    assert(await p.evaluate(() => { const i = run.pack.sprites.findIndex(s => assetById(s.id) && assetById(s.id).name === 'Slime'), q = run.pack.sprites[i], pic = PK.picture(run.pack, q), d = pic.getContext('2d').getImageData(0, 0, pic.width, pic.height).data; for (let k = 0; k < d.length; k += 4) if (d[k] === 255 && d[k + 1] === 0 && d[k + 2] === 255 && d[k + 3] === 255) return true; return false; }), 'the game shows the new drawing');
+    assert(await p.evaluate(() => { const i = run.pack.sprites.findIndex(s => assetById(s.id) && assetById(s.id).name === 'Slime'), q = run.pack.sprites[i], pic = PK.picture(run.pack, q), d = pic.getContext('2d').getImageData(0, 0, pic.width, pic.height).data; for (let k = 0; k < d.length; k += 4) if (d[k] > 250 && d[k + 1] < 5 && d[k + 2] > 250 && d[k + 3] > 250) return true; return false; }), 'the game shows the new drawing');
     const now = await hero(); assert(Math.abs(now[0] - spot[0]) <= 2 && Math.abs(now[1] - spot[1]) <= 2, 'at the same spot: ' + spot + ' → ' + now);
 
     // a tile

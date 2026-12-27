@@ -1,5 +1,5 @@
 'use strict';
-/* Picksel — file formats: ZIP, GIF, Aseprite (.aseprite/.ase), Godot resources, palettes.
+/* Picksel — file formats: ZIP, PNG, GIF, Aseprite (.aseprite/.ase), Godot resources, palettes.
    Pixels are Uint32Array in little-endian ABGR (same as ImageData's Uint32 view). */
 const Formats = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -119,6 +119,88 @@ const Formats = (() => {
   async function deflate(u8) { const s = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate')); return new Uint8Array(await new Response(s).arrayBuffer()); }
 
   const pack = (r, g, b, a) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  const join = l => { const u = new Uint8Array(l.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of l) { u.set(p, at); at += p.length; } return u; };
+
+  /* ---------- PNG ----------
+     Written and read here, not through a canvas: Safari may change every color a little when a canvas is read, so that nobody can be recognized
+     by the way a device draws, and every browser rounds see-through colors. A pixel has to come back as exactly the color it was. */
+  const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  async function squeeze(parts) { // zlib, piece by piece, so that a large picture never has to exist as a whole
+    if (typeof CompressionStream !== 'undefined') { const cs = new CompressionStream('deflate'), out = new Response(cs.readable).arrayBuffer(), pen = cs.writable.getWriter(); for (const p of parts) await pen.write(p); pen.close(); return new Uint8Array(await out); }
+    const all = join([...parts]), out = [new Uint8Array([0x78, 1])]; let a = 1, b = 0; for (let i = 0; i < all.length; i++) { a = (a + all[i]) % 65521; b = (b + a) % 65521; } // before iOS 16.4: the same file, only larger
+    for (let i = 0; i < all.length; i += 65535) { const d = all.subarray(i, i + 65535), n = d.length; out.push(new Uint8Array([i + n >= all.length ? 1 : 0, n & 255, n >> 8, ~n & 255, (~n >> 8) & 255]), d); }
+    out.push(new Uint8Array([b >> 8, b & 255, a >> 8, a & 255])); return join(out);
+  }
+  async function png(px, w, h, k = 1) { // k: how many times larger
+    const line = w * k * 4 + 1, head = new DataView(new ArrayBuffer(13)); head.setUint32(0, w * k); head.setUint32(4, h * k); head.setUint8(8, 8); head.setUint8(9, 6);
+    const rows = function* () { // a row like the one above it says only that, which takes no space
+      const per = Math.max(1, Math.floor(262144 / line)); let buf = new Uint8Array(per * line), n = 0;
+      for (let y = 0; y < h; y++) {
+        let same = y > 0; for (let x = y * w, e = x + w; same && x < e; x++) same = px[x] === px[x - w];
+        for (let j = 0; j < k; j++) {
+          let at = n * line; if (same || j) buf[at] = 2; else for (let x = y * w, e = x + w; x < e; x++) { const c = px[x] >>> 24 ? px[x] : 0; for (let i = 0; i < k; i++) { buf[++at] = c & 255; buf[++at] = c >> 8 & 255; buf[++at] = c >> 16 & 255; buf[++at] = c >>> 24; } }
+          if (++n === per) { yield buf; buf = new Uint8Array(per * line); n = 0; }
+        }
+      }
+      if (n) yield buf.subarray(0, n * line);
+    };
+    const chunk = (name, d) => { const u = new Uint8Array(d.length + 12), v = new DataView(u.buffer); v.setUint32(0, d.length); u.set(enc.encode(name), 4); u.set(d, 8); v.setUint32(d.length + 8, crc32(u.subarray(4, d.length + 8))); return u; };
+    return join([PNG, chunk('IHDR', new Uint8Array(head.buffer)), chunk('sRGB', new Uint8Array(1)), chunk('IDAT', await squeeze(rows())), chunk('IEND', new Uint8Array(0))]);
+  }
+  // → { w, h, px }, or null where the browser has to help: another kind of file, or colors that have to be converted (a screenshot of an iPhone).
+  async function readPNG(u8, most = 1 / 0) { // a larger one comes back as its size alone
+    if (u8.length < 57 || PNG.some((b, i) => u8[i] !== b) || typeof DecompressionStream === 'undefined') return null;
+    const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), data = []; let w = 0, h = 0, bits = 0, type = 0, lace = 0, pal = null, clear = null;
+    for (let p = 8; p + 12 <= u8.length;) {
+      const n = v.getUint32(p), name = String.fromCharCode(...u8.subarray(p + 4, p + 8)), d = u8.subarray(p + 8, p + 8 + n); p += n + 12;
+      if (name === 'IHDR') { w = v.getUint32(16); h = v.getUint32(20); bits = d[8]; type = d[9]; lace = d[12]; } else if (name === 'PLTE') pal = d; else if (name === 'tRNS') clear = d; else if (name === 'IDAT') data.push(d); else if (name === 'IEND') break;
+      else if (name === 'cICP' || (name === 'iCCP' && !/^[^\0]*srgb/i.test(String.fromCharCode(...d.subarray(0, 80))))) return null;
+    }
+    const ch = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type]; if (!w || !h || !ch || !data.length || (type === 3 && !pal)) return null; if (w > most || h > most) return { w, h, px: null };
+    const raw = await inflate(join(data)), px = new Uint32Array(w * h), step = Math.max(1, ch * bits >> 3), top = (1 << Math.min(8, bits)) - 1; let at = 0;
+    const pass = (x0, y0, dx, dy) => {
+      const pw = Math.ceil((w - x0) / dx), ph = Math.ceil((h - y0) / dy), len = (pw * ch * bits + 7) >> 3; if (pw < 1 || ph < 1) return; let up = new Uint8Array(len);
+      for (let y = 0; y < ph; y++) {
+        const f = raw[at++], row = raw.subarray(at, at += len); if (row.length < len) throw Error('This PNG is damaged');
+        if (f) for (let i = 0; i < len; i++) { const a = i < step ? 0 : row[i - step], b = up[i]; if (f === 1) row[i] += a; else if (f === 2) row[i] += b; else if (f === 3) row[i] += (a + b) >> 1; else { const c = i < step ? 0 : up[i - step], pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - c - c); row[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; } }
+        const get = bits === 8 ? k => row[k] : bits === 16 ? k => row[k * 2] : k => row[k * bits >> 3] >> (8 - bits - (k * bits & 7)) & top, is = (k, i) => bits === 16 ? row[k * 2] === clear[i * 2] && row[k * 2 + 1] === clear[i * 2 + 1] : get(k) === (clear[i * 2] << 8 | clear[i * 2 + 1]);
+        for (let x = 0, k = 0, q = (y0 + y * dy) * w + x0; x < pw; x++, k += ch, q += dx) {
+          if (type === 3) { const i = get(k), a = clear && i < clear.length ? clear[i] : 255; if (a) px[q] = pack(pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2], a); }
+          else if (type & 2) { const a = type === 6 ? get(k + 3) : clear && is(k, 0) && is(k + 1, 1) && is(k + 2, 2) ? 0 : 255; if (a) px[q] = pack(get(k), get(k + 1), get(k + 2), a); }
+          else { const g = Math.round(get(k) * 255 / top), a = type === 4 ? get(k + 1) : clear && is(k, 0) ? 0 : 255; if (a) px[q] = pack(g, g, g, a); }
+        }
+        up = row;
+      }
+    };
+    if (lace) for (const q of [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]) pass(...q); else pass(0, 0, 1, 1); return { w, h, px };
+  }
+
+  /* ---------- GIF reader ---------- */
+  function unlzw(min, d, n) {
+    const out = new Uint8Array(n), clear = 1 << min, from = new Uint16Array(4096), last = new Uint8Array(4096), pile = new Uint8Array(4097); for (let i = 0; i < clear; i++) last[i] = i;
+    let size = min + 1, next = clear + 2, old = -1, first = 0, at = 0, bits = 0, acc = 0;
+    for (let i = 0; at < n;) {
+      while (bits < size) { if (i >= d.length) return out; acc |= d[i++] << bits; bits += 8; } const c = acc & (1 << size) - 1; acc >>= size; bits -= size;
+      if (c === clear) { size = min + 1; next = clear + 2; old = -1; continue; } if (c === clear + 1) break; if (old < 0) { out[at++] = first = c; old = c; continue; }
+      let k = 0, q = c; if (c >= next) { pile[k++] = first; q = old; } while (q > clear) { pile[k++] = last[q]; q = from[q]; } pile[k++] = first = last[q]; while (k && at < n) out[at++] = pile[--k];
+      if (next < 4096) { from[next] = old; last[next++] = first; if (next === 1 << size && size < 12) size++; } old = c;
+    } return out;
+  }
+  function readGIF(u8) { // → { w, h, frames: [{ px, dur }] }, every frame the way it is seen, or null for another kind of file
+    if (u8.length < 14 || !/^GIF8[79]a$/.test(String.fromCharCode(...u8.subarray(0, 6)))) return null;
+    const u16 = p => u8[p] | u8[p + 1] << 8, w = u16(6), h = u16(8), frames = []; let p = 13, dur = 100, clear = -1, after = 0, seen = new Uint32Array(w * h);
+    const colors = f => { if (!(f & 128)) return null; const n = 2 << (f & 7), l = Array.from({ length: n }, (_, i) => pack(u8[p + i * 3], u8[p + i * 3 + 1], u8[p + i * 3 + 2], 255)); p += n * 3; return l; }, main = colors(u8[10]);
+    const blocks = () => { const l = []; while (u8[p]) { l.push(u8.subarray(p + 1, p + 1 + u8[p])); p += u8[p] + 1; } p++; return join(l); };
+    while (p < u8.length) {
+      const kind = u8[p++]; if (kind === 0x21) { if (u8[p++] === 0xF9) { const f = u8[p + 1], t = u16(p + 2); after = f >> 2 & 7; dur = t < 2 ? 100 : t * 10; clear = f & 1 ? u8[p + 4] : -1; } blocks(); continue; } if (kind !== 0x2C) break;
+      const X = u16(p), Y = u16(p + 2), fw = u16(p + 4), fh = u16(p + 6), f = u8[p + 8]; p += 9; const pal = colors(f) || main || [], idx = unlzw(u8[p++], blocks(), fw * fh), was = after === 3 ? seen.slice() : null; if ((frames.length + 1) * w * h > 33554432) throw Error('This GIF is too large for a phone');
+      const order = f & 64 ? [[0, 8], [4, 8], [2, 4], [1, 2]].flatMap(([a, s]) => Array.from({ length: Math.max(0, Math.ceil((fh - a) / s)) }, (_, i) => a + i * s)) : null;
+      for (let j = 0; j < fh; j++) { const y = Y + (order ? order[j] : j); if (y < h) for (let i = 0; i < fw && X + i < w; i++) { const c = idx[j * fw + i]; if (c !== clear) seen[y * w + X + i] = pal[c] || 0; } }
+      frames.push({ px: seen.slice(), dur }); if (after === 2) for (let y = Y; y < Math.min(h, Y + fh); y++) seen.fill(0, y * w + X, y * w + Math.min(w, X + fw)); else if (was) seen = was; dur = 100; clear = -1; after = 0;
+    }
+    return frames.length ? { w, h, frames } : null;
+  }
+
   const ASE_BLEND = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten']; ASE_BLEND[16] = 'add';
 
   /* ---------- Aseprite reader ---------- */
@@ -336,5 +418,5 @@ const Formats = (() => {
     return 'GIMP Palette\nName: ' + name + '\nColumns: 8\n#\n' + palette.map(c => `${c & 255} ${(c >> 8) & 255} ${(c >> 16) & 255}\tUntitled`).join('\n') + '\n';
   }
 
-  return { zip, unzip, godotRoom, gif, readAseprite, writeAseprite, godotSpriteFrames, godotTileSet, asepriteJSON, parsePalette, gpl, crc32 };
+  return { zip, unzip, godotRoom, png, readPNG, gif, readGIF, readAseprite, writeAseprite, godotSpriteFrames, godotTileSet, asepriteJSON, parsePalette, gpl, crc32 };
 })();

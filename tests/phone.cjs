@@ -10,6 +10,12 @@ const PHONES = {
   landscape: { w: 852, h: 393, top: 0, bottom: 21, left: 59, right: 59 },
   seLandscape: { w: 667, h: 375, top: 0, bottom: 0, left: 0, right: 0 },
 };
+// What Safari may do to people it protects from being recognized: whatever is read back from a canvas is up to 3 off in every color. LIES=1 node tests/run.cjs runs every test like that.
+const LIES = () => {
+  const off = d => { for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const n = Math.imul((d[i] | d[i + 1] << 8 | d[i + 2] << 16 | d[i + 3] << 24) ^ 0x5bd1e995, 2654435761) >>> 0, by = (1 + n % 3) * (n & 16 ? 1 : -1); for (const k of d[i] | d[i + 1] | d[i + 2] ? [0, 1, 2, 3] : [3]) d[i + k] += by; } };
+  const get = CanvasRenderingContext2D.prototype.getImageData; CanvasRenderingContext2D.prototype.getImageData = function (...a) { const r = get.apply(this, a); off(r.data); return r; };
+  for (const k of ['toDataURL', 'toBlob']) { const real = HTMLCanvasElement.prototype[k]; HTMLCanvasElement.prototype[k] = function (...a) { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = this.width; c.height = this.height; if (c.width && c.height) { x.drawImage(this, 0, 0); x.putImageData(x.getImageData(0, 0, c.width, c.height), 0, 0); } return real.apply(c, a); }; }
+};
 async function phone(name = 'iphone15', { url = '', init, scale = 1 } = {}) {
   const d = PHONES[name], browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   const ctx = await browser.newContext({ viewport: { width: d.w, height: d.h }, hasTouch: true, isMobile: true, deviceScaleFactor: scale, acceptDownloads: true });
@@ -23,7 +29,7 @@ async function phone(name = 'iphone15', { url = '', init, scale = 1 } = {}) {
   p.setDefaultTimeout(6000);
   const cd = await ctx.newCDPSession(p);
   const insets = D => cd.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: D.top, bottom: D.bottom, left: D.left, right: D.right } });
-  await insets(d); if (init) await p.addInitScript(init);
+  await insets(d); if (process.env.LIES) await p.addInitScript(LIES); if (init) await p.addInitScript(init);
   await p.goto('http://test/' + url); await p.waitForTimeout(250);
   const send = (type, pts) => cd.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, i) => ({ x: q[0], y: q[1], id: q[2] ?? i, force: 1, radiusX: 8, radiusY: 8 })) });
   const wait = ms => p.waitForTimeout(ms);
@@ -68,4 +74,4 @@ const ESSENCE = () => {
   const brief = v => (JSON.stringify(v ?? null) || '').slice(0, 80);
   window.differ = (x, y, at = '', out = []) => { if (out.length > 4) return out; if (x && y && typeof x === 'object' && typeof y === 'object') for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) differ(x[k], y[k], at + '.' + k, out); else if (x !== y) out.push(`${at}: ${brief(x)} ≠ ${brief(y)}`); return out; };
 };
-module.exports = { phone, PHONES, ROOT, ESSENCE };
+module.exports = { phone, PHONES, ROOT, ESSENCE, LIES };

@@ -1,7 +1,7 @@
 {
   "name": "Picksel",
   "short_name": "Picksel",
-  "description": "Touch-first pixel art & animation editor",
+  "description": "Make pixel art games on your phone: draw, animate, build rooms, add sound, play and share",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
