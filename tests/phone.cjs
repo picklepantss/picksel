@@ -57,4 +57,15 @@ async function phone(name = 'iphone15', { url = '', init, scale = 1 } = {}) {
     }).filter(Boolean), sel),
   };
 }
-module.exports = { phone, PHONES, ROOT };
+// The project as it would be stored, to compare two moments: p.evaluate(ESSENCE), then essence() and differ(before, after). An empty picture and none at all are the same, and so are a game nobody has touched and none.
+const ESSENCE = () => {
+  const plain = v => ArrayBuffer.isView(v) ? Formats.crc32(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) + ':' + v.length : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, plain(x)])) : v;
+  window.essence = () => {
+    gameOf(); soundsOf(); songsOf(); const d = serialize(); d.active = null; delete d.updated;
+    for (const a of d.assets) { for (const l of a.layers) l.cels = l.cels.map(c => c && !isEmpty(c) ? c : null); if (a.objects && !a.objects.length) delete a.objects; if (!Object.keys(a.tileProps || {}).length) delete a.tileProps; if (!(a.terrains || []).length) delete a.terrains; }
+    return plain(d);
+  };
+  const brief = v => (JSON.stringify(v ?? null) || '').slice(0, 80);
+  window.differ = (x, y, at = '', out = []) => { if (out.length > 4) return out; if (x && y && typeof x === 'object' && typeof y === 'object') for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) differ(x[k], y[k], at + '.' + k, out); else if (x !== y) out.push(`${at}: ${brief(x)} ≠ ${brief(y)}`); return out; };
+};
+module.exports = { phone, PHONES, ROOT, ESSENCE };

@@ -47,6 +47,15 @@ const { phone } = require('./phone.cjs');
     let m = await still(); assert(m.inside[0] > 200 && m.inside[1] > m.inside[0] * .08, 'the inside moves: ' + m.inside); assert(m.other[0] > 1000 && m.other[1] === 0, 'nothing else does: ' + m.other);
     const moves = async say_ => { const b = await p.locator('#swatches button').nth(2).boundingBox(); await t.send('touchStart', [[b.x + 20, b.y + 20]]); await wait(650); await t.send('touchEnd', []); await wait(150); await press(p.locator('#dlgBox button', { hasText: 'How it moves' }), 200); await press(p.locator('#dlgBox button', { hasText: say_ }), 200); };
     await moves('not at all'); m = await still(); assert.equal(m.inside[1], 0, 'it can lie still'); await moves('to the left'); m = await still(); assert(m.inside[1] > m.inside[0] * .08, 'or run like a river'); await undo(); await undo(); assert.equal(await p.evaluate(() => terrainsOf(tsOf(roomsOf()[0])).find(q => q.name === 'Water').flow), 1);
+    // a first room and a further one can be built from every ground, from the side and from above, with a sky, and with something to stand on
+    const built = await p.evaluate(async () => {
+      const rest = ms => new Promise(r => setTimeout(r, ms)), tapOn = (w, list = '#dlgBox button') => { const b = [...document.querySelectorAll(list)].find(b => b.textContent.trim() === w); if (!b) throw Error('no button ' + w); b.click(); }, out = [];
+      for (const [view, say] of [['side', 'The side'], ['top', 'Above']]) for (const g of Object.keys(GROUNDS).filter(g => groundKind(GROUNDS[g], view === 'side') === 'solid')) for (const fresh of [true, false]) {
+        newRoomDialog(fresh); await rest(20); tapOn(say); tapOn(fresh || !project.assets.some(a => a.kind === 'tileset') ? g : 'New: ' + g); tapOn('Create'); await rest(60); const r = doc, ts = tsOf(r), n = r.kind === 'map' ? [...r.tiles].filter(v => v >= TERR).length : 0;
+        out.push([view, g, fresh, r.kind, seenFrom(r), terrainsOf(ts)[0].name, !!roomSet(r).sky, n > 0, view === 'side' ? r.tiles[(r.rows - 1) * r.cols] >= TERR : r.tiles[r.cols * 3 + 3] === -1]);
+      } return out;
+    });
+    assert(built.length >= 24, 'every ground, twice, in both views: ' + built.length); for (const [view, g, fresh, ...is] of built) assert.deepEqual(is, ['map', view, g, true, true, true], `a ${fresh ? 'first' : 'further'} room of ${g}, seen from ${view}`);
     assert.deepEqual(t.errors, []); console.log('Ground painted, boxed, erased, filled, picked, made to hurt, drawn on and stretched by touch; water that moves');
   } catch (e) { await shot('stopped'); throw e; } finally { await t.browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

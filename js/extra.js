@@ -286,7 +286,7 @@ function adjustPixel(v, st) {
 }
 async function adjustDialog() {
   if (!canEdit()) return; commitFloat();
-  const l = L(), c = l.cels[cur.frame]; if (!c) return toast('Nothing on this layer');
+  const l = L(), f = cur.frame, c = l.cels[f]; if (!c) return toast('Nothing on this layer');
   const before = c.slice(), st = { hue: 0, sat: 100, bright: 0, contrast: 0, all: false }; let raf = 0;
   const apply = () => { raf = 0; for (let i = 0; i < c.length; i++) c[i] = (!sel || sel.mask[i]) ? adjustPixel(before[i], st) : before[i]; dirty(true); };
   const later = () => { if (!raf) raf = requestAnimationFrame(apply); };
@@ -295,13 +295,10 @@ async function adjustDialog() {
     box.append(h('h3', {}, 'Adjust colors'), h('p', {}, sel ? 'Applies to the selection on this layer.' : 'Applies to this layer.'),
       slider('Hue', 'hue', -180, 180, v => v + '°'), slider('Saturation', 'sat', 0, 200, v => v + '%'), slider('Brightness', 'bright', -100, 100, v => v), slider('Contrast', 'contrast', -100, 100, v => v),
       toggleRow('All frames of this layer', null, () => st.all, v => { st.all = v; }),
-      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => { c.set(before); dirty(true); close(); } }, 'Cancel'),
-        h('button', { class: 'btn pri', onclick: () => {
-          if (raf) { cancelAnimationFrame(raf); apply(); }
-          if (st.all) { c.set(before); structural(() => { for (const k of l.cels) if (k) for (let i = 0; i < k.length; i++) if (!sel || sel.mask[i]) k[i] = adjustPixel(k[i], st); }, 'Adjust colors'); }
-          else { celUndo(l, cur.frame, before, 'Adjust colors'); dirty(); }
-          close();
-        } }, 'Apply')));
+      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close('back') }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => close('keep') }, 'Apply')));
+  }).then(how => { // a tap beside the box keeps what you see, as a step of its own: only Cancel puts it back
+    cancelAnimationFrame(raf); c.set(before); if (how === 'back' || (!st.hue && st.sat === 100 && !st.bright && !st.contrast)) return dirty(true);
+    if (st.all) structural(() => { for (const k of l.cels) if (k) for (let i = 0; i < k.length; i++) if (!sel || sel.mask[i]) k[i] = adjustPixel(k[i], st); }, 'Adjust colors'); else { apply(); celUndo(l, f, before, 'Adjust colors'); dirty(); }
   });
 }
 

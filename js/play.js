@@ -27,7 +27,7 @@ async function openPlay(how = '') {
   run.api.root.style.zIndex = 18; updPlayBtn(); hush();
 }
 function repack() { // the project changed: carry the running game over to it
-  if (!run) return; const o = { ...run.opts }; if (o.room && !run.test) { o.room = assetById(o.room.id) || startRoom(); if (!o.room) return closePlay(); }
+  if (!run) return; if (!run.test && !startRoom()) { closePlay(); toast('There is no room left to play'); return; } const o = { ...run.opts }; if (o.room && !run.test) o.room = assetById(o.room.id) || startRoom();
   try { run.pack = buildPack(o); run.api.swap(run.pack); } catch (e) { console.error(e); toast(e.message || 'Could not update the game'); }
 }
 function resumePlay() {

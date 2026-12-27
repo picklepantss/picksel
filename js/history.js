@@ -91,6 +91,8 @@ function applyEntry(e, dir) {
   if (e.aid && e.aid !== doc.id && !switchAsset(e.aid, true)) return;
   if (e.type === 'objs') { doc.objects = cloneObjs(dir < 0 ? e.before : e.after); if (!doc.objects.some(o => o.id === objSel)) objSel = null; compDirty = true; docVer++; buildOpts(); return; }
   if (e.type === 'room') { putRoomState(doc, dir < 0 ? e.before : e.after); compDirty = true; docVer++; return; }
+  if (e.type === 'ref') { const r = dir < 0 ? e.before : e.after; doc.ref = r && { ...r }; return; }
+  if (e.type === 'look') { putLook(doc, dir < 0 ? e.before : e.after); compDirty = true; docVer++; return; }
   if (e.type === 'tiles') { doc.tiles = (dir < 0 ? e.before : e.after).slice(); compDirty = true; docVer++; return; }
   if (e.type === 'cel') {
     const li = doc.layers.findIndex(l => l.id === e.lid); if (li < 0) return;
@@ -109,7 +111,7 @@ function stepFwd() {
   applyEntry(hn(c).entry, 1); H.cur = c; return true;
 }
 function afterHistoryMove() {
-  sel = null; dirty(); refreshAll(); updMoodPill(); updTop(); scheduleHistSave();
+  sel = null; cur.layer = clamp(cur.layer, 0, doc.layers.length - 1); cur.frame = clamp(cur.frame, 0, doc.frames.length - 1); dirty(); refreshAll(); updMoodPill(); updTop(); scheduleHistSave();
 }
 function canUndo() { return !!H && hn(H.cur).parent >= 0; }
 function canRedo() { return !!H && redoChild(hn(H.cur)) != null; }

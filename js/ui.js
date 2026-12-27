@@ -17,7 +17,7 @@ function dialog(build) {
   return new Promise(res => {
     const d = $('dlg'), box = $('dlgBox'); box.innerHTML = ''; box.className = 'box';
     const close = v => { d.classList.remove('show'); d.onclick = null; res(v); };
-    build(box, close); d.classList.add('show'); placeRows(box);
+    build(box, close); d.classList.add('show'); placeRows(box); nameFields(box);
     d.onclick = e => { if (e.target === d) close(null); };
   });
 }
@@ -64,9 +64,16 @@ function pushSheet(name, title, build) {
 }
 function popSheet() { const s = sheetPages.pop(); if (!s) return closeSheet(); showPage(s.name, s.title, s.build, s.rows); $('sheetBody').scrollTop = s.at; }
 function showPage(name, title, build, rows = {}) {
+  if (name !== 'color') finishSwatchEdit(true);
   sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; $('sheetBack').style.display = sheetPages.length ? '' : 'none'; $('sheet').classList.toggle('deep', !!sheetPages.length); $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show'); renderSheet(rows);
 }
-function renderSheet(rows) { if (held) { held.late = true; return; } colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; rows = rows || rowsAt(b); b.innerHTML = ''; sheetBuild(b); placeRows(b, rows); b.scrollTop = st; updSheetUndo(); }
+function renderSheet(rows) { if (held) { held.late = true; return; } colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; rows = rows || rowsAt(b); b.innerHTML = ''; sheetBuild(b); placeRows(b, rows); nameFields(b); b.scrollTop = st; updSheetUndo(); }
+// A field is called what the text in front of it says, for VoiceOver and Voice Control too.
+function nameFields(b) {
+  for (const i of b.querySelectorAll('input:not([aria-label]), select:not([aria-label]), textarea:not([aria-label])')) {
+    if (i.closest('label')) continue; const row = i.closest('.f, .gDial, .row'), t = row && row.querySelector('span'); i.setAttribute('aria-label', t && t.firstChild ? t.firstChild.textContent : i.placeholder || '');
+  }
+}
 // Rows of pictures scroll sideways. They stay where they were left, and what was just chosen in them is in sight.
 function rowsIn(b) { const seen = {}; return [...b.querySelectorAll('.gStrip')].map(s => { const l = (s.previousElementSibling || s.parentElement).textContent.slice(0, 40); seen[l] = (seen[l] || 0) + 1; return [l + seen[l], s, [...s.children].findIndex(c => c.matches('.on,.cur'))]; }); }
 const rowsAt = b => Object.fromEntries(rowsIn(b).map(([k, s, on]) => [k, [s.scrollLeft, on]]));
@@ -77,7 +84,7 @@ function placeRows(b, was = {}) {
   }
 }
 function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'moves', 'move', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset', 'area'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
-function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had && typeof sheetGone === 'function') sheetGone(); }
+function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had) finishSwatchEdit(true); if (had && typeof sheetGone === 'function') sheetGone(); }
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
 $('sheetBack').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>`; $('sheetBack').onclick = popSheet; $('sheetUndo').innerHTML = I('undo'); $('sheetUndo').onclick = () => { undo(); renderSheet(); };
 const toggleRow = (label, sub, get, set) => {
@@ -85,7 +92,7 @@ const toggleRow = (label, sub, get, set) => {
   const el = h('div', { class: 'toggle', role: 'switch', tabindex: '0', 'aria-checked': get() ? 'true' : 'false', onclick: flip, onkeydown: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } } }, h('span', {}, label, sub ? h('small', {}, sub) : null), t); return el;
 };
 // Labels are text, never HTML: names people type or import end up in them.
-const btn = (label, fn, cls = '', icon) => { const b = h('button', { class: 'btn ' + cls, onclick: fn, html: icon ? I(icon) : '' }); b.append(h('span', {}, label)); return b; };
+const btn = (label, fn, cls = '', icon, name) => { const b = h('button', { class: 'btn ' + cls, 'aria-label': name, onclick: fn, html: icon ? I(icon) : '' }); b.append(h('span', {}, label)); return b; };
 
 /* ---------------- top bar & tools ---------------- */
 function buildStatic() {
@@ -129,7 +136,7 @@ function setTool(id, keepFloat) {
   if (!keepFloat && float && id !== 'move' && id !== 'select') commitFloat();
   if (live && id !== S.tool) commitLive();
   if (id !== 'select' && polySel) polySel = null;
-  if (id !== 'objects') stampSource = null;
+  if (id !== 'objects') stampSource = null; pickLayerNext = false;
   S.tool = id; S.toolUse = S.toolUse || {}; S.toolUse[id] = (S.toolUse[id] || 0) + 1;
   const g = toolGroups().find(g => g.includes(id)); if (g) { S.groupSel = S.groupSel || {}; S.groupSel[g[0]] = id; }
   saveS(); buildToolbar();
@@ -144,7 +151,7 @@ function fillOpts(o) {
   const cb = ['pencil', 'eraser', 'dither'].includes(t) ? customBrush() : null;
   if (['pencil', 'eraser', 'dither'].includes(t) && (S.brushes || []).length) {
     o.append(chip(cb ? '■' : '■ Std', !cb, () => { S.brush = null; saveS(); buildOpts(); req(); }));
-    for (const b of S.brushes) { const c = h('button', { class: 'chip' + (S.brush === b.id ? ' on' : '') }, brushThumb(b)); longPress(c, () => menu('Custom brush', [{ label: 'Delete brush', danger: true, fn: () => { S.brushes = S.brushes.filter(x => x !== b); if (S.brush === b.id) S.brush = null; saveS(); buildOpts(); } }]), () => { S.brush = b.id; saveS(); buildOpts(); req(); }); o.append(c); }
+    for (const b of S.brushes) { const c = h('button', { class: 'chip' + (S.brush === b.id ? ' on' : ''), 'aria-label': `Brush of my own ${S.brushes.indexOf(b) + 1}` }, brushThumb(b)); longPress(c, () => menu('Custom brush', [{ label: 'Delete brush', danger: true, fn: () => { S.brushes = S.brushes.filter(x => x !== b); if (S.brush === b.id) S.brush = null; saveS(); buildOpts(); } }]), () => { S.brush = b.id; saveS(); buildOpts(); req(); }); o.append(c); }
     if (cb && t === 'pencil') o.append(chip('Brush colors', S.brushColor, () => { S.brushColor = !S.brushColor; saveS(); buildOpts(); }));
     o.append(h('div', { class: 'sep' }));
   }
@@ -180,7 +187,7 @@ function fillOpts(o) {
   if (t === 'picker') o.append(chip('Also select its layer', S.pickLayer, () => { S.pickLayer = !S.pickLayer; saveS(); buildOpts(); }), h('span', { class: 'chip note' }, 'Tip: long-press with any brush'));
   if (t === 'select' || t === 'move') {
     if (float) o.append(chip('✓ Done', true, () => { commitFloat(); }));
-    if (sel || float) o.append(chip('Copy', false, () => copySel(false)), doc.kind === 'map' ? null : chip('Repeat', false, () => startRepeat()), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
+    if (sel || float) o.append(chip('Copy', false, () => copySel(false)), ...(doc.kind === 'map' ? [] : [chip('Repeat', false, () => startRepeat())]), chip('Cut', false, () => copySel(true)), chip('Delete', false, deleteSel), chip('Flip H', false, () => transformFloat('fh')), chip('Flip V', false, () => transformFloat('fv')), chip('Rotate', false, () => transformFloat('rot')), chip('Transform…', false, transformDialog));
     if (clip) o.append(chip('Paste', false, paste));
     if (sel || float) o.append(chip('Make part', false, makePart, null, 'Save as a sprite you can place as linked copies in rooms'), chip('Make brush', false, makeBrush));
     if (sel && !float && t === 'select' && doc.kind !== 'tileset') o.append(chip('Crop', false, cropToSel));
@@ -203,7 +210,7 @@ function setFG(c) { if (live && !['repeat', 'text'].includes(live.kind) && c >>>
 function swapColors() { const t = S.fg; S.fg = S.bg; S.bg = t; saveS(); updColors(); if (colorSync) colorSync(); }
 function updColors() {
   if (live && live.kind === 'text') textFit(); // words wear the colors as they are
-  $('fgc').style.background = css(shown(S.fg)); $('bgc').style.background = css(shown(S.bg));
+  for (const [id, c, what] of [['fgc', S.fg, 'Color to draw with'], ['bgc', S.bg, 'Second color, tap to swap']]) { $(id).style.background = css(shown(c)); $(id).setAttribute('aria-label', `${what}, ${hex(c)}`); }
   const k = palIndex(S.fg);
   $('swatches').querySelectorAll('.sw[data-i]').forEach(el => el.classList.toggle('cur', +el.dataset.i === k && project.palette[k] === S.fg));
 }
@@ -233,11 +240,11 @@ function buildPalette() {
   w.innerHTML = ''; $('pal').classList.toggle('tray', room); w.dataset.key = key;
   if (room) { (S.tool === 'objects' ? objTray : tileTray)(w); w.scrollLeft = w.scrollTop = at; updMoodPill(); return; }
   project.palette.forEach((c, i) => {
-    const s = h('button', { class: 'sw', 'data-i': i, style: `background:${css(shown(c))}${i > 0 && isRampStart(i) ? ';margin-left:7px' : ''}` });
+    const s = h('button', { class: 'sw', 'data-i': i, 'aria-label': 'Color ' + hex(c), style: `background:${css(shown(c))}${i > 0 && isRampStart(i) ? ';margin-left:7px' : ''}` });
     longPress(s, () => swatchMenu(i), () => setFG(c));
     w.append(s);
   });
-  const add = h('button', { class: 'sw', style: 'background:var(--panel2);display:grid;place-items:center;margin-left:7px', html: I('plus') });
+  const add = h('button', { class: 'sw', 'aria-label': 'Add this color to the palette', style: 'background:var(--panel2);display:grid;place-items:center;margin-left:7px', html: I('plus') });
   add.onclick = () => { if (project.palette.includes(S.fg)) return toast('Already in palette'); palOp('Add color', () => { project.palette.push(S.fg); }); toast('Added to palette'); };
   w.append(add); w.scrollLeft = w.scrollTop = at; updColors(); updMoodPill();
 }
@@ -311,9 +318,9 @@ function togglePlay() { playing ? stopPlay() : startPlay(); }
 function startPlay() {
   if (doc.frames.length < 2) return toast('Add frames to animate');
   commitFloat(); playing = true; buildTimelineBtn();
-  const [from, to] = stretchAt(cur.frame); if (from === to) { playing = false; buildTimelineBtn(); return toast('This one has a single picture. + adds the next'); }
+  const of = doc, [from, to] = stretchAt(cur.frame); if (from === to) { playing = false; buildTimelineBtn(); return toast('This one has a single picture. + adds the next'); }
   const step = () => {
-    if (!playing) return;
+    if (!playing) return; if (doc !== of || to >= doc.frames.length) return stopPlay(); // an undo took the picture away
     cur.frame = cur.frame >= to || cur.frame < from ? from : cur.frame + 1;
     compDirty = true; req(); markFrames();
     playT = setTimeout(step, doc.frames[cur.frame].dur);
@@ -350,32 +357,32 @@ function layersSheet(b) {
     const l = doc.layers[i];
     const th = arrToCanvas(l.cels[cur.frame], doc.w, doc.h); th.className = 'thumb';
     const row = h('div', { class: 'item' + (i === cur.layer ? ' cur' : '') },
-      h('button', { class: 'ib', onclick: e => { e.stopPropagation(); l.visible = !l.visible; dirty(); renderSheet(); }, html: I(l.visible ? 'eye' : 'eyeoff') }),
+      h('button', { class: 'ib', 'aria-label': (l.visible ? 'Hide ' : 'Show ') + l.name, onclick: e => { e.stopPropagation(); lookEdit((l.visible ? 'Hide ' : 'Show ') + l.name, () => { l.visible = !l.visible; }); renderSheet(); }, html: I(l.visible ? 'eye' : 'eyeoff') }),
       th, h('div', { class: 't' }, l.name, h('small', {}, `${Math.round(l.opacity / 2.55)}%${l.blend && l.blend !== 'normal' ? ' · ' + l.blend : ''}${l.alphaLock ? ' · α-lock' : ''}${i === cur.layer ? ' · tap to rename' : ''}`)),
-      h('button', { class: 'ib', onclick: e => { e.stopPropagation(); l.locked = !l.locked; renderSheet(); }, html: I(l.locked ? 'lock' : 'unlock') }));
+      h('button', { class: 'ib', 'aria-label': (l.locked ? 'Unlock ' : 'Lock ') + l.name, onclick: e => { e.stopPropagation(); lookEdit((l.locked ? 'Unlock ' : 'Lock ') + l.name, () => { l.locked = !l.locked; }); renderSheet(); }, html: I(l.locked ? 'lock' : 'unlock') }));
     row.onclick = async () => {
-      if (cur.layer === i) { const r = await ask('Rename layer', [{ key: 'n', label: 'Name', value: l.name }]); if (r && r.n.trim()) { l.name = r.n.trim(); dirty(); renderSheet(); } }
+      if (cur.layer === i) { const r = await ask('Rename layer', [{ key: 'n', label: 'Name', value: l.name }]); if (r && r.n.trim()) { lookEdit('Rename layer', () => { l.name = r.n.trim(); }); renderSheet(); } }
       else { commitFloat(); cur.layer = i; renderSheet(); }
     };
     list.append(row);
   }
   b.append(list);
-  const op = h('input', { type: 'range', min: 0, max: 255, value: L().opacity });
-  op.oninput = () => { L().opacity = +op.value; dirty(); };
+  const op = h('input', { type: 'range', min: 0, max: 255, value: L().opacity, 'aria-label': 'Opacity' });
+  op.oninput = () => lookEdit('Opacity', () => { L().opacity = +op.value; });
   op.onchange = () => renderSheet();
-  const bl = h('select', {}, BLENDS.map(m => h('option', { value: m }, m[0].toUpperCase() + m.slice(1))));
-  bl.value = L().blend || 'normal'; bl.onchange = () => { nextLabel = 'Blend mode'; const v = bl.value; structural(() => { L().blend = v; }); };
+  const bl = h('select', { 'aria-label': 'Blend mode' }, BLENDS.map(m => h('option', { value: m }, m[0].toUpperCase() + m.slice(1))));
+  bl.value = L().blend || 'normal'; bl.onchange = () => { lookEdit('Blend mode', () => { L().blend = bl.value; }); renderSheet(); };
   b.append(h('h4', {}, `Opacity — ${L().name}`), op, h('div', { class: 'grid2', style: 'margin-top:8px;align-items:center' }, bl,
-    chip(L().alphaLock ? '🔒 Transparency locked' : 'Lock transparency', !!L().alphaLock, () => { L().alphaLock = !L().alphaLock; dirty(); renderSheet(); toast(L().alphaLock ? 'Painting only where pixels exist' : 'Transparency unlocked'); })));
+    chip(L().alphaLock ? '🔒 Transparency locked' : 'Lock transparency', !!L().alphaLock, () => { lookEdit('Lock transparency', () => { L().alphaLock = !L().alphaLock; }); renderSheet(); toast(L().alphaLock ? 'Painting only where pixels exist' : 'Transparency unlocked'); })));
   b.append(h('div', { class: 'row', style: 'margin-top:10px' },
-    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up'), btn('', () => moveLayer(-1), '', 'down'),
+    btn('Add', addLayer, 'pri', 'plus'), btn('Duplicate', dupLayer, '', 'dup'), btn('', () => moveLayer(1), '', 'up', 'Move the layer up'), btn('', () => moveLayer(-1), '', 'down', 'Move the layer down'),
     btn('Merge down', mergeDown, '', 'merge'), btn('Delete', deleteLayer, 'dan', 'trash')));
   b.append(h('h4', {}, 'Find & focus'), h('div', { class: 'row' },
     btn('Pick by touch', () => { pickLayerNext = true; if (!wide()) closeSheet(); toast('Tap the art to select its layer'); }),
     chip(S.isolate ? 'Isolate: on' : 'Isolate', S.isolate, () => { S.isolate = !S.isolate; saveS(); compDirty = true; req(); renderSheet(); })));
 }
 function addLayer() { nextLabel = 'Add layer'; structural(() => { const n = doc.layers.length + 1; doc.layers.splice(cur.layer + 1, 0, mkLayer('Layer ' + n, doc.frames.length)); cur.layer++; }); }
-function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const l = { ...mkLayer(s.name + ' copy', 0), opacity: s.opacity, visible: s.visible, cels: s.cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
+function dupLayer() { nextLabel = 'Duplicate layer'; structural(() => { const s = L(); const { id, cels, ...look } = s, l = { ...mkLayer('', 0), ...look, name: s.name + ' copy', cels: cels.map(c => c && c.slice()) }; doc.layers.splice(cur.layer + 1, 0, l); cur.layer++; }); }
 function deleteLayer() { if (doc.layers.length < 2) return toast('Need at least one layer'); nextLabel = 'Delete layer'; structural(() => { doc.layers.splice(cur.layer, 1); cur.layer = Math.max(0, cur.layer - 1); }); }
 function moveLayer(d) { const j = cur.layer + d; if (j < 0 || j >= doc.layers.length) return; nextLabel = 'Reorder layers'; structural(() => { const a = doc.layers; [a[cur.layer], a[j]] = [a[j], a[cur.layer]]; cur.layer = j; }); }
 function mergeDown() {
@@ -403,7 +410,7 @@ function colorSheet(b) {
   let [hh, ss, vv] = rgb2hsv(R(S.fg), G(S.fg), B(S.fg)), aa = A(S.fg);
   const sv = h('canvas', { id: 'sv', width: 256, height: 170 }), hue = h('canvas', { class: 'bar', width: 360, height: 28 }), al = h('canvas', { class: 'bar', width: 256, height: 28 });
   const prev = h('div', { style: 'height:40px;border-radius:10px;flex:1;border:1px solid var(--line)' });
-  const hexIn = h('input', { type: 'text', style: 'width:120px', spellcheck: 'false', autocapitalize: 'off' });
+  const hexIn = h('input', { type: 'text', 'aria-label': 'Color code', style: 'width:120px', spellcheck: 'false', autocapitalize: 'off' });
   const paint = () => {
     let x = sv.getContext('2d'); x.fillStyle = `hsl(${hh},100%,50%)`; x.fillRect(0, 0, 256, 170);
     let g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 170);

@@ -10,7 +10,7 @@ function studioRoom() {
   return choices.find(r => r.id === lastRoomId) || choices[0];
 }
 function studioJump(asset, tool) {
-  closeSheet();
+  closeSheet(); if (!asset) return;
   if (live) commitLive();
   const was = doc; switchAsset(asset.id);
   if (tool) setTool(tool);

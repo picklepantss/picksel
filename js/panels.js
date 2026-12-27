@@ -6,7 +6,7 @@ function moreSheet(b) {
   b.append(h('h4', {}, 'Canvas'), h('div', { class: 'row' }, doc.kind === 'map' ? btn('Room size…', resizeRoom) : doc.kind === 'tileset' ? btn('Size…', resizeTileset) : [btn('Size…', resizeCanvas), btn('Trim', trimCanvas), btn('Scale…', scaleSprite), btn('Flip H', () => flipCanvas(true)), btn('Flip V', () => flipCanvas(false)), btn('Rotate 90°', rotateCanvas)], btn('Fit view', fit)));
   b.append(h('h4', {}, doc.kind === 'map' ? 'Tiles' : 'Tile mode — for seamless walls & tilesets'));
   if (doc.kind === 'sprite') {
-    const upd = () => { doc.tile = { w: Math.max(1, +tw.value || 16), h: Math.max(1, +th.value || 16) }; dirty(); };
+    const upd = () => lookEdit('Tile size', () => { doc.tile = { w: Math.max(1, +tw.value || 16), h: Math.max(1, +th.value || 16) }; });
     const tw = numField(doc.tile.w, { min: 1, max: 512, on: upd }), th = numField(doc.tile.h, { min: 1, max: 512, on: upd });
     b.append(h('div', { class: 'grid2' }, h('div', { class: 'f' }, h('span', {}, 'Tile width'), tw), h('div', { class: 'f' }, h('span', {}, 'Tile height'), th)));
   }
@@ -32,7 +32,7 @@ function moreSheet(b) {
   b.append(h('label', { class: 'f' }, h('span', {}, 'Pencil-only drawing'), po));
   b.append(h('h4', {}, 'What fingers can do'), h('dl', { class: 'gKeys' }, [['Two, tap', 'Undo'], ['Three, tap', 'Redo'], ['Three, slide', 'Back and forth in time'], ['Pinch', 'Zoom'], ['Two, drag', 'Move the view'], ['Two, hold', 'A ring of tools and colors'], ['Hold a tool', 'Borrow it while you draw'], ['Hold Undo', 'Every step as a list']].flatMap(([a, c]) => [h('dt', {}, a), h('dd', {}, c)])));
   b.append(h('h4', {}, 'Reference image (not exported)'));
-  b.append(h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { doc.ref = null; dirty(); renderSheet(); }, 'dan') : null));
+  b.append(h('div', { class: 'row' }, btn(doc.ref ? 'Replace…' : 'Load…', () => pickFile('image/*', loadRef)), doc.ref ? btn('Remove', () => { refEdit('Remove reference', null); renderSheet(); }, 'dan') : null));
   if (doc.ref) {
     const ro = h('input', { type: 'range', min: 5, max: 100, value: Math.round(doc.ref.opacity * 100) }); ro.oninput = () => { doc.ref.opacity = ro.value / 100; dirty(true); };
     b.append(h('label', { class: 'f' }, h('span', {}, 'Opacity'), ro),
@@ -113,8 +113,10 @@ function cropToSel() {
 async function loadRef(file) {
   const img = await loadImage(file); const m = Math.min(1, 1024 / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * m); c.height = Math.round(img.height * m); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  doc.ref = { src: c.toDataURL('image/jpeg', 0.85), opacity: 0.5, visible: true, front: false }; dirty(); renderSheet(); toast('Reference loaded');
+  refEdit('Load reference', { src: c.toDataURL('image/jpeg', 0.85), opacity: 0.5, visible: true, front: false }); renderSheet(); toast('Reference loaded');
 }
+// The photo itself is a step. How strongly it shows is not: undo is for your last stroke, not for a look at the photo.
+function refEdit(label, ref) { const before = doc.ref && { ...doc.ref }; doc.ref = ref && { ...ref }; pushUndo({ type: 'ref', aid: doc.id, before: before || null, after: ref || null }, label); dirty(); updTop(); }
 
 /* ---------------- file sheet ---------------- */
 function fileSheet(b) {

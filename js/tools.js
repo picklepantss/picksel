@@ -88,6 +88,7 @@ function palIndex(c) { for (let i = 0; i < doc.palette.length; i++) if ((doc.pal
 
 /* ---------------- strokes ---------------- */
 function canEdit() {
+  if (playing) stopPlay(); // you change the picture you see, not the one that comes next
   const l = L();
   if (!l.visible) { toast('Layer is hidden'); return false; }
   if (l.locked) { toast('Layer is locked 🔒'); return false; }

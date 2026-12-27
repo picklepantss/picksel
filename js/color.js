@@ -89,7 +89,7 @@ const shown = c => { const fn = displayFn(); return fn ? fn(c | 0) : c; };
 function moodFnById(id) { const m = (project.moods || []).find(x => x.id === id); return m ? makeMapFn(m, null, false) : null; }
 
 /* ---------- project-level undo (palette, ramps, moods, recolors) ---------- */
-function projState() { return { palette: project.palette.slice(), moods: JSON.parse(JSON.stringify(project.moods || [])), rampStarts: project.rampStarts.slice() }; }
+function projState() { return { palette: project.palette.slice(), moods: JSON.parse(JSON.stringify(project.moods || [])), rampStarts: project.rampStarts.slice(), shown: project.activeMood || null }; }
 function setProjState(st) { project.palette = st.palette.slice(); project.moods = JSON.parse(JSON.stringify(st.moods)); project.rampStarts = st.rampStarts.slice(); if (project.activeMood && !activeMood()) project.activeMood = null; moodVer++; }
 function projUndo(label, fn) {
   commitFloat(); const before = projState(), cels = [];
@@ -98,7 +98,7 @@ function projUndo(label, fn) {
   moodVer++; dirty(); refreshColorUI();
 }
 function applyProjEntry(e, dir) {
-  setProjState(dir < 0 ? e.before : e.after);
+  const to = dir < 0 ? e.before : e.after; setProjState(to); if (e.before.shown !== e.after.shown) project.activeMood = to.shown; // the step that put a mood on or away; all others leave alone what you look at
   for (const ch of e.cels) {
     const a = project.assets.find(x => x.id === ch.aid), l = a && a.layers.find(x => x.id === ch.lid);
     if (l) l.cels[ch.f] = (dir < 0 ? ch.before : ch.after).slice();
@@ -127,7 +127,7 @@ function startSwatchEdit(i) {
   if (sheetName === 'color') renderSheet(); else openSheet('color', 'Color', colorSheet);
   updColors(); req();
 }
-function finishSwatchEdit(apply) {
+function finishSwatchEdit(apply) { // leaving the page keeps what you see, as a step: only Cancel puts it back
   const e = swEdit; if (!e) return; swEdit = null; moodVer++;
   if (apply && S.fg !== e.from) recolorEverywhere(e.from, S.fg);
   else { S.fg = e.prevFg; saveS(); refreshColorUI(); }
@@ -159,14 +159,11 @@ function rampBuilder() {
 
 /* ---------- mood UI ---------- */
 function setMood(id) { project.activeMood = id || null; moodVer++; refreshColorUI(); scheduleSave(); scheduleThumbs(); toast(id ? '◐ ' + activeMood().name : 'Base colors'); }
-function addMood() {
-  menu('New mood', Object.keys(MOOD_PRESETS).map(k => ({ label: k, fn: () => {
-    let m; projUndo('Add mood', () => { m = { id: nid(), name: k, adj: { ...MOOD_PRESETS[k] }, over: {} }; project.moods.push(m); });
-    project.activeMood = m.id; moodVer++; refreshColorUI(); moodEditor(m);
-  } })));
-}
+function newMood(k) { const m = { id: nid(), name: k, adj: { ...MOOD_PRESETS[k] }, over: {} }; projUndo('Add mood', () => { project.moods.push(m); project.activeMood = m.id; }); return m; }
+function dropMood(id) { projUndo('Delete mood', () => { project.moods = project.moods.filter(m => m.id !== id); if (project.activeMood === id) project.activeMood = null; }); }
+function addMood() { menu('New mood', Object.keys(MOOD_PRESETS).map(k => ({ label: k, fn: () => moodEditor(newMood(k)) }))); }
 function moodEditor(m) {
-  const before = projState(); project.activeMood = m.id; moodVer++; refreshColorUI();
+  const before = projState(), nameIn = h('input', { type: 'text', value: m.name }); project.activeMood = m.id; moodVer++; refreshColorUI();
   return dialog((box, close) => {
     const live = () => { moodVer++; req(); buildPalette(); updColors(); scheduleThumbs(); };
     const slider = (label, key, min, max, step, fmt) => {
@@ -175,8 +172,7 @@ function moodEditor(m) {
       inp.oninput = () => { m.adj[key] = +inp.value; v.textContent = fmt(m.adj[key]); live(); };
       return h('label', { class: 'f' }, h('span', {}, label, v), inp);
     };
-    const nameIn = h('input', { type: 'text', value: m.name });
-    const tintSw = h('button', { class: 'sw', style: `background:${css(m.adj.tint)};width:40px;height:40px` });
+    const tintSw = h('button', { class: 'sw', 'aria-label': 'Tint with the current color', style: `background:${css(m.adj.tint)};width:40px;height:40px` });
     tintSw.onclick = () => { m.adj.tint = S.fg | 0xFF000000; tintSw.style.background = css(m.adj.tint); live(); };
     box.append(h('h3', {}, 'Mood'), h('p', {}, 'Re-lights every asset in the project without touching the art. Long-press a swatch to set an exact color for this mood.'),
       h('label', { class: 'f' }, h('span', {}, 'Name'), nameIn),
@@ -184,9 +180,10 @@ function moodEditor(m) {
       h('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:center;margin-top:6px' }, tintSw, h('span', { style: 'flex:1;color:var(--dim);font-size:13px' }, 'Tint color — tap to use your current color')),
       slider('Tint amount', 'tintAmt', 0, 1, 0.01, v => Math.round(v * 100) + '%'),
       h('div', { class: 'acts' },
-        h('button', { class: 'btn dan', onclick: () => { setProjState(before); projUndo('Delete mood', () => { project.moods = project.moods.filter(x => x.id !== m.id); }); if (project.activeMood === m.id) project.activeMood = null; moodVer++; refreshColorUI(); close(); } }, 'Delete'),
-        h('button', { class: 'btn', onclick: () => { setProjState(before); refreshColorUI(); close(); } }, 'Cancel'),
-        h('button', { class: 'btn pri', onclick: () => { m.name = nameIn.value.trim() || m.name; const after = projState(); setProjState(before); projUndo('Edit mood', () => { setProjState(after); }); project.activeMood = m.id; moodVer++; refreshColorUI(); close(); } }, 'Done')));
+        h('button', { class: 'btn dan', onclick: () => close('drop') }, 'Delete'), h('button', { class: 'btn', onclick: () => close('back') }, 'Cancel'), h('button', { class: 'btn pri', onclick: () => close('keep') }, 'Done')));
+  }).then(how => { // a tap beside the box keeps what you see, as a step of its own: only Cancel puts it back
+    m.name = nameIn.value.trim() || m.name; const after = projState(); setProjState(before); project.activeMood = m.id;
+    if (how === 'drop') dropMood(m.id); else if (how !== 'back' && !same(after.moods, before.moods)) projUndo('Edit mood', () => setProjState(after)); else refreshColorUI();
   });
 }
 function moodMenu() {

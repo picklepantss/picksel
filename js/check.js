@@ -60,13 +60,17 @@ function showThing(room, id) { // go there, with the thing in the middle and cho
 }
 function lookAt(x, y) { view.ox = Math.round(stage.clientWidth / 2 - x * view.zoom); view.oy = Math.round(stage.clientHeight / 2 - y * view.zoom); req(); }
 
+// What keeps a rule from ever happening, or ''.
+function ruleDead(r) {
+  const on = r.on || {}, gone = id => !counters().some(v => v.id === id);
+  return on.e === 'count' && gone(on.v) ? 'waits for a counter that is gone' : on.e === 'meet' && !(on.s && assetById(on.s)) ? 'does not know what to touch' : (r.if || []).some(c => c.c === 'var' && gone(c.v)) ? 'asks for a counter that is gone' : '';
+}
 // What a rule still needs before it can do its work, or ''.
 function ruleHole(r) {
-  const on = r.on || {}, bad = id => !id || !assetById(id), acts = l => { for (const a of l || []) { const q = actHole(a); if (q) return q; if (a.o) for (const o of a.o) { const q = acts(o.do); if (q) return q; } } return ''; };
+  const dead = ruleDead(r), bad = id => !id || !assetById(id), acts = l => { for (const a of l || []) { const q = actHole(a); if (q) return q; if (a.o) for (const o of a.o) { const q = acts(o.do); if (q) return q; } } return ''; };
   const actHole = a => ({ say: () => !String(a.t || '').trim() && 'has nothing to say yet', ask: () => !String(a.t || '').trim() && 'asks nothing yet', go: () => bad(a.r) && 'does not know which room to go to', make: () => bad(a.s) && 'does not know what should appear', look: () => bad(a.s) && 'does not know what to turn into', add: () => !counters().some(v => v.id === a.v) && 'counts nothing', set: () => !counters().some(v => v.id === a.v) && 'counts nothing', show: () => gone(a) && 'brings in something that is gone', hide: () => gone(a) && 'takes away something that is gone', anim: () => !a.t && 'does not know which animation to play' }[a.a] || (() => ''))() || '';
   const gone = a => a.who && a.who !== 'me' && a.who !== 'hero' && !assetById(a.who);
-  if (on.e === 'count' && !counters().some(v => v.id === on.v)) return 'waits for a counter that is gone'; if (on.e === 'meet' && bad(on.s)) return 'does not know what to touch'; if ((r.if || []).some(c => c.c === 'var' && !counters().some(v => v.id === c.v))) return 'asks for a counter that is gone';
-  if (!(r.do || []).length && !(r.el || []).length) return 'does nothing yet'; return acts(r.do) || acts(r.el);
+  if (dead) return dead; if (!(r.do || []).length && !(r.el || []).length) return 'does nothing yet'; return acts(r.do) || acts(r.el);
 }
 const allActs = (rules, f) => { const go = l => (l || []).forEach(a => { f(a); if (a.o) a.o.forEach(o => go(o.do)); }); (rules || []).forEach(r => { go(r.do); go(r.el); }); };
 
@@ -76,10 +80,17 @@ function gameNotes({ pack, res, late }) {
   const things = rooms.flatMap(q => thingsIn(q.a).map(({ o, a }) => ({ q, o, a, p: paramsOf(a, o), name: thingName(q.a, o.id), rules: [...(a.rules || []), ...(o.r || [])] }))), all = [[gameOf().rules || [], null], ...rooms.map(q => [roomSet(q.a).rules || [], q]), ...things.map(t => [t.rules, t.q, t])], go = t => () => showThing(t.q.a, t.o.id);
   // how much of everything there is to find
   const supply = {}, more = new Set(); for (const t of things) if (t.p.k === 'pickup' && (t.p.gives || 'count') === 'count' && found(t.q, t.o.id)) { const id = typeof t.p.v === 'string' && t.p.v ? t.p.v : '#' + t.a.id; supply[id] = (supply[id] || 0) + (t.p.n || 1); if (t.p.back) more.add(id); } for (const [rules] of all) allActs(rules, a => { if ((a.a === 'add' && (a.n ?? 1) > 0) || (a.a === 'set' && a.n > 0)) more.add(a.v); });
-  const lacks = p => { if (typeof p.v !== 'string' || !p.v || p.ch || more.has(p.v)) return ''; const n = p.n ?? 1, have = (supply[p.v] || 0) + ((counters().find(c => c.id === p.v) || {}).start || 0); return n > have || (!n && !have) ? `Needs ${n || 1} ${counterName(p.v)}, but only ${have} can be found` : ''; };
+  const lacks = p => { if (late || typeof p.v !== 'string' || !p.v || p.ch || more.has(p.v)) return ''; // too large to walk through: then no sums either
+    const n = p.n ?? 1, have = (supply[p.v] || 0) + ((counters().find(c => c.id === p.v) || {}).start || 0); return n > have || (!n && !have) ? `Needs ${n || 1} ${counterName(p.v)}, but only ${have} can be found` : ''; };
   // endings
   for (const t of things) if (t.p.k === 'goal') { const why = !found(t.q, t.o.id) ? late ? 'I did not find the way there' : 'It is out of reach' : lacks(t.p); ends.push({ text: `Reach the ${t.name} in ${here(t.q)}` + (typeof t.p.v === 'string' && t.p.v ? ` with ${t.p.n === 0 ? 'every' : t.p.n ?? 1} ${counterName(t.p.v)}` : ''), ok: !why, why, show: go(t), pic: t.a }); }
-  for (const [rules, q, t] of all) for (const r of rules) { let wins = false; allActs([r], a => { if (a.a === 'win') wins = true; }); if (!wins) continue; const own = t ? { who: 'thing', self: t.a, room: t.q.a } : { who: 'room' }, why = t && ['touch', 'use', 'gone', 'hit'].includes((r.on || {}).e) && ['pickup', 'goal', 'door', 'check', 'switch', 'talk', 'zone'].includes(t.p.k) && !found(t.q, t.o.id) ? 'It is out of reach' : ''; ends.push({ text: `${t ? t.name + ': w' : q ? here(q) + ': w' : 'W'}hen ${eventText(r.on || {}, own)}`, ok: !why, why, show: t ? go(t) : q ? () => openRoomSet(q.a) : openGame, pic: t ? t.a : null }); }
+  // a counter has to climb to its number: it has to exist, begin below it, and find enough on the way
+  const climbs = on => { const start = (counters().find(c => c.id === on.v) || {}).start || 0; return more.has(on.v) ? '' : start >= (on.n ?? 1) ? `${counterName(on.v)} starts at ${start} already` : lacks(on); };
+  for (const [rules, q, t] of all) for (const r of rules) {
+    const wins = l => { let y = false; allActs([{ do: l }], a => { if (a.a === 'win') y = true; }); return y; }; if (!wins(r.do) && !wins(r.el)) continue; const own = t ? { who: 'thing', self: t.a, room: t.q.a } : { who: 'room' }, on = r.on || {}, asks = wins(r.el) ? [] : r.if || [], dead = ruleDead({ on, if: asks });
+    const why = t && ['touch', 'use', 'gone', 'hit'].includes((r.on || {}).e) && ['pickup', 'goal', 'door', 'check', 'switch', 'talk', 'zone'].includes(t.p.k) && !found(t.q, t.o.id) ? 'It is out of reach' : dead ? 'This rule ' + dead : on.e === 'count' && climbs(on) || asks.map(c => c.c === 'var' && c.op !== '<' && (c.n ?? 1) > 0 ? lacks(c) : '').find(Boolean) || '';
+    ends.push({ text: `${t ? t.name + ': w' : q ? here(q) + ': w' : 'W'}hen ${eventText(r.on || {}, own)}`, ok: !why, why, show: t ? go(t) : q ? () => openRoomSet(q.a) : openGame, pic: t ? t.a : null });
+  }
   const w = PK.world(pack, { seed: 1 }); if (!ends.length && w.collect) { const left = things.filter(t => t.p.k === 'pickup' && (t.p.gives || 'count') === 'count' && !t.p.back && !w.asked[pack.vars.findIndex(v => v.id === (t.p.v || '#' + t.a.id))]), far = left.filter(t => !found(t.q, t.o.id)); ends.push({ text: `Collect ${left.length > 1 ? 'all ' + left.length : 'the ' + (left[0] || {}).name}${left.length > 1 ? ' ' + [...new Set(left.map(t => t.a.name))].join(', ') : ''}`, ok: !far.length, why: far.length ? (far.length === 1 ? far[0].name + ' is' : far.length + ' are') + ' out of reach' : '', show: far.length ? go(far[0]) : left.length ? go(left[0]) : null, pic: left.length ? left[0].a : null }); }
   // things that cannot do their work
   const out = t => t.o.x + t.a.w <= 0 || t.o.y + t.a.h <= 0 || t.o.x >= t.q.a.w || t.o.y >= t.q.a.h;
@@ -109,7 +120,7 @@ function checkSheet(b) {
   if (checked.err) return b.append(top('bad', 'close', checked.err, 'A game needs a room to begin in.'), btn('New room', () => newRoomDialog(), 'pri full', 'plus'));
   const { ends, notes } = gameNotes(checked), ok = ends.filter(e => e.ok), row = n => { const el = h('button', { type: 'button', class: 'gNav note' + (n.bad ? ' bad' : ''), onclick: n.show }, n.pic ? h('i', { class: 'gIcon' }, n.pic.kind === 'map' ? roomThumb(n.pic, 34, 34) : assetThumb(n.pic, 30)) : iconBox('dots'), h('span', {}, h('b', {}, n.text), n.sub ? h('small', {}, n.sub) : null), h('em', {}, '›')); return el; };
   if (ok.length) b.append(top('good', 'goal', 'It can be won', ok.slice(0, 3).map(e => e.text).join('  ·  ')));
-  else if (ends.length) b.append(top('bad', 'close', checked.late ? 'I did not find a way to win' : 'It cannot be won yet', ends[0].text + '. ' + ends[0].why + '.'), ends[0].show ? btn('Show me', ends[0].show, 'pri full', 'eye') : null);
+  else if (ends.length) b.append(top('bad', 'close', checked.late ? 'I did not find a way to win' : 'It cannot be won yet', ends[0].text + '. ' + ends[0].why + '.'), ...(ends[0].show ? [btn('Show me', ends[0].show, 'pri full', 'eye')] : []));
   else b.append(top('soft', 'goal', 'It has no ending yet', 'Place a Trophy, or give anything the rule “Win the game”. Many small games are the better for one.'), btn('Add a Trophy', () => usePart('trophy'), 'pri full', 'goal'));
   const far = ends.filter(e => !e.ok && ok.length); if (notes.length || far.length) b.append(h('h4', {}, 'Worth a look'), h('div', { class: 'gList' }, far.map(e => row({ bad: false, text: e.text, sub: e.why, pic: e.pic, show: e.show })), notes.slice(0, 40).map(row)));
   else b.append(h('p', { class: 'gHint' }, 'Everything is in reach, every door leads somewhere and every rule has something to do.'));

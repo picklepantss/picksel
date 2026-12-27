@@ -131,8 +131,9 @@ function hydrate(d) {
 }
 const assetViews = new Map();
 function setupDoc(keepHistory) {
+  if (run) closePlay(); // a game that still waits belongs to the project that was open
   cur = { layer: clamp(doc.layers.length - 1, 0, 99), frame: 0 }; sel = null; float = null; stroke = null;
-  live = null; lastLineEnd = null; stampSource = objSel = null;
+  live = null; lastLineEnd = null; stampSource = objSel = polySel = swEdit = null; pickLayerNext = false;
   if (project.pending) {
     const f = project.pending, layer = doc.layers.findIndex(l => l.id === f.lid);
     if (layer >= 0 && doc.frames[f.frame]) { float = f; cur = { layer, frame: f.frame }; }
@@ -161,7 +162,7 @@ function switchAsset(id, fromHistory) {
   if (!fromHistory) commitFloat();
   if (playing) stopPlay();
   if (doc) assetViews.set(doc.id, { view: { ...view }, cur: { ...cur } });
-  if (a.kind === 'map') cameFrom = null; else if (doc && doc.kind === 'map') cameFrom = { id: doc.id, tool: ['tiles', 'objects'].includes(S.tool) ? S.tool : 'objects' }; stampSource = objSel = null;
+  if (a.kind === 'map') cameFrom = null; else if (doc && doc.kind === 'map') cameFrom = { id: doc.id, tool: ['tiles', 'objects'].includes(S.tool) ? S.tool : 'objects' }; stampSource = objSel = polySel = null; pickLayerNext = false;
   doc = a; project.active = id; sel = null; float = null;
   onionCache.clear(); compDirty = true; docVer++;
   const v = assetViews.get(id);

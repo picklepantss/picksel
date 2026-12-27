@@ -28,6 +28,12 @@ const { phone } = require('./phone.cjs');
     await p.evaluate(() => { switchAsset(roomsOf()[0].id); setTool('objects'); }); await wait(150);
     const at = await p.evaluate(() => { const o = doc.objects.find(o => objSrc(o).name === 'Slime'), a = objSrc(o); lookAt(o.x + a.w / 2, o.y + a.h / 2); render(); const s = docToScreen({ x: o.x + a.w / 2, y: o.y + a.h / 2 }); return [s.x, s.y]; });
     await tap(...at); await wait(200); assert.deepEqual(await p.evaluate(() => [!!objSel, sheetName]), [true, '']); await tap(...at); await wait(300); assert.deepEqual(await p.evaluate(() => [sheetName, $('sheetTitle').textContent]), ['behavior', 'Slime']);
+    // what was half begun stays with its picture: the corners of a selection, a layer to be picked by the next touch, a color being changed
+    const over = await p.evaluate(() => {
+      const [a, b] = project.assets.filter(a => a.kind === 'sprite'), out = [], begin = () => { switchAsset(a.id); setTool('select'); polyTap(1, 1); polyTap(4, 1); pickLayerNext = true; startSwatchEdit(0); }, left = () => [polySel, pickLayerNext];
+      begin(); switchAsset(b.id); out.push(left()); begin(); setTool('pencil'); out.push(left()); begin(); const id = project.id; doc = hydrate(structuredClone(serialize())); setupDoc(); out.push([...left(), swEdit]); closeSheet(); return out;
+    });
+    assert.deepEqual(over, [[null, false], [null, false], [null, false, null]]);
     assert.deepEqual(t.errors, []); console.log('Resizing, trimming and cropping keep things in place; back closes one thing at a time');
   } finally { await t.browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
