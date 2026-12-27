@@ -281,14 +281,16 @@ const Formats = (() => {
     const L = ['[gd_resource type="TileSet" load_steps=3 format=3]', '', `[ext_resource type="Texture2D" path="res://${png}" id="1_tex"]`, '',
       '[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_1"]', 'texture = ExtResource("1_tex")', `texture_region_size = Vector2i(${tw}, ${th})`];
     const hw = tw / 2, hh = th / 2, poly = `PackedVector2Array(${-hw}, ${-hh}, ${hw}, ${-hh}, ${hw}, ${hh}, ${-hw}, ${hh})`;
-    let phys = false;
+    let phys = false, kinds = false;
     for (const [x, y] of coords) {
       L.push(`${x}:${y}/0 = 0`);
       const p = props[`${x}:${y}`];
-      if (p) { phys = true; L.push(`${x}:${y}/0/physics_layer_0/polygon_0/points = ${poly}`); if (p === 'oneway') L.push(`${x}:${y}/0/physics_layer_0/polygon_0/one_way = true`); }
+      if (p === 'solid' || p === 'oneway') { phys = true; L.push(`${x}:${y}/0/physics_layer_0/polygon_0/points = ${poly}`); if (p === 'oneway') L.push(`${x}:${y}/0/physics_layer_0/polygon_0/one_way = true`); }
+      else if (p) { kinds = true; L.push(`${x}:${y}/0/custom_data_0 = "${p}"`); }
     }
     L.push('', '[resource]', `tile_size = Vector2i(${tw}, ${th})`);
     if (phys) L.push('physics_layer_0/collision_layer = 1');
+    if (kinds) L.push('custom_data_layer_0/name = "kind"', 'custom_data_layer_0/type = 4'); // "hurt" and "ladder"
     L.push('sources/0 = SubResource("TileSetAtlasSource_1")', '');
     return L.join('\n');
   }

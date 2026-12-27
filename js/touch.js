@@ -115,7 +115,7 @@ function guardBack() {
   addEventListener('popstate', () => {
     if (typeof backHook === 'function' && backHook()) { /* a game or editor closed itself */ }
     else if ($('dlg').classList.contains('show')) $('dlg').click();
-    else if ($('sheet').classList.contains('show')) closeSheet();
+    else if ($('sheet').classList.contains('show')) popSheet();
     else toast('Still here · your work is saved');
     arm();
   });

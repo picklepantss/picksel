@@ -7,7 +7,7 @@ let stampSource = null;
 let objSel = null; // id of the selected object in the active room
 const objsOf = a => a.objects || (a.objects = []);
 const objSrc = o => project.assets.find(a => a.id === o.src && a.kind === 'sprite') || null;
-const cloneObjs = os => (os || []).map(o => ({ ...o }));
+const cloneObjs = os => (os || []).map(o => { const c = { ...o }; if (o.p) c.p = clone(o.p); if (o.r) c.r = clone(o.r); return c; });
 const partSources = () => project.assets.filter(a => a.kind === 'sprite');
 
 function drawObjs(out, a, back) {
@@ -160,4 +160,3 @@ async function objExportFiles(dir) {
   const nodes = objsOf(doc).filter(o => tex[o.src]).map(o => ({ tex: tex[o.src].path, name: tex[o.src].name, x: o.x, y: o.y, flip: !!o.flip, back: !!o.back }));
   return { files, nodes };
 }
-async function newThing() { return newAssetDialog('sprite'); }

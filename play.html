@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#16181c">
+<title>A game made with Picksel</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#16181c;color:#e8eaef;font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+#msg{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;gap:14px}
+#msg p{margin:0;max-width:21em}
+#msg a{color:#14200a;background:#9bd35a;font-weight:700;text-decoration:none;padding:13px 20px;border-radius:12px}
+</style>
+</head>
+<body>
+<div id="msg"><p id="say">Unpacking the game…</p></div>
+<script src="js/synth.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/codec.js"></script>
+<script>
+/* The game is in the address, after the #. It is unpacked here and never sent anywhere. */
+(() => {
+  const say = (text, link) => { const m = document.getElementById('msg'); m.style.display = ''; document.getElementById('say').textContent = text; if (link) { const a = document.createElement('a'); a.href = './'; a.textContent = 'Make your own with Picksel'; m.append(a); } };
+  const start = pack => { document.getElementById('msg').style.display = 'none'; document.title = pack.title || pack.name || 'Game'; document.body.style.background = pack.ui.bg; PK.mount(pack, { synth: pickselSynth, title: true, save: true }); };
+  const fail = e => { console.error(e); say('This link does not hold a whole game. Some apps cut long links short. Ask for it again, sent another way.', true); };
+  const text = location.hash.slice(1); addEventListener('hashchange', () => location.reload());
+  if (text.length < 8) return say('There is no game in this link.', true);
+  const here = () => { try { start(Codec.decode(Codec.fromText(text))); } catch (e) { fail(e); } };
+  setTimeout(() => {
+    try { // beside the page, so the message stays alive
+      const w = new Worker(URL.createObjectURL(new Blob([`const C=(${pickselCodec})();onmessage=e=>{try{postMessage({p:C.decode(C.fromText(e.data))})}catch(x){postMessage({x:String(x&&x.message||x)})}}`], { type: 'text/javascript' })));
+      w.onmessage = e => { w.terminate(); if (e.data.x) fail(Error(e.data.x)); else start(e.data.p); }; w.onerror = e => { e.preventDefault(); w.terminate(); here(); }; w.postMessage(text);
+    } catch { here(); }
+  }, 30);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>

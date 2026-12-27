@@ -10,7 +10,7 @@ async function init() {
   setTool(S.tool);
   setupDoc(true); applyCursorMode(); previewTick();
   requestAnimationFrame(() => { homeView(); });
-  if (firstVisit) openStudio();
+  if (firstVisit) openStart();
   guardBack();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (S.seenVersion !== VERSION) { if (S.seenVersion) setTimeout(() => toast('Updated to v' + VERSION + ' ✓'), 900); S.seenVersion = VERSION; saveS(); }

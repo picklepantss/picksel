@@ -59,7 +59,8 @@ function render() {
     }
     ctx.globalAlpha = 1;
   }
-  ctx.save(); ctx.translate(ox, oy); ctx.fillStyle = checkerPat; ctx.fillRect(0, 0, dw, dh); ctx.restore();
+  const sky = doc.kind === 'map' ? fromHex(roomSky(doc)) : null; // a room looks the way it will in the game
+  ctx.save(); ctx.translate(ox, oy); ctx.fillStyle = sky != null ? css(mapFn ? mapFn(sky) : sky) : checkerPat; ctx.fillRect(0, 0, dw, dh); ctx.restore();
   const drawRef = () => {
     if (!doc.ref || !doc.ref.visible) return;
     if (refSrc !== doc.ref.src) { refSrc = doc.ref.src; refImg = new Image(); refImg.onload = req; refImg.src = refSrc; }
@@ -112,6 +113,7 @@ function render() {
   drawExtras(ctx);
   drawSnapHint(ctx);
   drawCollision(ctx);
+  drawTerrainMarks(ctx);
   drawObjSel(ctx);
   drawLint(ctx);
   // brush preview / cursor

@@ -37,7 +37,7 @@ function drawNav(src) {
   const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
   if (n.width !== pw) n.width = pw; if (n.height !== ph) n.height = ph;
   const x = n.getContext('2d'); x.imageSmoothingEnabled = false;
-  x.fillStyle = checkerPat; x.fillRect(0, 0, pw, ph);
+  x.fillStyle = doc.kind === 'map' ? roomSky(doc) : checkerPat; x.fillRect(0, 0, pw, ph);
   x.drawImage(src, 0, 0, pw, ph);
   const k = pw / doc.w, ky = ph / doc.h, z = view.zoom;
   const rx = -view.ox / z * k, ry = -view.oy / z * ky, rw = W / z * k, rh = H / z * ky;

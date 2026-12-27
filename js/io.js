@@ -41,6 +41,7 @@ function serializeAsset(a) {
   const extra = a.kind === 'map' ? { tilesetId: a.tilesetId, cols: a.cols, rows: a.rows, tiles: a.tiles.slice() } : {};
   if (a.tileProps) extra.tileProps = { ...a.tileProps };
   if (a.objects && a.objects.length) extra.objects = cloneObjs(a.objects);
+  for (const k of ['role', 'rules', 'game', 'terrains']) if (a[k] != null) extra[k] = clone(a[k]);
   return { ...extra, id: a.id, name: a.name, kind: a.kind || 'sprite', w: a.w, h: a.h, tags: a.tags.map(t => ({ ...t })), tile: { ...a.tile }, ref: a.ref ? { ...a.ref } : null,
     frames: a.frames.map(f => ({ ...f })), layers: a.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels: l.cels.map(c => c && c.slice()) })) };
 }
@@ -48,13 +49,14 @@ function serialize() {
   // A lifted selection leaves a hole in the source cel until accepted.
   // Keep the pending move recoverable even if iOS discards this tab.
   const pending = float && { ...float, data: float.data.slice(), mask: float.mask.slice(), before: float.before && float.before.slice() };
-  return { pending, id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset) };
+  return { pending, id: project.id, name: project.name, created: project.created, palette: project.palette.slice(), rampStarts: project.rampStarts.slice(), moods: JSON.parse(JSON.stringify(project.moods)), activeMood: project.activeMood, active: doc.id, assets: project.assets.map(serializeAsset),
+    game: clone(project.game), sounds: clone(project.sounds), songs: clone(project.songs) };
 }
 function thumbURL(a = doc) {
   const s = Math.max(1, Math.floor(96 / Math.max(a.w, a.h))), c = document.createElement('canvas');
   const sc = Math.min(1, 160 / Math.max(a.w, a.h));
   c.width = Math.max(1, Math.round(a.w * s * sc)); c.height = Math.max(1, Math.round(a.h * s * sc));
-  const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(arrToCanvas(composite(0, {}, a), a.w, a.h), 0, 0, c.width, c.height);
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = false; if (a.kind === 'map') { x.fillStyle = roomSky(a); x.fillRect(0, 0, c.width, c.height); } x.drawImage(arrToCanvas(composite(0, {}, a), a.w, a.h), 0, 0, c.width, c.height);
   return c.toDataURL('image/png');
 }
 function warnUnsaved() {
@@ -115,7 +117,9 @@ function hydrateAsset(a) {
 function hydrate(d) {
   if (!d.assets) { const pal = d.palette; const a = { ...d }; delete a.palette; a.id = nid(); d = { id: d.id || nid(), name: d.name, created: d.created, palette: pal, assets: [a], active: a.id }; }
   const pal = d.palette && d.palette.length ? d.palette : DEFAULT_PAL();
-  project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: pal, rampStarts: d.rampStarts || defaultRampsFor(pal), moods: d.moods || [], activeMood: d.activeMood || null, assets: d.assets.map(hydrateAsset), active: d.active };
+  project = { id: d.id || nid(), name: d.name || 'Untitled', created: d.created || Date.now(), palette: pal, rampStarts: d.rampStarts || defaultRampsFor(pal), moods: d.moods || [], activeMood: d.activeMood || null, assets: d.assets.map(hydrateAsset), active: d.active,
+    game: { ...defaultGame(), ...d.game }, sounds: d.sounds || [], songs: d.songs || [] };
+  if (!d.game) oldPlayPrefs();
   if (d.pending) project.pending = d.pending;
   moodVer++;
   return project.assets.find(a => a.id === project.active) || project.assets[0];
@@ -233,15 +237,17 @@ async function importPicksel(file) {
       }
       layers.push({ id: nid(), name: l.name, visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 255, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    return { id: nid(), name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
+    return { was: A.id, id: nid(), role: A.role, rules: A.rules, game: A.game, terrains: A.terrains, name: A.name, kind: A.kind || 'sprite', w: A.w, h: A.h, tags: A.tags || [], tile: A.tile, ref: A.ref || null, frames: A.frames, layers,
       tileProps: A.tileProps, cols: A.cols, rows: A.rows, tiles: A.tiles, tilesetIndex: A.tilesetIndex, objects: A.objects };
   };
   const assets = [];
   for (const A of (p.assets || [p])) assets.push(await loadAsset(A));
-  for (const a of assets) { if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
-    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => ({ ...o, id: nid(), src: assets[o.src].id })); else delete a.objects; if (!a.tileProps) delete a.tileProps; }
+  const ids = new Map(); // the game refers to things by id, so every new id has to reach it
+  for (const a of assets) { if (a.was) ids.set(a.was, a.id); delete a.was; if (a.kind === 'map' && assets[a.tilesetIndex]) a.tilesetId = assets[a.tilesetIndex].id; delete a.tilesetIndex;
+    if (a.objects) a.objects = a.objects.filter(o => assets[o.src]).map(o => { const id = nid(); if (o.id) ids.set(o.id, id); return { ...o, id, src: assets[o.src].id }; }); else delete a.objects; for (const k of ['tileProps', 'role', 'rules', 'game', 'terrains']) if (!a[k]) delete a[k]; }
+  for (const a of assets) { for (const k of ['role', 'rules', 'game']) if (a[k]) a[k] = remapIds(a[k], ids); for (const o of a.objects || []) { if (o.p) o.p = remapIds(o.p, ids); if (o.r) o.r = remapIds(o.r, ids); } }
   if (!await saveBeforeSwitch()) return;
-  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id });
+  doc = hydrate({ id: nid(), name: p.name || file.name.replace(/\.[^.]+$/, ''), created: Date.now(), palette: (p.palette || []).map(fromHex).filter(c => c != null), rampStarts: p.rampStarts ? p.rampStarts.map(x => rgbKey(fromHex(x))) : undefined, moods: p.moods || [], activeMood: p.activeMood || null, assets, active: assets[clamp(p.active | 0, 0, assets.length - 1)].id, game: remapIds(p.game, ids), sounds: p.sounds, songs: p.songs });
   setupDoc(); closeSheet(); toast(assets.length > 1 ? `Project opened · ${assets.length} assets` : 'Project opened');
 }
 
@@ -335,10 +341,10 @@ async function exportProject() {
       }
       layers.push({ name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, blend: l.blend, alphaLock: l.alphaLock, cels });
     }
-    assets.push({ name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps,
+    assets.push({ id: A.id, name: A.name, kind: A.kind, w: A.w, h: A.h, tags: A.tags, tile: A.tile, frames: A.frames, ref: A.ref, layers, tileProps: A.tileProps, role: A.role, rules: A.rules, game: A.game, terrains: A.terrains,
       ...(A.kind === 'map' ? { cols: A.cols, rows: A.rows, tiles: Array.from(A.tiles), tilesetIndex: project.assets.findIndex(x => x.id === A.tilesetId), objects: (A.objects || []).map(o => ({ ...o, src: project.assets.findIndex(x => x.id === o.src) })).filter(o => o.src >= 0) } : {}) });
   }
-  const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), rampStarts: project.rampStarts.map(k => hex(k)), moods: project.moods, activeMood: project.activeMood, active: project.assets.indexOf(doc), assets };
+  const proj = { format: 'picksel', version: 2, app: VERSION, name: project.name, palette: project.palette.map(c => hex(c) + hex2(A(c))), rampStarts: project.rampStarts.map(k => hex(k)), moods: project.moods, activeMood: project.activeMood, active: project.assets.indexOf(doc), assets, game: gameOf(), sounds: soundsOf(), songs: songsOf() };
   files.unshift({ name: 'project.json', data: new TextEncoder().encode(JSON.stringify(proj, null, 1)) });
   deliver(Formats.zip(files), safeName(project.name) + '.picksel');
 }

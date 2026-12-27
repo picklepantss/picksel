@@ -7,7 +7,7 @@ function pickselEngine() {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   // What a thing in a game can be, with the defaults that make it feel right. The editor shows exactly these.
   const ROLES = {
-    scenery: { solid: 0, far: 0, loop: 0, drift: 0 },
+    scenery: { solid: 0, far: 0, loop: 0, drift: 0, flat: 0 },
     player: { speed: 6, jump: 3.3, jumps: 1, wall: 0, dash: 0, attack: '', shot: -1, hearts: 3, auto: 0 },
     pickup: { gives: 'count', what: 'jumps', n: 1, v: -1, bob: 1, back: 0 },
     enemy: { move: 'patrol', way: 'right', speed: 2, range: 0, sees: 6, hp: 1, hurts: 1, stomp: 1, fires: 0, aim: 0, shot: -1, drop: -1, back: 0 },
@@ -22,7 +22,7 @@ function pickselEngine() {
     zone: {},
   };
   // Clip names people use, in the order they are tried.
-  const SAY = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall', 'jump'], climb: ['climb'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide', 'fall', 'jump'], push: ['push', 'run', 'walk'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead', 'hurt'], on: ['on', 'open', 'active'], off: ['off', 'closed', 'idle'], talk: ['talk', 'idle'] };
+  const SAY = { idle: ['idle', 'stand', 'still'], run: ['run', 'walk', 'move'], jump: ['jump'], fall: ['fall', 'jump'], climb: ['climb', 'run', 'walk'], attack: ['attack', 'swing', 'shoot'], dash: ['dash', 'roll'], wall: ['wall', 'slide', 'fall', 'jump'], push: ['push', 'run', 'walk'], hurt: ['hurt', 'hit'], die: ['die', 'death', 'dead', 'hurt'], on: ['on', 'open', 'active'], off: ['off', 'closed', 'idle'], talk: ['talk', 'idle'] };
   const ONCE = { attack: 1, hurt: 1, die: 1, on: 1 };
   const key = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -63,6 +63,10 @@ function pickselEngine() {
     w.reach = reach; w.total = total; w.collect = !goals && things > 0; // with nothing to reach, collecting everything is the game
 
     /* ---------- things ---------- */
+    const foot = sp => { // what stands on the floor: the lowest third of the picture
+      if (sp.foot) return sp.foot; const [x, y, bw, bh] = sp.box, hh = Math.max(Math.min(6, bh), Math.round(bh * .3)), y0 = y + bh - hh; let a = x + bw, b = x; if (sp.px) for (let v = y0; v < y + bh; v++) for (let u = x; u < x + bw; u++) if (sp.px[v * sp.w + u]) { if (u < a) a = u; if (u >= b) b = u + 1; }
+      return sp.foot = b > a ? [a, y0, b - a, hh] : [x, y0, bw, hh];
+    };
     function make(o) {
       const sp = S[o.s]; if (!sp) return null;
       const k = kindOf(o), p = roleOf(o); if (w.open[o.id]) p.v = -1; let [bx, by, bw, bh] = sp.box || [0, 0, sp.w, sp.h], up = 0;
@@ -71,6 +75,7 @@ function pickselEngine() {
       if (k === 'player') trim(bw > 5 ? .14 : 0, .08); else if (k === 'enemy') trim(.1, .1); else if (k === 'hazard') trim(.16, .22);
       else if (k === 'pickup') { bx -= 2; bw += 4; by -= 2; bh += 4; }
       if (!side && (k === 'player' || k === 'enemy')) { up = Math.floor(bh * .4); by += up; bh -= up; } // seen from above, only the feet bump into walls
+      if (!side && k === 'scenery' && p.solid) { const f = foot(sp); up = f[1] - by; [bx, by, bw, bh] = f; } // and a tree is only as wide as its trunk
       const e = { id: o.id, s: o.s, k, p, w: Math.max(1, bw), h: Math.max(1, bh), bx, by, up, x: o.x + (o.f ? sp.w - bx - bw : bx), y: o.y + by, vx: 0, vy: 0, rx: 0, ry: 0, flip: !!o.f, face: o.f ? 'l' : 'r', back: !!o.b, tag: '', at: 0, t: 0, hp: p.hp || 1, hid: p.hid ? 1 : 0, on: 0, inv: 0, touch: false, u: 0, ud: 1, rest: 0, rules: (sp.rules || []).concat(o.r || []) };
       e.hx = e.x; e.hy = e.y; e.hard = k === 'block' ? (p.thin ? 2 : 1) : p.solid ? 1 : 0;
       return e;
@@ -525,10 +530,8 @@ function pickselEngine() {
       else if (e.k === 'player' && side) m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.climb ? 'climb' : e.grip ? 'wall' : e.air > 3 ? (e.vy < 0 ? 'jump' : 'fall') : e.pushing > 0 ? 'push' : Math.abs(e.vx) > .2 ? 'run' : 'idle';
       else if (e.k === 'player' || e.k === 'enemy' || e.k === 'hazard') m = e.swing > 0 ? 'attack' : e.dash > 0 ? 'dash' : e.k === 'enemy' && side && e.p.move === 'hop' && !e.ground ? 'jump' : e.pushing > 0 ? 'push' : e.going ? 'run' : 'idle';
       else if (e.k === 'check' || e.k === 'switch' || (e.k === 'block' && (e.p.does === 'gate' || e.p.does === 'crumble'))) m = e.on ? 'on' : 'off'; else if (w.say && w.say.id === e.id && !(w.say.n >= (w.say.pages[w.say.p] || '').length)) m = 'talk';
-      let still = false; const names = SAY[m] || [m], dir = side ? [] : e.face === 'u' ? ['up', 'back', 'north'] : e.face === 'd' ? ['down', 'front', 'south'] : ['side', 'right', 'east']; let tag = null;
-      for (const n of names) { for (const d of dir) if (c[n + '-' + d] || c[d + '-' + n]) { tag = c[n + '-' + d] ? n + '-' + d : d + '-' + n; break; } if (tag) break; if (c[n]) { tag = n; break; } }
-      if (!tag && (m === 'run' || m === 'idle' || m === 'push')) for (const d of dir) if (c[d]) { tag = d; break; }
-      if (!tag && m === 'idle') for (const n of SAY.run) for (const d of dir) if (!tag && c[n + '-' + d]) tag = n + '-' + d;
+      let still = false; const names = SAY[m] || [m], dir = side ? [] : e.face === 'u' ? ['up', 'back', 'north'] : e.face === 'd' ? ['down', 'front', 'south'] : ['side', 'right', 'east'], turned = l => { for (const n of l) for (const d of dir) { if (c[n + '-' + d]) return n + '-' + d; if (c[d + '-' + n]) return d + '-' + n; } return null; };
+      let tag = turned(names) || (m === 'idle' ? turned(SAY.run) : null) || names.find(n => c[n]) || (m === 'run' || m === 'idle' || m === 'push' ? dir.find(d => c[d]) : null) || null; // the way it faces first, then the movement alone
       if (m === 'idle' && tag && dir.length && !SAY.idle.includes(tag.split('-')[0]) && !SAY.idle.includes(tag.split('-')[1])) still = true; if (m === 'climb' && !e.going) still = true; // standing still is the first picture of the walk
       const t = tag || (m === 'run' || m === 'climb' || m === 'push' ? '*' : '.'); e.still = still;
       if (t !== e.tag) { e.tag = t; e.at = 0; } e.mode = m;
@@ -616,28 +619,36 @@ function pickselEngine() {
   // y is the top of a capital letter
   function text(g, s, x, y, color = '#fff', o = {}) {
     if (s === '') return 0; const k = o.k || 1, c = ink(s, color), w = c.width * k; if (o.mid) x -= Math.round(w / 2); if (o.right) x -= w; const put = (q, i, j) => g.drawImage(q, x + i * k, y + (j - 3) * k, q.width * k, q.height * k);
-    if (o.edge) { const e = ink(s, o.edge); for (const [i, j] of o.thick ? [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1], [0, 2], [1, 2], [-1, 2]] : [[1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) put(e, i, j); }
+    if (o.edge) { const e = ink(s, o.edge); for (const [i, j] of o.thick ? [[0, 2], [0, 1], [1, 1], [1, 0], [1, 2]] : [[1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) put(e, i, j); }
     put(c, 0, 0); return w;
+  }
+
+  /* ================= pictures: color numbers in, canvases out, one for every mood a room asks for ================= */
+  function picture(pack, o, mood = 0) {
+    const m = pack.pals[mood] ? mood : 0, im = o.im || (o.im = []); if (im[m]) return im[m];
+    const n = o.durs ? o.durs.length : 1, per = o.per = Math.max(1, Math.min(n, Math.floor(4096 / o.w))), c = document.createElement('canvas'), W = c.width = o.w * per, H = c.height = o.h * Math.ceil(n / per), g = c.getContext('2d'), d = g.createImageData(W, H), out = new Uint32Array(d.data.buffer), pal = pack.pals[m];
+    for (let f = 0, i = 0; f < n; f++) { const X = (f % per) * o.w, Y = Math.floor(f / per) * o.h; for (let y = 0; y < o.h; y++) { let k = (Y + y) * W + X; for (let x = 0; x < o.w; x++) out[k++] = pal[o.px[i++]]; } }
+    g.putImageData(d, 0, 0); return im[m] = c;
   }
 
   /* ================= sound ================= */
   const EV = { jump: 'Jump', coin: 'Coin', hurt: 'Hurt', hit: 'Hurt', shoot: 'Shoot', swing: 'Shoot', boom: 'Boom', power: 'Power', heart: 'Power', talk: 'Talk', door: 'Door', spring: 'Spring', land: 'Land', win: 'Win', lose: 'Lose', check: 'Power', switch: 'Blip', blip: 'Blip', step: 'Step', dash: 'Shoot', clink: 'Blip' };
   function sound(pack, synthFn) {
     const RATE = 32000, api = { sfx: true, music: true, ready: false }; if (!synthFn) return Object.assign(api, { play() {}, song() {}, unlock() {}, close() {}, stop() {}, pause() {} });
-    const syn = synthFn(), bufs = new Map(), songs = new Map(), lastAt = {}; let ac = null, out = null, bus = null, now = null, want = -1, shut = false;
+    const syn = synthFn(), bufs = new Map(), songs = new Map(), lastAt = {}, keyOf = i => i >= 0 && pack.songs && pack.songs[i] ? JSON.stringify(pack.songs[i]) : ''; let ac = null, out = null, bus = null, now = null, want = -1, key = '', shut = false;
     const buffer = a => { const b = ac.createBuffer(1, a.length, RATE); b.copyToChannel ? b.copyToChannel(a, 0) : b.getChannelData(0).set(a); return b; };
     function render(i) { // music is made on another thread, so the game never stutters
-      if (songs.has(i)) return songs.get(i); const s = pack.songs[i];
+      const k = keyOf(i); if (songs.has(k)) return songs.get(k); const s = pack.songs[i];
       const job = new Promise(done => {
         const here = () => done(syn.song(s, RATE));
         try { const url = URL.createObjectURL(new Blob(['onmessage=e=>{const a=(' + synthFn.toString() + ')().song(e.data,' + RATE + ');postMessage(a,[a.buffer])}'], { type: 'text/javascript' })), k = new Worker(url); k.onmessage = e => { done(e.data); k.terminate(); URL.revokeObjectURL(url); }; k.onerror = e => { e.preventDefault && e.preventDefault(); k.terminate(); here(); }; k.postMessage(s); } catch { here(); }
-      }); songs.set(i, job); return job;
+      }); if (songs.size > 6) songs.clear(); songs.set(k, job); return job;
     }
     Object.assign(api, {
       get context() { return ac; },
       unlock() { // sound may only start from a touch; calls and other apps can silence it again later
         if (shut) return; if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {} ac = new C(); out = ac.createGain(); out.gain.value = .9; out.connect(ac.destination); bus = ac.createGain(); bus.gain.value = api.music ? .7 : 0; bus.connect(out); }
-        if (ac.state !== 'running') { const r = ac.resume(); if (r && r.catch) r.catch(() => {}); } if (!api.ready) { api.ready = true; if (want >= 0) { const i = want; want = -1; api.song(i); } }
+        if (ac.state !== 'running') { const r = ac.resume(); if (r && r.catch) r.catch(() => {}); } if (!api.ready) { api.ready = true; if (want >= 0) { const i = want; key = ''; api.song(i); } }
       },
       play(n) {
         if (!ac || !api.sfx || ac.state !== 'running') return; let p, k = n;
@@ -646,10 +657,11 @@ function pickselEngine() {
         const s = ac.createBufferSource(); s.buffer = bufs.get(k); s.connect(out); s.start();
       },
       song(i) {
-        if (i === want) return; want = i; if (now) { try { const g = now.g, t = ac.currentTime; g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + .25); now.s.stop(t + .3); } catch {} now = null; }
+        const k = keyOf(i); want = i; if (k === key) return; key = k; if (now) { try { const g = now.g, t = ac.currentTime; g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + .25); now.s.stop(t + .3); } catch {} now = null; }
         if (!(i >= 0) || !pack.songs || !pack.songs[i]) return; if (!ac) { render(i); return; }
-        render(i).then(a => { if (want !== i || shut || now) return; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buffer(a); s.loop = true; s.connect(g); g.connect(bus); s.start(); now = { s, g }; });
+        render(i).then(a => { if (key !== k || shut || now) return; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buffer(a); s.loop = true; s.connect(g); g.connect(bus); s.start(); now = { s, g }; });
       },
+      use(p) { pack = p; bufs.clear(); },
       set(k, v) { api[k] = v; if (k === 'music' && bus) bus.gain.value = v ? .7 : 0; },
       pause(v) { if (ac && !shut) { const r = v ? ac.suspend() : ac.resume(); if (r && r.catch) r.catch(() => {}); } },
       close() { shut = true; if (ac) { try { ac.close(); } catch {} } },
@@ -751,7 +763,7 @@ function pickselEngine() {
       if (opt.keys === false && paused) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (downNow && !e.repeat) { if (paused) { if (!opt.onPause) pause(false); } else pause(true); } e.preventDefault(); e.stopImmediatePropagation(); return; } if (!k) return; e.preventDefault(); e.stopImmediatePropagation(); snd.unlock(); if (touchy && downNow) { touchy = false; layout(); }
       if (downNow && !e.repeat) { if (menu) { menuKey(k); return; } keys.add(e.code); tapped.add(k); } else if (!downNow) keys.delete(e.code);
     }
-    const onBlur = () => { keys.clear(); held.clear(); stick = null; lit(); }, onHide = () => { if (doc.hidden) { onBlur(); snd.pause(true); if (mode === 'play' && !menu && !paused && !opt.onPause) pause(true); } else { snd.pause(false); last = 0; } };
+    const onBlur = () => { keys.clear(); held.clear(); stick = null; lit(); }, onHide = () => { if (doc.hidden) { onBlur(); snd.pause(true); if (mode === 'play' && !menu && !paused) pause(true); } else { snd.pause(false); last = 0; } };
     window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKey, true); window.addEventListener('blur', onBlur); doc.addEventListener('visibilitychange', onHide);
     const sizer = new ResizeObserver(layout); sizer.observe(root);
     let gpWas = {};
@@ -774,27 +786,28 @@ function pickselEngine() {
       const fit = (v, len, room) => room <= len ? (room - len) / 2 : clamp(v, 0, room - len); tx = fit(tx, vw, R.w); ty = fit(ty, vh, R.h);
       if (cam.snap) { cam.x = tx; cam.y = ty; cam.snap = false; } else { cam.x += (tx - cam.x) * .2; cam.y += (ty - cam.y) * (h && h.ground ? .12 : .2); if (Math.abs(tx - cam.x) < .5) cam.x = tx; if (Math.abs(ty - cam.y) < .5) cam.y = ty; }
     }
-    function white(sp) { if (!sp.lit) { const c = sp.lit = doc.createElement('canvas'); c.width = sp.img.width; c.height = sp.img.height; const g = c.getContext('2d'); g.drawImage(sp.img, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } return sp.lit; }
+    function white(sp) { if (!sp.lit) { const q = picture(pack, sp), c = sp.lit = doc.createElement('canvas'); c.width = q.width; c.height = q.height; const g = c.getContext('2d'); g.drawImage(q, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } return sp.lit; }
     function thing(g, e, cx, cy) {
       if (e.hid) { if (!paused || !opt.onPick) return; g.globalAlpha = .4; }
       if (e.s < 0) { g.fillStyle = ui.hi; g.fillRect(e.x, e.y, e.w, e.h); g.fillStyle = '#fff'; g.fillRect(e.x + 1, e.y + 1, Math.max(1, e.w - 2), Math.max(1, e.h - 2)); g.globalAlpha = 1; return; }
-      const sp = pack.sprites[e.s], p = e.p; if (!sp || !sp.img) return; if (e.k === 'zone' && !(paused && opt.onPick)) return; if (e.k === 'block' && e.on && (p.does === 'gate' || p.does === 'crumble') && !sp.clip.on && !sp.clip.open) return; if (e.on !== 0 && w.open[e.id] && e.k === 'block' && !sp.clip.on && !sp.clip.open) return;
+      const sp = pack.sprites[e.s], p = e.p; if (!sp || !sp.px) return; if (e.k === 'zone' && !(paused && opt.onPick)) return; if (e.k === 'block' && e.on && (p.does === 'gate' || p.does === 'crumble') && !sp.clip.on && !sp.clip.open) return; if (e.on !== 0 && w.open[e.id] && e.k === 'block' && !sp.clip.on && !sp.clip.open) return;
       if (e === w.hero && e.inv > 0 && !e.dead && (e.inv >> 2) % 2) return; if (e.dead && e !== w.hero && !sp.clip.die && !sp.clip.dead && e.dead % 4 > 1) return;
-      const f = w.frame(e), pic = e.pain > 6 && e !== w.hero ? white(sp) : sp.img; let [x, y] = w.at(e);
+      const f = w.frame(e), pic = e.pain > 6 && e !== w.hero ? white(sp) : picture(pack, sp, w.R.mood), sx = (f % sp.per) * sp.w, sy = Math.floor(f / sp.per) * sp.h; let [x, y] = w.at(e);
       if (e.k === 'pickup' && p.bob && !e.falls) y += Math.round(Math.sin(w.t / 16 + e.hx) * 1.4); if (e.k === 'spring' && e.bump > 0) y -= Math.round(Math.sin(e.bump / 3.2) * 2); if (e.k === 'block' && p.does === 'crumble' && e.tim > 0 && e.hard) x += w.t % 4 < 2 ? -1 : 1;
-      const draw = (X, Y) => { if (e.flip) { g.save(); g.translate(X + sp.w, Y); g.scale(-1, 1); g.drawImage(pic, f * sp.w, 0, sp.w, sp.h, 0, 0, sp.w, sp.h); g.restore(); } else g.drawImage(pic, f * sp.w, 0, sp.w, sp.h, X, Y, sp.w, sp.h); };
+      const draw = (X, Y) => { if (e.flip) { g.save(); g.translate(X + sp.w, Y); g.scale(-1, 1); g.drawImage(pic, sx, sy, sp.w, sp.h, 0, 0, sp.w, sp.h); g.restore(); } else g.drawImage(pic, sx, sy, sp.w, sp.h, X, Y, sp.w, sp.h); };
       if (e.k === 'scenery' && (p.far || p.loop || p.drift)) {
         x += Math.round(cx * p.far + w.t * p.drift * T() / 60); if (p.far) y += Math.round(Math.max(0, cy) * p.far); if (p.loop) { const step = sp.w; let X = x - Math.ceil((x - cx) / step) * step; for (; X < cx + vw; X += step) if (X + step > cx) draw(X, y); } else if (x < cx + vw && x + sp.w > cx) draw(x, y);
       } else if (x < cx + vw && y < cy + vh && x + sp.w > cx && y + sp.h > cy) draw(x, y);
       g.globalAlpha = 1;
     }
     const T = () => Math.max(w.R.tw, w.R.th);
+    const moving = ts => { const all = ts.durs.reduce((a, b) => a + b, 0); let t = (w.t * 1000 / 60) % all; for (let i = 0; i < ts.durs.length; i++) if ((t -= ts.durs[i]) < 0) return i; return 0; };
     function paint() {
       const R = w.R, g = wg; if (!R || !vw) return; follow(); let cx = Math.round(cam.x), cy = Math.round(cam.y); if (w.shake > 0 && !paused) { const k = w.shake > 12 ? 3 : 2; cx += (w.t % 4 < 2 ? 1 : -1) * Math.min(k, w.shake >> 1); cy += (w.t % 3 ? 1 : -1) * Math.min(1, w.shake >> 2); } cam.rx = cx; cam.ry = cy;
-      g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = BLACK; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(0, w.side && R.h >= vh ? -vh : 0, R.w, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
-      const flat = e => e.k === 'zone' || e.k === 'switch' || e.k === 'check' || e.k === 'door' ? 0 : 1, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
-      const ts = pack.tilesets[R.ts]; if (ts && ts.img && R.tiles) { const { tw, th, cols, rows } = R, n = ts.cols, m = ts.n, x0 = Math.max(0, Math.floor(cx / tw)), x1 = Math.min(cols - 1, Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)); for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + x]; if (t >= 0 && t < m) g.drawImage(ts.img, (t % n) * tw, Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); } }
-      if (!w.side) front.sort((a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); for (const e of front) thing(g, e, cx, cy);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.fillStyle = ui.bg; g.fillRect(0, 0, vw, vh); g.translate(-cx, -cy); g.save(); g.beginPath(); g.rect(0, w.side && R.h >= vh ? -vh : 0, R.w, R.h + (w.side && R.h >= vh ? vh : 0)); g.clip(); g.fillStyle = R.sky || '#19223b'; g.fillRect(cx, cy, vw, vh);
+      const flat = e => e.p && e.p.flat ? (e.p.flat > 1 ? 9 : 0) : e.k === 'zone' || e.k === 'switch' || e.k === 'check' || e.k === 'door' ? 1 : 2, front = w.ents.filter(e => !e.back); for (const e of w.ents) if (e.back) thing(g, e, cx, cy);
+      const ts = pack.tilesets[R.ts]; if (ts && ts.px && R.tiles) { const pic = picture(pack, ts, R.mood), { tw, th, cols, rows } = R, tf = ts.durs ? moving(ts) : 0, fx = (tf % ts.per) * ts.w, fy = Math.floor(tf / ts.per) * ts.h, n = ts.cols, m = ts.n, x0 = Math.max(0, Math.floor(cx / tw)), x1 = Math.min(cols - 1, Math.floor((cx + vw) / tw)), y1 = Math.min(rows - 1, Math.floor((cy + vh) / th)); for (let y = Math.max(0, Math.floor(cy / th)); y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = R.tiles[y * cols + x]; if (t >= 0 && t < m) g.drawImage(pic, fx + (t % n) * tw, fy + Math.floor(t / n) * th, tw, th, x * tw, y * th, tw, th); } }
+      front.sort(w.side ? (a, b) => (flat(a) > 8) - (flat(b) > 8) : (a, b) => flat(a) - flat(b) || a.y + a.h - b.y - b.h); for (const e of front) thing(g, e, cx, cy);
       const z = w.reachOf(); if (z) { const h = w.hero, k = 13 - h.swing, mx = z.d === 'l' ? z.x + z.w : z.d === 'r' ? z.x : z.x + z.w / 2, my = z.d === 'u' ? z.y + z.h : z.d === 'd' ? z.y : z.y + z.h / 2, base = { r: 0, d: 1.571, l: 3.142, u: 4.712 }[z.d], r = Math.max(z.w, z.h) * .62; g.fillStyle = '#fff'; for (let i = 0; i < 22; i++) { const q = (i / 21 - .5) * 2.1, a = base + (h.flip ? -q : q), on = i / 21 < k / 5 && i / 21 > (k - 5) / 6; if (on) for (let j = 0; j < 3; j++) g.fillRect(Math.round(mx + Math.cos(a) * (r - j)), Math.round(my + Math.sin(a) * (r - j)), 1, 1); } }
       for (const f of w.fx) { g.fillStyle = f.c || '#fff'; g.fillRect(Math.round(f.x), Math.round(f.y), f.n > 10 ? 2 : 1, f.n > 10 ? 2 : 1); }
       g.restore(); if (marked) { const e = w.ents.find(o => o.id === marked); if (e && pack.sprites[e.s]) { const [x, y] = w.at(e), sp = pack.sprites[e.s]; g.strokeStyle = ui.hi; g.lineWidth = 1; g.strokeRect(x - 1.5, y - 1.5, sp.w + 3, sp.h + 3); } }
@@ -802,7 +815,7 @@ function pickselEngine() {
 
     /* ---------- numbers, words and menus over it ---------- */
     const px = v => Math.round(v * dpr / u), panel = (g, x, y, a, b, c = ui.bg, e = ui.fg) => { g.fillStyle = e; g.fillRect(x + 1, y, a - 2, b); g.fillRect(x, y + 1, a, b - 2); g.fillStyle = c; g.fillRect(x + 1, y + 1, a - 2, b - 2); };
-    function icon(g, sp, x, y, m) { if (!sp || !sp.img) return 0; const b = sp.box || [0, 0, sp.w, sp.h], k = Math.max(b[2], b[3]) <= m ? Math.max(1, Math.floor(m / Math.max(b[2], b[3]))) : m / Math.max(b[2], b[3]), a = Math.max(1, Math.round(b[2] * k)), c = Math.max(1, Math.round(b[3] * k)); g.drawImage(sp.img, b[0], b[1], b[2], b[3], x + Math.round((m - a) / 2), y + Math.round((m - c) / 2), a, c); return m; }
+    function icon(g, sp, x, y, m) { if (!sp || !sp.px) return 0; const b = sp.box || [0, 0, sp.w, sp.h], k = Math.max(b[2], b[3]) <= m ? Math.max(1, Math.floor(m / Math.max(b[2], b[3]))) : m / Math.max(b[2], b[3]), a = Math.max(1, Math.round(b[2] * k)), c = Math.max(1, Math.round(b[3] * k)); g.drawImage(picture(pack, sp), b[0], b[1], b[2], b[3], x + Math.round((m - a) / 2), y + Math.round((m - c) / 2), a, c); return m; }
     function heart(g, x, y, on) { const rows = [' ## ## ', '#######', '#######', ' ##### ', '  ###  ', '   #   ']; for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { g.fillStyle = BLACK; rows.forEach((r, k) => [...r].forEach((c, q) => { if (c === '#') g.fillRect(x + q + i, y + k + j, 1, 1); })); } g.fillStyle = on ? ui.red : '#555a66'; rows.forEach((r, k) => [...r].forEach((c, q) => { if (c === '#') g.fillRect(x + q, y + k, 1, 1); })); if (on) { g.fillStyle = '#fff'; g.fillRect(x + 1, y + 1, 1, 1); } }
     function hud(g) {
       let x = px(Math.max(inset.l, 10)), y = px(inset.t + 12); if (w.hero && pack.hearts !== 0) { for (let i = 0; i < w.max; i++) heart(g, x + (i % 10) * 9, y + (i / 10 | 0) * 9, i < w.hearts); y += 9 * Math.ceil(w.max / 10) + 3; } if (w.lives > 0) { text(g, 'x' + w.lives, x, y, '#fff', { edge: BLACK }); y += 12; }
@@ -816,7 +829,7 @@ function pickselEngine() {
     function sayBox() { const x = Math.max(4, px(portrait ? 6 : inset.l + 8)), full = uw - x - Math.max(4, px(portrait ? 6 : inset.r + 8)), a = Math.min(full, 280), bx = x + Math.round((full - a) / 2), face = 34; return { x: bx, w: a, tw: a - 16 - face, face, h: 48 }; }
     let optRects = []; const optionAt = (x, y) => { const X = px(x), Y = px(y); return optRects.findIndex(r => X >= r[0] && Y >= r[1] && X < r[0] + r[2] && Y < r[1] + r[3]); };
     function sayDraw(g) {
-      const q = w.say, B = sayBox(), sp = pack.sprites[q.s], has = sp && sp.img && Math.max((sp.box || [0, 0, sp.w])[2], (sp.box || [0, 0, 0, sp.h])[3]) <= 64, lines = (q.pages[q.p] || '').split('\n'), full = q.n >= (q.pages[q.p] || '').length, last = q.p >= q.pages.length - 1, opts = q.opts && last && full ? q.opts : null, rowH = Math.max(18, px(44)); optRects = [];
+      const q = w.say, B = sayBox(), sp = pack.sprites[q.s], has = sp && sp.px && Math.max((sp.box || [0, 0, sp.w])[2], (sp.box || [0, 0, 0, sp.h])[3]) <= 64, lines = (q.pages[q.p] || '').split('\n'), full = q.n >= (q.pages[q.p] || '').length, last = q.p >= q.pages.length - 1, opts = q.opts && last && full ? q.opts : null, rowH = Math.max(18, px(44)); optRects = [];
       let y = px(portrait ? areaH - 8 : H - Math.max(inset.b, 8)) - B.h - (opts ? opts.length * (rowH + 2) : 0); panel(g, B.x, y, B.w, B.h); let left = B.x + 8; if (has) { panel(g, B.x + 5, y + 8, 32, 32, '#0004', ui.fg + ''); g.fillStyle = mixDark; g.fillRect(B.x + 6, y + 9, 30, 30); icon(g, sp, B.x + 8, y + 11, 26); left = B.x + 43; }
       if (q.name) { const n = measure(q.name) + 10; panel(g, B.x + 6, y - 9, n, 13); text(g, q.name, B.x + 11, y - 6, ui.hi); } let n = Math.floor(q.n); lines.forEach((l, i) => { if (n <= 0) return; const t = [...l].slice(0, n).join(''); text(g, t, left, y + 9 + i * 12, ui.fg); n -= l.length + 1; });
       if (full && !opts && (w.t >> 4) % 2 === 0) text(g, '↓', B.x + B.w - 11, y + B.h - 11, ui.hi); if (opts) opts.forEach((o, i) => { const Y = y + B.h + 2 + i * (rowH + 2); panel(g, B.x, Y, B.w, rowH, i === q.sel && !touchy ? ui.hi : ui.bg); text(g, o.t, B.x + 10, Y + Math.round((rowH - 7) / 2), i === q.sel && !touchy ? ui.bg : ui.fg); optRects.push([B.x, Y, B.w, rowH]); }); if (full && q.opts && last) q.t = (q.t || 0) + 0;
@@ -828,7 +841,7 @@ function pickselEngine() {
     function menuDraw(g) {
       menu.t = (menu.t || 0) + 1; g.fillStyle = menu.dim || '#0009'; g.fillRect(0, 0, uw, uh); const mid = Math.round(uw / 2), rowH = Math.max(18, px(48)), title = menu.title || ''; let k = clamp(Math.floor((uw - 24) / Math.max(1, Math.max(...title.split(' ').map(measure), measure(title) / 2.2))), 1, menu.big ? 4 : 2); const art = menu.art && pack.sprites[menu.art[0]]; const lines = title ? wrapK(title, uw - 20, k) : [];
       const rows = menu.rows, tall = (art ? 0 : lines.length * (11 * k + 2)) + (menu.sub ? wrap(menu.sub, uw - 30).length * 12 + 8 : 0) + rows.length * (rowH + 4) + 20; let y = Math.max(px(inset.t) + 12, Math.round((uh - tall) * (menu.big ? .3 : .42)));
-      if (art && art.img) { const q = Math.max(1, Math.floor(Math.min((uw - 16) / art.w, uh * .42 / art.h))), a = art.w * q <= uw ? art.w * q : uw - 16, b = Math.round(a * art.h / art.w), f = Math.floor(menu.t / 8) % art.durs.length; g.drawImage(art.img, f * art.w, 0, art.w, art.h, mid - Math.round(a / 2), y, a, b); y += b + 12; }
+      if (art && art.px) { const q = Math.max(1, Math.floor(Math.min((uw - 16) / art.w, uh * .42 / art.h))), a = art.w * q <= uw ? art.w * q : uw - 16, b = Math.round(a * art.h / art.w), f = Math.floor(menu.t / 8) % art.durs.length; const pic = picture(pack, art); g.drawImage(pic, (f % art.per) * art.w, Math.floor(f / art.per) * art.h, art.w, art.h, mid - Math.round(a / 2), y, a, b); y += b + 12; }
       else for (const l of lines) { text(g, l, mid, y, menu.big ? ui.hi : ui.fg, { k, mid: 1, edge: BLACK, thick: 1 }); y += 11 * k + 2; }
       y += 6; if (menu.sub) { for (const l of wrap(menu.sub, uw - 30)) { text(g, l, mid, y, '#fff', { mid: 1, edge: BLACK }); y += 12; } y += 8; }
       menu.hits = []; const rw = Math.min(uw - 24, 170); rows.forEach((r, i) => { const label = typeof r[0] === 'function' ? r[0]() : r[0]; if (menu.any && rows.length === 1) { if ((menu.t >> 5) % 2 === 0 || menu.t < 40) text(g, label, mid, y + 8, '#fff', { mid: 1, edge: BLACK }); } else { panel(g, mid - rw / 2 | 0, y, rw, rowH, i === menu.sel ? ui.hi : ui.bg); text(g, label, mid, y + Math.round((rowH - 7) / 2), i === menu.sel ? '#111' : ui.fg, { mid: 1 }); menu.hits.push([mid - rw / 2 | 0, y, rw, rowH]); } y += rowH + 4; });
@@ -856,18 +869,18 @@ function pickselEngine() {
     function prep() { w.usables = pack.sprites.some(q => q.role && /talk|door|switch/.test(q.role.k)) || pack.sprites.some(q => (q.rules || []).some(r => r.on && r.on.e === 'use')); w.ladders = pack.tilesets.some(t => (t.props || []).includes(4)); }
     let roomWas = -1, sizeWas = 0;
     function frame(t) {
-      raf = requestAnimationFrame(frame); if (dead) return; let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60;
+      raf = requestAnimationFrame(frame); if (dead) return; if (!W || !H) { last = 0; return; } let dt = last ? Math.min(100, t - last) : 0; last = t; if (Math.abs(dt - 16.67) < 2.5) dt = 1000 / 60;
       if (mode === 'play' && !paused) { acc += dt; let n = 0; while (acc >= 1000 / 60 - .01 && n++ < 6) { w.step(input()); acc -= 1000 / 60; flush(); } if (n > 5) acc = 0; }
       if (w.room !== roomWas || w.U !== sizeWas) { roomWas = w.room; sizeWas = w.U; cam.snap = true; layout(); } if (padsOn() && sig() !== padSig) place(); paint(); overlay(); if (mode === 'play' && w.state !== 'play' && w.end > (w.state === 'won' ? 50 : 40)) finish(w.state === 'won');
     }
     const api = {
-      root, sound: snd, pick, pause, layout, get world() { return w; }, get paused() { return paused; }, get mode() { return mode; }, mark(id) { marked = id; },
+      root, sound: snd, pick, point: toArt, pause, layout, get world() { return w; }, get paused() { return paused; }, get mode() { return mode; }, mark(id) { marked = id; },
       restart() { begin(); }, title, close() { dead = true; cancelAnimationFrame(raf); sizer.disconnect(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('keyup', onKey, true); window.removeEventListener('blur', onBlur); doc.removeEventListener('visibilitychange', onHide); snd.close(); root.remove(); },
       where(e) { const [x, y] = w.at(e), sp = pack.sprites[e.s]; return { x: (x - cam.rx) * s / dpr, y: (y - cam.ry) * s / dpr, w: sp.w * s / dpr, h: sp.h * s / dpr }; }, get scale() { return s / dpr; }, get view() { return { W, H, areaH, portrait, vw, vh, s, u }; },
-      swap(next) { const old = w; pack = next; w = world(pack, { seed: 9 }); prep(); const kept = w.adopt(old); cam.snap = true; if (!kept) w = fresh(); layout(); return kept; },
+      swap(next) { const old = w; pack = next; snd.use(pack); w = world(pack, { seed: 9 }); prep(); const kept = w.adopt(old); if (w.R && w.R.song != null) snd.song(w.R.song); cam.snap = true; if (!kept) w = fresh(); layout(); return kept; },
     };
     prep(); layout(); if (opt.title) title(); else { mode = 'play'; flush(); layout(); } raf = requestAnimationFrame(frame); root.focus({ preventScroll: true }); return api;
   }
-  return { ROLES, world, mount, measure, wrap, pages, letter, text, sound, EV };
+  return { ROLES, world, mount, picture, measure, wrap, pages, letter, text, sound, EV };
 }
 const PK = pickselEngine();

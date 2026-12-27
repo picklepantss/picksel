@@ -1,277 +1,117 @@
 'use strict';
-// Snapshot only the playable room. All movement, pickups and resets stay outside the document.
-async function openPlay() {
-  const room = doc, ts = tsOf(room);
-  if (!ts) return toast('Open a room with a tileset first');
-  stopPlay();
-  const sprites = partSources(), placed = sprites.filter(a => room.objects?.some(o => o.src === a.id));
-  const foreground = placed.filter(a => room.objects.some(o => !o.back && o.src === a.id));
-  const candidates = foreground.filter(a => !/^(coins?|spikes?)\b/i.test(a.name));
-  const named = a => /^(hero|player)\b/i.test(a.name);
-  const suggested = candidates.find(named) || (candidates.length === 1 ? candidates[0] : sprites.find(a => named(a) && !placed.includes(a)));
-  const key = 'picksel.play.' + room.id;
-  let prefs;
-  try { prefs = JSON.parse(localStorage.getItem(key)); } catch {}
-  // Offer the newly placed player after a first run with the test bot.
-  if (prefs && !prefs.hero && suggested && prefs.suggestion !== suggested.id) prefs.hero = suggested.id;
-  const field = (key, label, options, fallback) => ({ key, label, type: 'select', options,
-    value: options.some(([id]) => id === prefs?.[key]) ? prefs[key] : fallback });
-  const choices = list => list.map(a => [a.id, a.name]);
-  const objects = [['', 'None'], ...choices(placed)];
-  const r = await ask('Play room', [
-    field('mode', 'Movement', [['jump','Platformer'],['walk','Top-down']], 'jump'),
-    field('hero', 'Player', [['','Test bot'], ...choices(sprites)], suggested?.id || ''),
-    field('coin', 'Collect all', objects, foreground.find(a => /^coins?\b/i.test(a.name))?.id || ''),
-    field('trap', 'Hazard', objects, foreground.find(a => /^spikes?\b/i.test(a.name))?.id || '')
-  ], 'Play', 'Place a player with Objects to set the start. Use Tiles → Collision for walls and platforms. Press ▼ to drop through one-way ledges. Collect every pickup to win. Hazards restart the run. Tag player frames Idle, Run or Jump to animate movement.');
-  if (!r || room !== doc) return;
-  const roles = [r.hero, r.coin, r.trap].filter(Boolean);
-  if (new Set(roles).size !== roles.length) return toast('Choose a different sprite for each role');
-  const hero = sprites.find(a => a.id === r.hero);
-  if (hero && (hero.w > room.w || hero.h > room.h)) return toast('Player is bigger than the room');
-  try { localStorage.setItem(key, JSON.stringify({...r,suggestion:suggested?.id})); } catch {}
-  closeSheet();
-  try {
-    const game = gameSnapshot(room, ts, r);
-    await runPickselGame(game, () => {
-      const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Picksel</title><body><script>('
-        + runPickselGame.toString() + ')(' + JSON.stringify(game).replace(/</g, '\\u003c') + ')</script>';
-      deliver(new Blob([html], {type:'text/html'}), safeName(room.name) + '.html');
-    });
-  } catch (err) { toast(err.message || 'Cannot load game'); }
+/* Picksel — Play. One tap runs the game as it stands. Pausing turns the game into an editor: tap what you see, change it,
+   and go on from the same spot. */
+let run = null; // the game being tried: {api, pack, opts, hidden, sel, test}
+const inGame = () => !!run && !run.hidden;
+
+// The room in which an asset can be seen in action.
+function roomFor(a) {
+  if (a.kind === 'map') return a;
+  const used = roomsOf().filter(r => r.tilesetId === a.id || (r.objects || []).some(o => o.src === a.id)); return used.find(r => r.id === lastRoomId) || used[0] || null;
+}
+/* how: '' go on where you were, or try what is on screen · 'room' this room afresh · 'here' this room, from the middle of the view · 'start' the whole game, title and all */
+async function openPlay(how = '') {
+  if (stroke) return; if (live) commitLive(); commitFloat(); stopPlay();
+  if (run && run.hidden && !how) return resumePlay();
+  let opts = {}, test = null;
+  if (how !== 'start') {
+    let room = roomFor(doc);
+    if (!room && doc.kind === 'sprite') { if (doc.w >= 160 && doc.h >= 80 && roleOf(doc).k === 'scenery') return makeStage(); test = testRoom(doc); room = test.room; opts.extra = test.extra; }
+    if (!room && doc.kind === 'tileset') { toast('Paint a room with these tiles to play it'); return newRoomDialog(); }
+    opts.room = room; if (how === 'here' && doc === room) { const r = stageRect(); opts.at = [Math.round((r.width / 2 - view.ox) / view.zoom) - 6, Math.round((r.height / 2 - view.oy) / view.zoom) - 6]; }
+  } else if (!roomsOf().length) return toast('Make a room first');
+  let pack; try { pack = buildPack(opts); } catch (e) { console.error(e); return toast(e.message || 'Could not start the game'); }
+  closePlay(); closeSheet(); closeFlyout();
+  run = { pack, opts, test, hidden: false, sel: null };
+  run.api = PK.mount(pack, { synth: pickselSynth, title: how === 'start', exit: 'Edit', onExit: closePlay, onPause: pausePanel, onPick() {} });
+  run.api.root.style.zIndex = 18; updPlayBtn();
+}
+function repack() { // the project changed: carry the running game over to it
+  if (!run) return; const o = { ...run.opts }; if (o.room && !run.test) { o.room = assetById(o.room.id) || startRoom(); if (!o.room) return closePlay(); }
+  try { run.pack = buildPack(o); run.api.swap(run.pack); } catch (e) { console.error(e); toast(e.message || 'Could not update the game'); }
+}
+function resumePlay() {
+  if (!run) return openPlay(); if (stroke) return; if (live) commitLive(); commitFloat(); closeSheet();
+  run.hidden = false; run.api.root.style.display = ''; run.api.layout(); repack(); if (!run) return; run.api.sound.unlock(); run.api.sound.pause(false); run.api.pause(false); run.api.root.focus({ preventScroll: true }); updPlayBtn();
+}
+function hidePlay() { if (!run) return; const el = $('pkEdit'); if (el) el.remove(); run.hidden = true; run.sel = null; run.api.root.style.display = 'none'; run.api.sound.pause(true); updPlayBtn(); }
+function closePlay() { if (!run) return; const r = run; run = null; const el = $('pkEdit'); if (el) el.remove(); r.api.close(); updPlayBtn(); updTop(); req(); }
+function updPlayBtn() { const b = $('bGame'); if (!b) return; const back = !!run && run.hidden; b.classList.toggle('go', back); b.setAttribute('aria-label', back ? 'Back to the game' : 'Play'); }
+function playMenu() {
+  const room = roomFor(doc); menu('Play', [
+    run && run.hidden ? { label: 'Go on where you were', fn: resumePlay } : null, room ? { label: doc === room ? 'Play this room' : 'Play ' + room.name, fn: () => openPlay('room') } : doc.kind === 'sprite' ? { label: 'Try ' + doc.name + ' in a test room', fn: () => openPlay('room') } : null,
+    doc.kind === 'map' && !roomSet(doc).still ? { label: 'Play from the middle of the screen', fn: () => openPlay('here') } : null, roomsOf().length ? { label: 'Play the whole game', fn: () => openPlay('start') } : null]);
+}
+// The browser's back swipe steps out of what is open, one layer at a time.
+function backHook() {
+  if ($('dlg').classList.contains('show') || $('sheet').classList.contains('show')) return false;
+  if (!inGame()) return false; if (run.api.mode === 'play' && !run.api.paused) run.api.pause(true); else closePlay(); return true;
 }
 
-function gameSnapshot(room, ts, r) {
-  const {w,h,cols,rows,tiles,tile:{w:tw,h:th}} = room, fn = displayFn();
-  const png = (a, i) => {
-    const pixels = mapArr(composite(i, {float:false}, a), fn);
-    const canvas = arrToCanvas(pixels, a.w, a.h);
-    const url = canvas.toDataURL();
-    canvas.width = 0;
-    if (url === 'data:,') throw Error('Image too large to play');
-    return url;
+/* ---------- a paused game is an editor ---------- */
+function pausePanel(v) {
+  const old = $('pkEdit'); if (old) old.remove(); if (!run) return; run.sel = null; if (run.api) run.api.mark(null); if (!v) { closeSheet(); return; }
+  const view_ = h('div', { class: 'peView' }), card = h('div', { class: 'peCard' }), el = h('div', { id: 'pkEdit' }, view_, h('div', { class: 'peBar' },
+    h('div', { class: 'peTop' }, btn('Resume', resumePlay, 'pri', 'play'), h('button', { class: 'btn', title: 'Start the room again', 'aria-label': 'Start again', onclick: () => { const o = run.opts, t = run.test; closePlay(); if (t) openPlay('room'); else if (o.room) { if (roomFor(doc) !== o.room) switchAsset(o.room.id); openPlay('room'); } else openPlay('start'); }, html: I('restart') }), run.undo = h('button', { class: 'btn', title: 'Undo', 'aria-label': 'Undo', onclick: () => { const id = run.sel && run.sel.ent && run.sel.ent.id; undo(); repack(); if (!run) return; const e = id && run.api.world.ents.find(x => x.id === id); select(e ? { ent: e } : null); }, html: I('undo') }), h('span', { style: 'flex:1' }), btn('Edit', () => leaveGame(() => { const r = hereRoom(); if (r) studioJump(r, 'objects'); }, true), '', 'close')), card));
+  document.body.append(el); run.card = card; peCard(); let d = null;
+  const at = e => { const r = run.api.root.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  view_.addEventListener('pointerdown', e => { e.preventDefault(); if (d) return; try { view_.setPointerCapture(e.pointerId); } catch {} const [x, y] = at(e), a = run.api, keep = run.sel && run.sel.ent && inBox(a.where(run.sel.ent), x, y) ? run.sel.ent : null, ent = keep || a.pick(x, y, 10); d = { id: e.pointerId, x, y, ent, moved: false, X: ent && ent.x, Y: ent && ent.y }; if (ent) select({ ent }); });
+  view_.addEventListener('pointermove', e => { if (!d || d.id !== e.pointerId) return; const [x, y] = at(e); if (!d.moved && Math.hypot(x - d.x, y - d.y) < 7) return; if (!d.moved) { d.moved = true; d.x0 = x; d.y0 = y; } if (!d.ent || (objOf(d.ent) == null && d.ent !== run.api.world.hero)) return; const k = run.api.scale; d.ent.x = d.X + Math.round((x - d.x0) / k); d.ent.y = d.Y + Math.round((y - d.y0) / k); });
+  const up = e => {
+    if (!d || d.id !== e.pointerId) return; const q = d; d = null; const w = run.api.world; if (e.type === 'pointercancel') { if (q.ent) { q.ent.x = q.X; q.ent.y = q.Y; } return; }
+    if (q.ent && q.moved) { const dx = q.ent.x - q.X, dy = q.ent.y - q.Y; if (!dx && !dy) return; if (q.ent === w.hero) { w.unstick(q.ent); q.ent.vx = q.ent.vy = 0; q.ent.safe = [q.ent.x, q.ent.y]; peCard(); return; } const id = q.ent.id; if (run.test) { const o = run.test.room.objects.find(o => o.id === id); if (o) { o.x += dx; o.y += dy; } } else objChange(hereRoom(), id, o => { o.x += dx; o.y += dy; }, 'Move ' + (assetById(objOf(q.ent).src) || { name: 'object' }).name); repack(); const again = run.api.world.ents.find(x => x.id === id); select(again ? { ent: again } : null); return; }
+    if (!q.ent && !q.moved) { const [X, Y] = run.api.point(q.x, q.y), r = hereRoom(), cx = Math.floor(X / r.tile.w), cy = Math.floor(Y / r.tile.h), t = cx >= 0 && cy >= 0 && cx < r.cols && cy < r.rows ? r.tiles[cy * r.cols + cx] : -1; select(t >= 0 && !run.test ? { tile: t, cx, cy } : null); }
   };
-  const actors = {}, items = [];
-  let start, budget = 8000000;
-  for (const role of ['hero','coin','trap']) {
-    const a = partSources().find(a => a.id === r[role]);
-    if (!a) continue;
-    budget -= a.w * a.h * a.frames.length;
-    if (budget < 0) throw Error('Try smaller animated sprites');
-    actors[role] = {w:a.w,h:a.h,tags:a.tags || [],frames:a.frames.map((f,i) => ({url:png(a,i), dur:Math.max(10,f.dur || 100)}))};
+  view_.addEventListener('pointerup', up); view_.addEventListener('pointercancel', up);
+}
+const inBox = (b, x, y) => x >= b.x - 8 && y >= b.y - 8 && x < b.x + b.w + 8 && y < b.y + b.h + 8;
+const hereRoom = () => { const id = run.api.world.R.id; return run.test && run.test.room.id === id ? run.test.room : assetById(id); };
+const objOf = e => { const r = hereRoom(); return r && (r.objects || []).find(o => o.id === e.id) || null; };
+function select(s) { run.sel = s; run.api.mark(s && s.ent ? s.ent.id : null); peCard(); }
+function leaveGame(fn, stop) { if (stop && run.test) { closePlay(); return; } hidePlay(); fn(); if (!stop) toast('Tap ▶ to go on from the same spot'); }
+function peCard() {
+  const c = run.card, s = run.sel; if (!c) return; c.innerHTML = ''; if (run.from == null) run.from = H.cur; run.undo.style.display = !run.test && H.cur !== run.from && canUndo() ? '' : 'none'; const head = (pic, name, sub) => h('div', { class: 'peHead' }, h('div', { class: 'peThumb' }, pic), h('div', { class: 't' }, name, h('small', {}, sub))), row = (...k) => h('div', { class: 'peRow' }, ...k);
+  if (!s) {
+    c.append(h('p', { class: 'peHint' }, 'Tap anything to change it, drag it to move it.'), row(run.test ? btn('Keep this room', keepTest, 'pri', 'plus') : btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room'), btn('Game', () => openHub(), '', 'gear'), btn('Sound ' + (run.api.sound.sfx ? 'on' : 'off'), () => { const v = !run.api.sound.sfx; run.api.sound.set('sfx', v); run.api.sound.set('music', v); peCard(); }, '', 'sound')));
+    return;
   }
-  const objects = (room.objects || []).filter(o => {
-    const pos = {x:o.x,y:o.y,flip:!!o.flip};
-    if (o.src === r.hero && !start) { start = pos; return false; }
-    if (o.src === r.coin || o.src === r.trap) {
-      items.push({...pos, role:o.src === r.coin ? 'coin' : 'trap'});
-      return false;
-    }
-    return true;
-  });
-  const walls = Array.from(tiles, t => t < 0 ? 0 : COLL.indexOf(ts.tileProps?.[t] || null));
-  return {w,h,cols,rows,tw,th,walls,start,actors,items,platform:r.mode === 'jump',name:room.name,background:png({...room,objects},0)};
+  if (s.tile != null) {
+    const ts = tsOf(hereRoom()), src = composite(0, { float: false }, ts), base = tileBase(ts, s.tile), { c: pic } = tileCanvas(ts, base, src); pic.style.cssText = 'width:36px;height:36px';
+    c.append(head(pic, 'Tile ' + (base + 1), ts.name + ' · changes everywhere'), segField(COLL.map((k, i) => [k || '', COLL_NAMES[i]]), (ts.tileProps || {})[base] || '', v => { setCollision(ts, base, v || null); repack(); }), row(btn('Edit tile', () => leaveGame(() => editTile(ts, base)), 'pri', 'pencil'), btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'tiles')), '', 'room')));
+    return;
+  }
+  const e = s.ent, sp = run.pack.sprites[e.s], w = run.api.world, a = sp && assetById(sp.id), hero = e === w.hero, o = objOf(e);
+  if (!sp || (!a && sp.id !== 'bot')) { c.append(h('p', { class: 'peHint' }, 'This is painted straight onto the room.'), row(btn('Edit room', () => leaveGame(() => studioJump(hereRoom(), 'pencil')), '', 'room'))); return; }
+  if (!a) { c.append(head(thumbOf(sp), 'Bot', 'Stands in until you have a player'), row(btn('Draw your player', () => leaveGame(() => newPlayer()), 'pri', 'pencil'), btn('Start here', () => startHere(), '', 'check'))); return; }
+  c.append(head(assetThumb(a, 38), a.name, roleName(paramsOf(a, o).k) + (o && o.p ? ' · this one is special' : '')),
+    row(btn('Edit art', () => { const f = w.frame(e); leaveGame(() => { studioJump(a, 'pencil'); if (f < a.frames.length) { cur.frame = f; refreshAll(); } }); }, 'pri', 'pencil'), btn('Behavior', () => openBehavior(a, run.test ? null : hereRoom(), o && o.id), '', 'gear'), hero ? btn('Start here', startHere, '', 'check') : o && !run.test ? btn('Delete', () => { const r = hereRoom(); const before = cloneObjs(r.objects); r.objects = r.objects.filter(x => x.id !== o.id); pushUndo({ type: 'objs', aid: r.id, before, after: cloneObjs(r.objects) }, 'Delete ' + a.name); if (doc === r) dirty(); scheduleSave(); select(null); repack(); }, 'dan', 'trash') : null));
+}
+const thumbOf = sp => { const q = PK.picture(run.pack, sp), c = document.createElement('canvas'); c.width = sp.w; c.height = sp.h; c.getContext('2d').drawImage(q, 0, 0); c.style.cssText = `width:${sp.w * 2}px;height:${sp.h * 2}px`; return c; };
+// The spot where the player stands now becomes where the room begins.
+function startHere() {
+  const w = run.api.world, e = w.hero, r = hereRoom(), sp = run.pack.sprites[e.s], [x, y] = w.at(e), a = assetById(sp.id); if (run.test) return toast('Keep the room first'); const old = (r.objects || []).find(o => paramsOf(assetById(o.src) || {}, o).k === 'player');
+  if (!a) return toast('Draw your player first'); const before = cloneObjs(r.objects); if (old) { old.x = x; old.y = y; } else objsOf(r).push({ id: nid(), src: a.id, x, y, flip: !!e.flip, back: false });
+  pushUndo({ type: 'objs', aid: r.id, before, after: cloneObjs(r.objects) }, 'Start here'); if (doc === r) dirty(); scheduleSave(); repack(); toast('The room starts here now');
 }
 
-// Kept self-contained so exported games share the exact same renderer, controls and physics.
-async function runPickselGame(game, download) {
-  const {w,h,tw,th,cols,rows,walls,start,platform,actors,items} = game;
-  const load = async url => { const img = new Image(); img.src = url; await img.decode(); return img; };
-  const bg = await load(game.background);
-  const animation = {};
-  for (const [role, a] of Object.entries(actors)) {
-    const frames = await Promise.all(a.frames.map(f => load(f.url)));
-    function clip(from,to) {
-      const durations = a.frames.slice(from,to+1).map(f => f.dur);
-      const total = durations.reduce((v,d) => v+d,0);
-      return time => {
-        let t = time % total;
-        const i = durations.findIndex(d => (t -= d) < 0);
-        return frames[from+Math.max(0,i)];
-      };
-    }
-    const all = clip(0,frames.length-1);
-    const tagged = name => {
-      const tag = a.tags.find(t => name.test(t.name));
-      return tag && tag.from >= 0 && tag.to >= tag.from && tag.to < frames.length ? clip(tag.from,tag.to) : null;
-    };
-    const idle = tagged(/^idle$/i), run = tagged(/^(run|walk)$/i), jump = tagged(/^jump$/i);
-    animation[role] = time => {
-      if (role !== 'hero') return all(time);
-      if (platform && vy && jump) return jump(time);
-      if (down(0) || down(1) || vy) return (run || all)(time);
-      return idle ? idle(time) : frames[0];
-    };
-  }
-  // A thin collision strip should not shrink the bot, jump or viewport.
-  const unitY = Math.max(th, Math.min(tw, Math.ceil(h/11)));
-  const W = actors.hero?.w || Math.min(w,Math.ceil(tw*.7)), H = actors.hero?.h || Math.min(h,unitY);
-  const inset = Math.floor(W*.14), top = Math.floor(H*.08);
-  let dropRow = -1;
-  // Half-open AABBs. Only downward sweeps from above can hit one-way platforms.
-  function blocked(x,y,prevBottom = Infinity) {
-    if (x < 0 || y < 0 || x+W > w || y+H > h) return true;
-    for (let ty = Math.floor((y+top)/th); ty < rows && ty*th < y+H; ty++) {
-      for (let tx = Math.floor((x+inset)/tw); tx < cols && tx*tw < x+W-inset; tx++) {
-        const type = walls[ty*cols+tx];
-        if (type === 1 || (platform && type === 2 && ty !== dropRow && prevBottom <= ty*th)) return true;
-      }
-    }
-    return false;
-  }
-  let spawn = start;
-  if (!spawn || blocked(spawn.x,spawn.y)) {
-    spawn = null;
-    for (let i=0; i<cols && !spawn; i++) for (let j=rows; j>0; j--) {
-      const x = i*tw, y = j*th-H;
-      if (!blocked(x,y)) { spawn = {x,y}; break; }
-    }
-  }
-  if (!spawn) throw Error('No free space for this player');
-  const root = document.createElement('div');
-  root.id = 'pkGame';
-  root.innerHTML = `<style>
-    #pkGame {position:fixed;inset:0;z-index:45;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
-      background:#101216;color:#e8eaef;font:600 14px system-ui,sans-serif;touch-action:none;user-select:none;
-      -webkit-user-select:none;-webkit-touch-callout:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-    #pkGame header,#pkGame footer {display:flex;align-items:center;padding:8px;gap:6px;background:#1f2228}
-    #pkGame b {flex:1;text-align:center;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-    #pkGame button {border:none;border-radius:14px;background:#323741;color:inherit;padding:0 13px;
-      height:44px;font:inherit;cursor:pointer;touch-action:none}
-    #pkGame footer {gap:8px;padding:12px;justify-content:center}
-    #pkGame footer button {height:clamp(48px,10vh,80px);width:min(20vw,92px);font-size:23px}
-    #pkGame button.jump {background:#9bd35a;color:#14200a;font-size:17px;width:min(29vw,132px)}
-    #pkGame button:active,#pkGame button.held {background:#fff;color:#16181c}
-    #pkGame i {flex:1;max-width:240px}
-    #pkGame section {display:grid;place-items:center;min-height:0;overflow:hidden}
-    #pkGame canvas {image-rendering:pixelated;background:#19223b}
-    @media(max-height:450px){#pkGame footer,#pkGame header{padding:4px 12px}}
-  </style><header><b></b><button>Restart</button></header><section><canvas></canvas></section>
-  <footer><button aria-label="Left">◀</button><button aria-label="Right">▶</button><i></i>${platform ?
-    '<button class="jump">Jump</button><button aria-label="Drop through platform">▼</button>' : '<button aria-label="Up">▲</button><button aria-label="Down">▼</button>'}</footer>`;
-  document.body.append(root);
-  const header = root.querySelector('header'), label = root.querySelector('b');
-  const canvas = root.querySelector('canvas'), ctx = canvas.getContext('2d');
-  const pad = [...root.querySelectorAll('footer button')];
-  const count = items.filter(o => o.role === 'coin').length;
-  const held = new Map(), collected = new Set();
-  let x,y,vy,flip,grace,buffer,won,elapsed,raf,last,acc = 0;
-  function score() {
-    won = count > 0 && collected.size === count;
-    label.textContent = won ? '★ Clear! ' + (elapsed/1000).toFixed(1) + 's' :
-      count ? '◆ ' + collected.size + ' / ' + count : game.name;
-  }
-  function reset() {
-    x = spawn.x; y = spawn.y; flip = !!spawn.flip;
-    dropRow = -1; buffer = vy = elapsed = 0;
-    grace = blocked(x,y+.01,y+H) ? .1 : 0;
-    collected.clear(); score();
-  }
-  reset();
-  header.querySelector('button').onclick = reset;
-  function close() {
-    cancelAnimationFrame(raf);
-    window.removeEventListener('keydown',keyboard,true);
-    window.removeEventListener('keyup',keyboard,true);
-    window.removeEventListener('blur',blur);
-    root.remove();
-  }
-  if (download) {
-    const back = document.createElement('button'), save = document.createElement('button');
-    back.textContent = 'Edit'; back.onclick = close;
-    save.textContent = 'HTML ↓'; save.onclick = () => { close(); download(); };
-    header.prepend(back); header.append(save);
-  } else document.title = game.name;
-  const down = i => pad[i]?.classList.contains('held');
-  function press(id,i) {
-    if (i === 3 && platform && grace > 0) {
-      dropRow = Math.round((y+H)/th);
-      grace = buffer = 0;
-    }
-    if (i === 2 && platform && !down(2)) buffer = .13;
-    if (i == null) held.delete(id); else held.set(id,i);
-    const active = new Set(held.values());
-    pad.forEach((btn,j) => btn.classList.toggle('held',active.has(j)));
-  }
-  pad.forEach((btn,i) => {
-    btn.onpointerdown = e => { e.preventDefault(); btn.setPointerCapture(e.pointerId); press(e.pointerId,i); };
-    btn.onpointermove = e => {
-      if (!held.has(e.pointerId)) return;
-      const j = pad.indexOf(document.elementFromPoint(e.clientX,e.clientY));
-      if (j >= 0 && j !== held.get(e.pointerId)) press(e.pointerId,j);
-    };
-    btn.onpointerup = btn.onpointercancel = btn.onlostpointercapture = e => press(e.pointerId,null);
-  });
-  function keyboard(e) {
-    e.stopImmediatePropagation();
-    if (e.key === 'Escape' && download) return close();
-    const i = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key);
-    const j = e.code === 'Space' ? 2 : i >= 0 ? i : ['KeyA','KeyD','KeyW','KeyS'].indexOf(e.code);
-    if (j < 0) return;
-    e.preventDefault(); if (!e.repeat) press(e.code,e.type === 'keydown' ? j : null);
-  }
-  function blur() { held.clear(); press(null,null); buffer = 0; }
-  window.addEventListener('keydown',keyboard,true);
-  window.addEventListener('keyup',keyboard,true);
-  window.addEventListener('blur',blur);
-
-  // Fixed 120 Hz simulation with subpixel steps even on very large tiles.
-  const dt = 1/120;
-  function step() {
-    if (won) return;
-    elapsed += dt*1000;
-    const dx = +down(1) - +down(0);
-    if (dx) flip = dx < 0;
-    if (platform) {
-      if (y+H > dropRow*th+1) dropRow = -1;
-      if (buffer > 0 && grace > 0) { vy = -15.4; grace = buffer = 0; }
-      grace -= dt; buffer -= dt;
-      vy = Math.min(22,vy+36*dt);
-    } else vy = (+down(3) - +down(2))*6;
-    const scale = dt / (!platform && dx && vy ? Math.SQRT2 : 1);
-    const mx = dx*6*tw*scale, my = vy*unitY*scale;
-    const n = Math.max(1,Math.ceil(Math.max(Math.abs(mx),Math.abs(my))));
-    for (let i=0;i<n;i++) {
-      if (!blocked(x+mx/n,y)) x += mx/n;
-      if (!blocked(x,y+my/n,y+H)) y += my/n;
-      else { if (my>0) grace = .1; vy = 0; }
-    }
-    for (const o of items) {
-      const a = actors[o.role];
-      if (collected.has(o) || x+W-inset <= o.x || x+inset >= o.x+a.w || y+H <= o.y || y+top >= o.y+a.h) continue;
-      if (o.role === 'trap') return reset();
-      collected.add(o); score();
-    }
-  }
-  function render(time) {
-    acc += Math.min(.08,(time-(last ?? time))/1000); last = time;
-    while (acc >= dt) { step(); acc -= dt; }
-    const area = canvas.parentElement, portrait = area.clientHeight > area.clientWidth;
-    const vw = Math.min(w,Math.max((portrait ? 13 : 20)*tw,2*W)), vh = Math.min(h,Math.max(12*unitY,2*H));
-    if (canvas.width !== vw || canvas.height !== vh) { canvas.width = vw; canvas.height = vh; }
-    const zoom = Math.min(area.clientWidth/vw,area.clientHeight/vh);
-    canvas.style.width = vw*zoom+'px'; canvas.style.height = vh*zoom+'px';
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0,0,vw,vh);
-    ctx.save();
-    ctx.translate(-Math.max(0,Math.min(w-vw,Math.round(x+(W-vw)/2))),-Math.max(0,Math.min(h-vh,Math.round(y+(H-vh)/2))));
-    ctx.drawImage(bg,0,0);
-    function draw(role,x,y,flip) {
-      ctx.save();
-      const width = actors[role]?.w || W;
-      ctx.translate(Math.round(x)+(flip ? width : 0),Math.round(y));
-      if (flip) ctx.scale(-1,1);
-      if (animation[role]) ctx.drawImage(animation[role](elapsed),0,0);
-      else {
-        ctx.fillStyle = '#9bd35a'; ctx.fillRect(0,0,W,H);
-        ctx.fillStyle = '#16181c'; ctx.fillRect(Math.floor(W*.5),Math.floor(H*.25),Math.ceil(W*.4),Math.floor(H*.25));
-      }
-      ctx.restore();
-    }
-    for (const o of items) if (!collected.has(o)) draw(o.role,o.x,o.y,o.flip);
-    draw('hero',x,y,flip);
-    ctx.restore();
-    raf = requestAnimationFrame(render);
-  }
-  raf = requestAnimationFrame(render);
+/* ---------- a sprite that is in no room yet gets one ---------- */
+function testRoom(a) {
+  const big = Math.max(a.w, a.h), t = big <= 26 ? 16 : big <= 52 ? 24 : big <= 100 ? 32 : 64, cols = 26, rows = 11, pal = project.palette.filter(c => A(c) === 255).sort((x, y) => luma(x) - luma(y)), pick = q => pal.length > 2 ? pal[Math.floor((pal.length - 1) * q)] : fromHex(q < .2 ? '262b3a' : q < .45 ? '4b5570' : 'a9b4cc');
+  const kit = mkAsset(t * 3, t, 'Test blocks', 'tileset'); kit.tile = { w: t, h: t }; kit.tileProps = { 0: 'solid', 1: 'solid', 2: 'oneway' }; const px = new Uint32Array(t * 3 * t), dot = (x, y, c) => { px[y * t * 3 + x] = c; }, lo = pick(.12), mid = pick(.38), hi = pick(.75);
+  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) { dot(x, y, y < t / 8 ? hi : y < t / 4 ? mid : (x + y * 3) % (t / 2) === 0 ? mid : lo); dot(t + x, y, (x * 3 + y) % (t / 2) === 0 ? mid : lo); if (y < t / 4) dot(t * 2 + x, y, y < t / 8 ? hi : mid); }
+  kit.layers[0].cels[0] = px; const room = mkAsset(cols * t, rows * t, a.name + ' room', 'map'), T = new Int16Array(cols * rows).fill(-1), set = (x, y, n, v) => { for (let i = 0; i < n; i++) T[y * cols + x + i] = v; };
+  set(0, rows - 2, cols, 0); set(0, rows - 1, cols, 1); set(8, rows - 5, 4, 2); set(15, rows - 3, 2, 0); set(15, rows - 2, 2, 1); set(19, rows - 6, 4, 2); Object.assign(room, { tilesetId: kit.id, tile: { w: t, h: t }, cols, rows, tiles: T, objects: [] });
+  const foot = t * (rows - 2), k = paramsOf(a).k, put = (x, y) => room.objects.push({ id: nid(), src: a.id, x: Math.round(x - a.w / 2), y: Math.round(y - a.h), flip: false, back: false });
+  if (k === 'player') put(t * 2.5, foot); else if (k === 'pickup') { put(t * 7.5, foot - t * .5); put(t * 10, foot - t * 3.5); put(t * 21, foot - t * 4.5); } else put(t * 12.5, foot); return { room, extra: [room, kit], main: a };
+}
+function keepTest() {
+  const { room, extra } = run.test, ts = extra[1]; closePlay(); project.assets.push(ts); addAsset(room); homeView(); setTool('tiles'); toast('Room added to your project');
+}
+function newPlayer() {
+  const r = roomsOf().find(r => r === doc) || startRoom(), t = r ? r.tile.h : 16, a = mkAsset(16, clamp(Math.round(t * 1.25), 16, 48), 'Hero'); a.role = { k: 'player' }; const b = botSprite(), src = b.layers[0].cels[0], c = new Uint32Array(a.w * a.h);
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (src[y * b.w + x]) c[(a.h - b.h + y) * a.w + x + 2] = src[y * b.w + x]; a.layers[0].name = 'Tracing'; a.layers[0].opacity = 90; a.layers[0].cels[0] = c; a.layers.push(mkLayer('Hero', 1)); addAsset(a); setTool('pencil'); toast('Draw over the bot. It fades out as you go: hide its layer when done.');
+}
+// A sheet that was open over a paused game has closed: show the game as it is now, with the same thing still chosen.
+function sheetGone() {
+  if (!inGame() || !run.api.paused) return; const id = run.sel && run.sel.ent && run.sel.ent.id, tile = run.sel && run.sel.tile != null ? run.sel : null; repack(); if (!run) return; const e = id && run.api.world.ents.find(x => x.id === id); select(e ? { ent: e } : tile);
 }

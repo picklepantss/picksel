@@ -50,16 +50,27 @@ function menu(title, items) {
     box.append(h('button', { class: 'btn', style: 'justify-content:center;margin-top:14px', onclick: () => close(null) }, 'Cancel'));
   });
 }
-let sheetBuild = null, sheetName = '';
+let sheetBuild = null, sheetName = '', sheetPages = [], sheetFrom = null;
 const wide = () => matchMedia('(min-width:820px) and (min-height:501px)').matches;
 function openSheet(name, title, build) {
   if (sheetName === name && $('sheet').classList.contains('show')) return closeSheet();
-  sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; renderSheet();
+  sheetPages = []; sheetFrom = H && H.cur; showPage(name, title, build);
+}
+// A page deeper in the same sheet, with a way back.
+function pushSheet(name, title, build) {
+  if (!$('sheet').classList.contains('show')) return openSheet(name, title, build);
+  sheetPages.push({ name: sheetName, title: $('sheetTitle').textContent, build: sheetBuild, at: $('sheetBody').scrollTop }); showPage(name, title, build);
+}
+function popSheet() { const s = sheetPages.pop(); if (!s) return closeSheet(); showPage(s.name, s.title, s.build); $('sheetBody').scrollTop = s.at; }
+function showPage(name, title, build) {
+  sheetName = name; sheetBuild = build; $('sheetTitle').textContent = title; $('sheetBody').scrollTop = 0; $('sheetBack').style.display = sheetPages.length ? '' : 'none'; $('sheet').classList.toggle('deep', !!sheetPages.length); renderSheet();
   $('sheet').classList.add('show'); if (!wide()) $('scrim').classList.add('show');
 }
-function renderSheet() { colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; }
-function closeSheet() { colorSync = null; sheetBuild = null; sheetName = ''; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); }
+function renderSheet() { colorSync = null; if (!sheetBuild) return; const b = $('sheetBody'), st = b.scrollTop; b.innerHTML = ''; sheetBuild(b); b.scrollTop = st; updSheetUndo(); }
+function updSheetUndo() { $('sheetUndo').style.display = sheetBuild && ['behavior', 'rule', 'game', 'sound', 'song', 'songs', 'rules', 'counters', 'roomset'].includes(sheetName) && H && sheetFrom != null && H.cur !== sheetFrom && canUndo() ? '' : 'none'; }
+function closeSheet() { const had = !!sheetBuild; colorSync = null; sheetBuild = null; sheetName = ''; sheetPages = []; $('sheet').classList.remove('show'); $('scrim').classList.remove('show'); if (had && document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur(); if (had && typeof sheetGone === 'function') sheetGone(); }
 $('scrim').onclick = closeSheet; $('sheetClose').innerHTML = I('close'); $('sheetClose').onclick = closeSheet;
+$('sheetBack').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>`; $('sheetBack').onclick = popSheet; $('sheetUndo').innerHTML = I('undo'); $('sheetUndo').onclick = () => { undo(); renderSheet(); };
 const toggleRow = (label, sub, get, set) => {
   const t = h('div', { class: 'sw-t' + (get() ? ' on' : '') });
   return h('div', { class: 'toggle', onclick: () => { set(!get()); t.classList.toggle('on', !!get()); } }, h('span', {}, label, sub ? h('small', {}, sub) : null), t);
@@ -79,11 +90,11 @@ function buildStatic() {
   $('bAnim').onclick = () => { S.showTimeline = !S.showTimeline; saveS(); buildTimeline(); };
   longPress($('bPlay'), openAnimation, togglePlay);
   $('bPlay').onclick = e => { if (!e.detail) togglePlay(); };
-  $('bStudio').onclick = openStudio;
+  $('bGame').innerHTML = I('play'); longPress($('bGame'), playMenu, () => openPlay()); $('bGame').onclick = e => { if (!e.detail) openPlay(); };
   longPress($('bOnion'), () => menu('Onion skin frames', [1, 2, 3].map(n => ({ label: `${n} frame${n > 1 ? 's' : ''} each side`, fn: () => { S.onionN = n; S.onion = true; saveS(); buildTimeline(); req(); } }))),
     () => { S.onion = !S.onion; saveS(); buildTimeline(); req(); });
   $('bAddFrame').onclick = () => addFrame(false);
-  $('docName').onclick = openProjectSheet;
+  $('docName').onclick = openHub;
   longPress($('fgc'), () => { const r = $('fgc').getBoundingClientRect(); openRing(r.left + r.width / 2, r.top - 120); }, () => openSheet('color', 'Color', colorSheet));
   $('bgc').onclick = swapColors;
   $('moodPill').onclick = moodMenu;
