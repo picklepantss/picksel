@@ -41,6 +41,7 @@ const PALETTES = {
 const DEFAULT_PAL = () => hexList(PALETTES['Endesga 32']);
 
 const ICONS = {
+  pose: '<circle cx="12" cy="4.5" r="2.2"/><path d="M12 8v6M12 9.5L6.5 7M12 9.5l5.5 3M12 14l-4 7M12 14l5 6"/>',
   pencil: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
   eraser: '<path d="M8 20h12"/><path d="M4 15l9-9 6 6-7 7H8z"/><path d="M9 10l6 6"/>',
   dither: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8.5 8.5h0M12 12h0M15.5 8.5h0M8.5 15.5h0M15.5 15.5h0" stroke-width="3"/>',

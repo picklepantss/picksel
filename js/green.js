@@ -5,6 +5,7 @@ const Green = (() => {
   const LEAF = ['16222b', '1c2f36', '263f3f', '32533f', '45693a', '5f7a33', '7e8b2e', '9c9a2d', 'b9a935', 'd3bd4c', 'e8d678'], BARK = '7d4a36', DRY = ['2c2430', '4a3437', '6b4c3c', '8d6a44', 'b08c50', 'cfae68', 'e8cf94'];
   const LEAVES = ['.##.|####|.##.', '..#..|.###.|#####|.#.#.', '.#..|###.|.###|..#.', '.##..|#####|.###.|..#..', '#.#|###|.#.', '..##.|#####|####.|.#...', '.#.#.|#####|.###.|.#.#.'].map(s => s.split('|').map(r => [...r].map(c => c === '#')));
   function leaf(b, q, x, y, c, t) { const s = q.one(LEAVES), f = q.yes(.5); s.forEach((r, j) => r.forEach((on, i) => { if (on) b.set(Math.round(x) - (r.length >> 1) + (f ? r.length - 1 - i : i), Math.round(y) - (s.length >> 1) + j, c, t); })); }
+  const above = (b, y) => new Uint8Array(b.w * b.h).fill(1, 0, Math.max(0, Math.round(y)) * b.w); // everything over the ground
   // Leaves in clumps, each lit from above and from the left, the dark ones first.
   function clumps(b, q, list, c, { thin = 1, light = 0 } = {}) {
     const each = (k, fn) => { for (const [cx, cy, r, d = 0] of list) for (let n = Math.round(r * r * k * thin); n > 0; n--) { const a = q() * 6.283, m = Math.sqrt(q()); fn(cx + Math.cos(a) * m * r * 1.12, cy + Math.sin(a) * m * r * .86, r, cx, cy, d); } };
@@ -21,7 +22,7 @@ const Green = (() => {
     const q = dice(seed), c = b.color(leaves), cx = x + w / 2, foot = y + hh, ch = hh * (trunk || .74), r = Math.max(5, Math.min(w, ch * 1.25) * .165), list = [], mid = y + ch * .52, tw = Math.max(2, Math.min(w, hh) * .075);
     for (let i = 0, n = Math.max(6, Math.round(w * ch / (r * r) * .62)); i < n; i++) { const a = i / n * 6.283 + q() * .5, m = i % 3 ? .74 + q() * .2 : .15 + q() * .4, X = cx + Math.cos(a) * m * (w / 2 - r * .8), Y = mid + Math.sin(a) * m * (ch / 2 - r * .65); list.push([X, Y, r * (.8 + q() * .4), Math.round(clamp((Y - mid) / ch * 1.7 + (X - cx) / w * .7, -.9, 1) * -1)]); }
     list.sort((m, n) => (n[1] - m[1]) * .3 + (Math.hypot(n[0] - cx, n[1] - mid) - Math.hypot(m[0] - cx, m[1] - mid)) * .5);
-    const fork = y + ch * .84, ground = Uint8Array.from({ length: b.w * b.h }, (_, i) => i < Math.round(foot) * b.w ? 1 : 0), wood = (pts, t) => b.within(ground, () => b.stroke(pts, bark, t)), arms = [[-.33, .42, .5], [.34, .38, .55], [-.12, .3, .62], [.15, .24, .6], [-.24, .62, .4], [.27, .6, .4]].filter((_, i) => i < 3 || w > 50), top = clumps(b, q, list, c);
+    const fork = y + ch * .84, ground = above(b, foot), wood = (pts, t) => b.within(ground, () => b.stroke(pts, bark, t)), arms = [[-.33, .42, .5], [.34, .38, .55], [-.12, .3, .62], [.15, .24, .6], [-.24, .62, .4], [.27, .6, .4]].filter((_, i) => i < 3 || w > 50), top = clumps(b, q, list, c);
     const lean = (q() - .5) * w * .05, limbs = off => { for (const [dx, at, k] of arms) { const X = cx + dx * w + q() * 3, Y = y + ch * at; wood([[cx + lean + off, fork + (foot - fork) * .12, tw * k], [cx + dx * w * .4 + off, (fork + Y) / 2 + ch * .04, tw * k * .75], [X + off, Y, Math.max(1, tw * .22)]], off ? 1 : -1); } };
     limbs(0); wood([[cx, foot, tw * 1.5], [cx + lean * .6, foot - (foot - fork) * .25, tw * 1.05], [cx + lean, fork, tw]], -1); b.poly([[cx - tw, foot], [cx - tw * .4, foot - tw * .9], [cx + tw * .5, foot - tw * .9], [cx + tw * 1.1, foot]], bark, -2);
     for (let v = Math.round(fork - 4); v < foot; v++) { let l = 0, e = 0; const k = b.color(bark); for (let u = Math.round(cx - tw * 1.6); u < cx + tw * 1.7; u++) if (u >= 0 && u < b.w && v >= 0 && v < b.h && b.ink[v * b.w + u] === k) { l = l || u + 1; e = u; } if (l) { b.shift(l - 1, v, Math.max(1, (e - l + 2) * .3), 1, 1 + (speck(3, v >> 1, seed) > .6 ? 1 : 0)); b.shift(Math.round(l + (e - l) * .66), v, e - Math.round(l + (e - l) * .66) + 1, 1, -1 - (speck(7, v >> 1, seed) > .6 ? 1 : 0)); } }
@@ -29,7 +30,7 @@ const Green = (() => {
   }
   function bush(b, x, y, w, hh, { seed = 1, leaves = LEAF, light = 0 } = {}) {
     const q = dice(seed), c = b.color(leaves), r = Math.max(3, Math.min(hh * .42, 15)), list = [], foot = y + hh; for (let i = 0, n = Math.max(2, Math.round(w / r * 1.25)); i <= n; i++) { const X = x + r * .8 + (w - r * 1.6) * i / n, top = hh * (.62 + q() * .38) * (i === 0 || i === n ? .7 : 1); for (let Y = foot - r * .5; Y > foot - top + r * .7; Y -= r * .9) list.push([X + (q() - .5) * r * .6, Y, r * (.75 + q() * .35)]); if (top < r * 1.4) list.push([X, foot - r * .45, r * .7]); }
-    list.sort((m, n) => m[1] - n[1]); const floor = Math.round(foot), keep = Uint8Array.from({ length: b.w * b.h }, (_, i) => i < floor * b.w ? 1 : 0); b.within(keep, () => clumps(b, q, list, c, { light }).over()); return b;
+    list.sort((m, n) => m[1] - n[1]); b.within(above(b, foot), () => clumps(b, q, list, c, { light }).over()); return b;
   }
   function palm(b, x, y, w, hh, { seed = 1, leaves = LEAF, bark = '8a6142' } = {}) {
     const q = dice(seed), cx = x + w / 2, foot = y + hh, top = y + Math.min(hh * .36, w * .36), tw = Math.max(2, Math.min(w * .1, hh * .07)), bend = (q() - .5) * w * .16, at = k => cx + bend * (1 - k) ** 2;

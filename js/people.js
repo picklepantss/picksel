@@ -68,6 +68,22 @@ const People = (() => {
     let a = leg(near, p.leg), b = leg(far, p.back); const low = Math.max(a.foot[1], b.foot[1]) + 2.6, H = p.seat != null ? -p.seat * k : -low - (p.up || 0), move = q => [q[0] + (p.dx || 0), q[1] + H]; for (const l of [a, b]) for (const j of ['hip', 'knee', 'foot']) l[j] = move(l[j]);
     const root = move([.2, 0]), up = 180 - p.lean, neck = step(root, up, back - (p.sink ? .8 : 0)), sh = step(neck, up + 180, 2.6), arm = (o, [u, l]) => { const s = [sh[0] + o[0], sh[1] + o[1]], e = step(s, u, arms), hnd = step(e, l, arms * .88); return { s, e, h: hnd, a: l }; }; return { root, neck, sh, lean: p.lean, leg: a, back: b, arm: arm([(p.view === 'back' ? -6 : p.view === 'front' ? -6.4 : -4.6) * (L.wide || 1), .6], p.arm), far: arm([(p.view === 'back' || p.view === 'front' ? 6.4 : 5) * (L.wide || 1), .4], p.far), nod: p.nod || 0, k };
   }
+  // Where the figure is taken by its top: over the head.
+  const headOf = (J, far = 7) => step(J.neck, 180 - J.lean, far);
+  /* What changes in a pose when a joint is taken somewhere. what: arm, far, leg, back, head or root (the hips), to: [x, y] as bones() counts.
+     Elbows and knees stay on the side where they are, and the feet stay where they stand when the hips move. */
+  function reach(L, pose, what, to) {
+    const J = bones(L, pose), p = { ...STAND, ...pose }, k = J.k, legs = 10 * k ** 1.25, arms = 9 * k ** 1.12, deg = v => v * 180 / Math.PI, high = legs * 1.92 + 2.6;
+    const two = (from, to, l1, l2, was, way) => { // two bones and the joint between them
+      const dx = to[0] - from[0], dy = to[1] - from[1], d = clamp(Math.hypot(dx, dy), Math.abs(l1 - l2) + .3, l1 + l2 - .02), mid = deg(Math.atan2(dx, dy)), a = deg(Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1))), end = step(from, mid, d);
+      const [m, n] = [way, -way].map(s => { const e = step(from, mid + s * a, l1); return { u: mid + s * a, l: deg(Math.atan2(end[0] - e[0], end[1] - e[1])), far: Math.hypot(e[0] - was[0], e[1] - was[1]) }; }), q = m.far <= n.far + 1.5 ? m : n; return [Math.round(q.u), Math.round(q.l)];
+    };
+    const foot = (l, hip, to) => { const q = two(hip, to, legs, legs * .92, l.knee, 1); return [...q, p.seat == null && to[1] > -3.6 || Math.abs(q[1]) < 12 ? 0 : clamp(Math.round(-q[1] * .55), -60, 60)]; };
+    if (what === 'arm' || what === 'far') return { [what]: two(J[what].s, to, arms, arms * .88, J[what].e, -1) };
+    if (what === 'leg' || what === 'back') return { [what]: foot(J[what], J[what].hip, [to[0], p.seat == null ? Math.min(to[1], -2.6) : to[1]]) };
+    if (what === 'head') return { lean: Math.round(clamp(deg(Math.atan2(to[0] - J.root[0], J.root[1] - to[1])), -80, 80)) };
+    const y = clamp(to[1], -high, -3), dx = clamp(to[0] - J.root[0], -9 - (p.dx || 0), 9 - (p.dx || 0)), move = l => [l.hip[0] + dx, l.hip[1] + y - J.root[1]], out = { leg: foot(J.leg, move(J.leg), J.leg.foot), back: foot(J.back, move(J.back), J.back.foot), dx: Math.round((p.dx || 0) + dx) }; if (p.seat != null || -y < 13 * k) out.seat = Math.round(-y / k * 10) / 10; return out;
+  }
   const HOLD = { // what a hand can hold, drawn around it
     icecream: (b, x, y) => { b.poly([[x - 2, y - 2], [x + 3, y - 2], [x + .5, y + 4]], 'd89a4a', 0); b.line(x - 1, y - 1, x + 1, y + 2, 'd89a4a', -3); b.oval(x + .5, y - 4.5, 3.2, 3.2, 'fbf6ef', 1); b.shift(x + 1, y - 4, 3, 4, -2); },
     chips: (b, x, y) => { b.poly([[x - 3, y - 6], [x + 4, y - 7], [x + 5, y + 2], [x - 2, y + 3]], 'd8352f', 0); b.line(x - 3, y - 6, x + 4, y - 7, 'f3c23c', 1); b.rect(x - 1, y - 4, 4, 3, 'f3c23c', 0); b.rect(x + 3, y - 5, 1, 7, 'd8352f', -3); },
@@ -102,7 +118,7 @@ const People = (() => {
       if (/beard|stache/.test(L.extra)) put(q => q.grid(hx, hy, L.extra === 'beard' ? ['', '', '', '', '', '', '', '.hh..........', '.hhh.........', '..hhhh...hhh.', '...hhhhhhhh..', '....hhhhhh...'] : ['', '', '', '', '', '', '', '', '......hhhhh..'], K), 0);
       put(q => { const [ox, oy, rows] = hair; q.grid(hx + ox, hy + oy, rows, K); }, view === 'back' ? 0 : -2); if (L.extra === 'cap') put(q => q.grid(hx - 1, hy - 4, ['....cCCccc....', '..cCCCcccccc..', '.cCCccccccccx.', '.cCcccccccccx.', '.cccccccccccxx', view === 'back' ? '..xxxxxxxxxx..' : '.....xxCCCCCCcccc'], K), -3); if (L.extra === 'glasses' && view !== 'back') put(q => q.grid(hx + (view === 'side' ? 4 : 2), hy + 5, ['ggggggggg', '.g.gg.g..', '.ggg.ggg.'].map(s => s.replace(/g/g, 'g')), K), 0); };
     const back = view === 'back'; if (back) { legOf(J.back, -1); legOf(J.leg, 0); head(); torso(); head(); armOf(J.far, 0, 1); armOf(J.arm, 0, 1); }
-    else { armOf(J.far, -2); if (pose.seat != null) { torso(); legOf(J.back, -2); legOf(J.leg, 0); if (robe) torso(); } else { legOf(J.back, -2); legOf(J.leg, 0); torso(); } head(); if (pose.hold && HOLD[pose.hold]) put(q => HOLD[pose.hold](q, Math.round(x + J.arm.h[0]), Math.round(y + J.arm.h[1])), -3); armOf(J.arm, 0, 1); }
+    else { armOf(J.far, -2); if (pose.seat != null && pose.seat < 17) { torso(); legOf(J.back, -2); legOf(J.leg, 0); if (robe) torso(); } else { legOf(J.back, -2); legOf(J.leg, 0); torso(); } head(); if (pose.hold && HOLD[pose.hold]) put(q => HOLD[pose.hold](q, Math.round(x + J.arm.h[0]), Math.round(y + J.arm.h[1])), -3); armOf(J.arm, 0, 1); }
     out.edge(INK, 0); b.stamp(out); return J;
   }
   /* A sprite that can do all of this. moves: names from MOVES, or [name, more of the pose, name of the animation].
@@ -112,5 +128,5 @@ const People = (() => {
     const list = moves.map(m => { const [n, more = {}, tag = n] = Array.isArray(m) ? m : [m], M = MOVES[n]; return [tag, M.frames.map(q => ({ view: M.view, ...q })), M.durs || M.dur || 100, more]; }), one = ([tag, l, d, more]) => [tag, l.map(q => shot(q, more)), d], left = ([tag, l, d, more]) => [tag + ' left', l.map(q => shot({ ...q, mirror: 1 }, more).turn(foot[0])), d];
     const a = Kit.clips(name, [...list.map(one), ...(look.number ? list.map(left) : [])], { role, foot, under: ground ? [foot[0] - ground, foot[0] + ground + 3] : null }); a.made = { ...cleanMade({ by: 'person', w: 48, h: 60, o: { look, moves, ground } }), sum: pieceSum(a) }; return a;
   }
-  return { LOOK, SKINS, HAIRS, HAIR, FACE, MOVES, STAND, SIT, HOLD, draw, sprite, bones, limb, ball, mix, over, tallOf, INK };
+  return { LOOK, SKINS, HAIRS, HAIR, FACE, MOVES, STAND, SIT, HOLD, draw, sprite, bones, reach, headOf, limb, ball, mix, over, tallOf, INK };
 })();

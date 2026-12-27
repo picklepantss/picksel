@@ -56,7 +56,7 @@ function streetRoom(name, w = 960, time = 'day', { floor = STREET.floor, curb = 
 }
 // The same with somebody to walk through it, opened and ready to be built on.
 function newStreetRoom(name, w, time, fresh) {
-  let r; const make = () => { const list = streetRoom(name, w, time); r = list.at(-1); let hero = spritesWith('player')[0]; if (!hero) { hero = makePiece({ by: 'person', o: { moves: GOES.hero } }, freeName('Hero')); hero.role = { k: 'player', speed: 3.3, jump: 2 }; list.splice(-1, 0, hero); } const x = 72, y = STREET.floor; if (hero.foot) Kit.put(r, hero, x, y); else r.objects.push({ id: nid(), src: hero.id, x: Math.round(x - hero.w / 2), y: y - hero.h, flip: false, back: false }); return list; };
+  let r; const make = () => { const list = streetRoom(name, w, time); r = list.at(-1); let hero = spritesWith('player')[0]; if (!hero) { hero = makePiece({ by: 'person', o: { moves: GOES.player } }, freeName('Hero')); hero.role = { k: 'player', speed: 3.3, jump: 2 }; list.splice(-1, 0, hero); } const x = 72, y = STREET.floor; if (hero.foot) Kit.put(r, hero, x, y); else r.objects.push({ id: nid(), src: hero.id, x: Math.round(x - hero.w / 2), y: y - hero.h, flip: false, back: false }); return list; };
   if (fresh) { project.assets.push(...make()); project.assets = [r, ...project.assets.filter(a => a !== r)]; project.active = r.id; doc = r; setupDoc(); scheduleSave(); } else together('New ' + name, () => addAssets(make(), r));
   closeSheet(); setTool('objects'); homeView(); S.shelf = 'town'; saveS(); toast('Tap + and drag a house into it'); return r;
 }

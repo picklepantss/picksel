@@ -8,7 +8,7 @@ let objSel = null; // id of the selected object in the active room
 const objsOf = a => a.objects || (a.objects = []);
 const objSrc = o => project.assets.find(a => a.id === o.src && a.kind === 'sprite') || null;
 const cloneObjs = os => (os || []).map(o => { const c = { ...o }; if (o.p) c.p = clone(o.p); if (o.r) c.r = clone(o.r); return c; });
-const partSources = () => project.assets.filter(a => a.kind === 'sprite' && !(isMade(a) && !fixedSize(a))); // walls and trees come in every size, so they are taken from the shelf again
+const partSources = () => project.assets.filter(a => a.kind === 'sprite' && !(isMade(a) && !fixedSize(a)) && a.layers.some(l => l.cels.some(c => c && !isEmpty(c)))); // walls and trees come in every size, so they are taken from the shelf again; what is still empty cannot be seen in a room
 
 /* ---------- a room as one picture ----------
    Back things, tiles over them, then front things. A room can be large and full: what was drawn last is kept, and while something in the open room
@@ -104,9 +104,9 @@ function objMove(x, y) {
   if (px !== s.o.x || py !== s.o.y) { s.moved = true; for (const q of s.tail || []) { q.x += s.o.x - px; q.y += s.o.y - py; } dirty(true); } // what hangs on it comes along
 }
 function objEnd(s) {
-  if (s.piece || s.grip) return pieceEnd(s); if (s.moved && isMade(objSrc(s.o)) && pieceOf(objSrc(s.o)).at === 'hang') { const l = objsOf(doc), was = s.o.on, host = hostOf(doc, s.o, objSrc(s.o)); if ((host && host.id) !== was) { l.splice(l.indexOf(s.o), 1); stackIn(l, s.o, host); } }
-  if (!s.moved && s.other) { objSel = s.other; buildOpts(); req(); return; } objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) (isMade(A) && paramsOf(A, s.o).k === 'scenery' ? openLook(doc, s.o.id) : openBehavior(A, doc, s.o.id));
-} // tap once to select, once more to see what it does, or how it looks
+  if (s.piece || s.grip) return pieceEnd(s); if (s.moved) belong(doc, s.o);
+  if (!s.moved && s.other) { objSel = s.other; buildOpts(); req(); return; } objCommit(s.before, s.label); buildOpts(); const A = s.again && !s.moved && now() - s.t0 < 350 && objSrc(s.o); if (A) (isMade(A) && (A.made.by === 'person' || paramsOf(A, s.o).k === 'scenery') ? openLook(doc, s.o.id) : openBehavior(A, doc, s.o.id));
+} // tap once to select, once more to see what it does, or how it looks. People have a page with both
 function objCancel(s) { if (s.piece || s.grip) { pieceTakeBack(s); if (s.grip) objSel = s.o.id; buildOpts(); return; } doc.objects = s.before; req(); }
 function objCommit(before, label) {
   const after = cloneObjs(doc.objects);
@@ -118,13 +118,13 @@ function objEdit(fn, label) {
   const before = cloneObjs(doc.objects); fn(o); objCommit(before, label); buildOpts(); req();
 }
 function objDelete() {
-  const before = cloneObjs(doc.objects), o = objsOf(doc).find(o => o.id === objSel), gone = o ? [o, ...hangers(doc.objects, o.id)] : []; if (!o) return; const spare = [...new Set(gone.map(objSrc))].filter(A => isMade(A) && !(A.rules || []).length && asMade(A));
-  doc.objects = doc.objects.filter(o => !gone.includes(o)); objSel = null; together(gone.length > 1 ? 'Delete ' + (objSrc(o) || {}).name : 'Delete object', () => { objCommit(before, 'Delete object'); for (const A of spare) if (!usesOf(A.id) && project.assets.length > 1) { const e = { type: 'asset', aid: null, id: A.id, add: 0, from: doc.id, open: 0 }; putAsset(e, false); pushUndo(e); } }); buildPalette(); buildOpts(); req();
+  const before = cloneObjs(doc.objects), o = objsOf(doc).find(o => o.id === objSel), [left, gone] = o ? withoutIt(doc.objects, o) : [[], []]; if (!o) return; const spare = [...new Set(gone.map(objSrc))].filter(A => isMade(A) && !(A.rules || []).length && asMade(A));
+  doc.objects = left; objSel = null; together(gone.length > 1 ? 'Delete ' + (objSrc(o) || {}).name : 'Delete object', () => { objCommit(before, 'Delete object'); for (const A of spare) if (!usesOf(A.id) && project.assets.length > 1) { const e = { type: 'asset', aid: null, id: A.id, add: 0, from: doc.id, open: 0 }; putAsset(e, false); pushUndo(e); } }); buildPalette(); buildOpts(); req();
 }
 function objDuplicate() {
   const o = objsOf(doc).find(o => o.id === objSel), A = o && objSrc(o); if (!A) return;
-  const before = cloneObjs(doc.objects), by = S.objGrid ? doc.tile.w : isMade(A) && !fixedSize(A) ? A.made.w + 2 : A.w + 2, c = { ...cloneObjs([o])[0], id: nid(), x: o.x + by }, l = objsOf(doc), tail = hangers(l, o.id); let at = l.length; if (o.back) { at = l.indexOf(o) + 1; while (at < l.length && l[at].on === o.id) at++; }
-  l.splice(at, 0, c, ...tail.map(q => ({ ...cloneObjs([q])[0], id: nid(), x: q.x + by, on: c.id }))); objSel = c.id; objCommit(before, 'Duplicate object'); buildOpts(); req();
+  const before = cloneObjs(doc.objects), by = S.objGrid ? doc.tile.w : isMade(A) && !fixedSize(A) ? A.made.w + 2 : A.w + 2, c = { ...cloneObjs([o])[0], id: nid(), x: o.x + by }, l = objsOf(doc), tail = hangers(l, o.id), ids = new Map([[o.id, c.id], ...tail.map(q => [q.id, nid()])]), at = o.back ? l.reduce((m, q, i) => ids.has(q.id) ? i + 1 : m, 0) : l.length;
+  l.splice(at, 0, c, ...tail.map(q => ({ ...cloneObjs([q])[0], id: ids.get(q.id), x: q.x + by, on: ids.get(q.on) }))); objSel = c.id; objCommit(before, 'Duplicate object'); buildOpts(); req();
 }
 // To the very front, or behind everything but the sky. What hangs on it stays on it.
 function objToFront(back) {

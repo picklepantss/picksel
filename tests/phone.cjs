@@ -42,6 +42,11 @@ async function phone(name = 'iphone15', { url = '', init, scale = 1 } = {}) {
       if (end) await send('touchEnd', []);
     },
     tap: (x, y) => send('touchStart', [[x, y]]).then(() => wait(40)).then(() => send('touchEnd', [])),
+    // A finger on the button of this name: scrolled into sight first, and only if nothing lies over it.
+    async press(name, { after = 260 } = {}) {
+      const find = () => p.evaluate(name => { for (const el of [...document.querySelectorAll('button,label,[role=button],[role=switch]')].reverse()) { if (!el.offsetParent || !(el.textContent.trim() === name || el.getAttribute('aria-label') === name || el.getAttribute('role') === 'switch' && el.firstChild.firstChild.textContent.trim() === name)) continue; for (const block of ['nearest', 'center']) { el.scrollIntoView({ block, inline: 'nearest' }); const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y); if (top && (el === top || el.contains(top))) return [x, y]; } } return null; }, name);
+      if (!await find()) throw new Error('There is no ' + name + ' to press'); await wait(70); const [x, y] = await find(); await send('touchStart', [[x, y]]); await wait(40); await send('touchEnd', []); await wait(after);
+    },
     // Two fingers move the page until this place of the document is comfortably in view, the way a person would.
     async see(x, y) { // never by less than 26 points: two fingers that hardly move are a tap, and that is Undo
       for (let i = 0; i < 6; i++) {

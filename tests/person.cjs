@@ -1,0 +1,37 @@
+// People by thumb: somebody else with every tap, what they do all day, a pose made with a finger, and who is played. Run: node tests/person.cjs
+const { phone } = require('./phone.cjs'), assert = require('node:assert/strict');
+(async () => {
+  const t = await phone('iphone15'), { p, wait } = t; try {
+    const print = () => p.evaluate(() => JSON.stringify(serialize().assets.map(a => [a.id, a.name, a.w, a.h, a.made, a.role, a.rules, a.objects, a.layers.map(l => l.cels.map(c => c ? Formats.crc32(new Uint8Array(c.buffer.slice(0))) : 0))])));
+    await p.evaluate(() => { closeSheet(); newStreetRoom('Street', 960, 'day', true); fit(); view.zoom = 1; view.ox = 6; view.oy = 60; req(); }); await wait(300); const start = await print(), people = () => p.evaluate(() => doc.objects.filter(o => isMade(objSrc(o)) && objSrc(o).made.by === 'person').map(o => ({ id: o.id, name: objSrc(o).name, k: paramsOf(objSrc(o), o).k, back: !!o.back, foot: [o.x + (o.flip ? objSrc(o).w - objSrc(o).foot[0] : objSrc(o).foot[0]), o.y + objSrc(o).foot[1]], look: cleanLook(pieceSet(objSrc(o).made).look), does: doesOf(objSrc(o)), tags: objSrc(o).tags.map(t => t.name) })));
+
+    // Somebody else with every tap, standing where the finger was
+    await t.press('New thing'); await t.press('People'); await t.press('Add Somebody'); for (const x of [150, 210, 270]) { await t.tap(...await t.at(x, 332)); await wait(120); } let all = (await people()).filter(q => q.name !== 'Hero'); assert.equal(all.length, 3); assert.equal(new Set(all.map(q => JSON.stringify(q.look))).size, 3, 'three different people'); assert.deepEqual(all.map(q => q.foot[0]).sort((a, b) => a - b), [150, 210, 270]);
+    // Tapped twice, they open their page. What they do all day is one tap
+    await t.press('Select and move'); const who = all.find(q => q.foot[0] === 210), me = async () => (await people()).find(q => q.id === who.id), body = await t.at(210, who.foot[1] - 30); await t.tap(...body); await wait(450); await t.tap(...body); await wait(400); assert.equal(await p.evaluate(() => $('sheetTitle').textContent), who.name);
+    await t.press('Does'); await t.press('Sits'); let q = await me(); assert.equal(q.does[0][0], 'Sit'); assert(q.tags.includes('Idle')); assert.deepEqual(q.foot, who.foot, 'sits where they stood');
+
+    // A pose: the hand goes where the finger takes it, the feet stay
+    await t.press('Pose with a finger'); const joints = () => p.evaluate(id => { const A = objSrc(doc.objects.find(o => o.id === id)), r = document.querySelector('.poseBox').getBoundingClientRect(), L = { ...People.LOOK, ...cleanLook(pieceSet(A.made).look) }, H_ = People.tallOf(L) + 30, z = r.width / 86, pose = poseOf(doesOf(A)[0]), J = People.draw(new Board(86, H_), 43, H_ - 10, L, pose, { view: pose.view }), at = v => [r.left + (v[0] + 43) * z, r.top + (v[1] + H_ - 10) * z]; return { arm: at(J.arm.h), leg: at(J.leg.foot), back: at(J.back.foot), root: at(J.root), head: at(People.headOf(J, 21)), z }; }, who.id);
+    const near = (a, b, far, why) => assert(Math.hypot(a[0] - b[0], a[1] - b[1]) < far, `${why}: ${a.map(Math.round)} and ${b.map(Math.round)}`); let j = await joints(), to = [j.arm[0] + 8 * j.z, j.arm[1] - 11 * j.z]; await t.drag([j.arm, to], { steps: 8, dt: 10 }); await wait(250); let k = await joints(); near(k.arm, to, 3.2 * j.z, 'the hand is where the finger let go'); near(k.leg, j.leg, j.z, 'the foot stays');
+    await t.drag([k.head, [k.head[0] + 7 * j.z, k.head[1] + 2 * j.z]], { steps: 8, dt: 10 }); await wait(250); j = k; k = await joints(); assert(k.head[0] > j.head[0] + 3 * j.z, 'the head follows'); near(k.leg, j.leg, j.z, 'the foot stays'); assert((await me()).does[0][1].lean, 'and leans'); const bowed = await me();
+    // In the hand, the face, one step back, and all of it as before
+    await t.press('Bread'); await t.press('Grins'); q = await me(); assert.deepEqual([q.does[0][1].hold, q.does[0][1].face], ['bread', 'grin']); await t.press('Undo'); assert.equal((await me()).does[0][1].face, undefined); await t.press('As before'); q = await me(); assert.deepEqual(Object.keys(q.does[0][1]), ['hold'], 'only the bread is left'); await t.press('Undo'); assert.deepEqual((await me()).does[0][1].arm, bowed.does[0][1].arm);
+    // Doing something else all day, they still have the bread; the pose is gone
+    await t.press('Back'); await t.press('Laughs'); q = await me(); assert.equal(q.does[0][0], 'Laugh'); assert.deepEqual(Object.keys(q.does[0][1]), ['hold']);
+    // They say something, in the game too
+    await p.evaluate(() => { const [name, says] = [...document.querySelectorAll('#sheetBody input[type=text], #sheetBody textarea')]; for (const [el, v] of [[name, 'سعود'], [says, 'هلا والله']]) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); } }); await wait(150);
+    assert.deepEqual(await p.evaluate(id => { const { k, name, text } = paramsOf(objSrc(doc.objects.find(o => o.id === id)), doc.objects.find(o => o.id === id)); return [k, name, text]; }, who.id), ['talk', 'سعود', 'هلا والله']);
+    await t.press('Wave'); assert((await me()).tags.includes('Wave'), 'and can wave when a rule asks for it');
+
+    // Who is played: the one before stands there now
+    await t.press('Is played'); all = await people(); assert.deepEqual(all.filter(q => q.k === 'player').map(q => q.id), [who.id]); q = await me(); for (const n of ['Idle', 'Walk', 'Run', 'Jump', 'Fall', 'Hurt', 'Climb', 'Wave']) assert(q.tags.includes(n), n + ' is among ' + q.tags); assert.equal(q.back, false, 'in front of the others'); assert.equal(all.find(q => q.name === 'Hero').back, true);
+    await p.evaluate(() => { closeSheet(); openPlay('room'); }); await wait(700); const walk = await p.evaluate(async () => { const w = run.api.world, a = w.hero, n = w.pack.sprites[a.s].name, x = a.x; return [n, x]; }); assert.equal(walk[0], who.name, 'it is them'); await p.evaluate(() => closePlay()); await wait(200);
+    await p.evaluate(() => { while (canUndo()) undo(); }); assert.equal(await print(), start, 'all of it can be taken back');
+
+    // Two who look the same: both, because it is one and the same person, or just this one
+    await p.evaluate(() => { Plan.write(doc, [{ piece: 'person', x: 300, id: 'a', look: { top: 'thobe' } }, { piece: 'person', x: 360, id: 'b', look: { top: 'thobe' } }]); }); assert(await p.evaluate(() => objSrc(doc.objects.find(o => o.id === 'a')) === objSrc(doc.objects.find(o => o.id === 'b'))), 'the same sprite');
+    const skins = () => p.evaluate(() => ['a', 'b'].map(id => cleanLook(pieceSet(objSrc(doc.objects.find(o => o.id === id)).made).look).face || '')), open = () => p.evaluate(() => { closeSheet(); objSel = 'a'; openLook(doc, 'a'); }); await open(); await wait(300); await t.press('Just this one'); await t.press('Sad'); assert.deepEqual(await skins(), ['sad', '']); await p.evaluate(() => undo()); await open(); await wait(300); await t.press('Sad'); assert.deepEqual(await skins(), ['sad', 'sad'], 'a person is the same one everywhere');
+    await t.press('Does'); await t.press('Is played'); await p.evaluate(() => closeSheet()); assert.equal((await people()).filter(q => q.k === 'player').length, 1, 'only one is played, also when both changed'); assert.deepEqual(t.errors, []); console.log('People by thumb: three different ones, one of them sitting, posed with a finger, speaking and then played');
+  } finally { await t.browser.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

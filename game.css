@@ -257,3 +257,5 @@ small.gHint{display:block;margin-top:5px}
 .gPaint .sw.cur{border-color:#fff;box-shadow:0 0 0 1px #000}
 .sw.any{display:block;background:conic-gradient(from 90deg,#e5484d,#f5a524,#f5d90a,#46a758,#3e8ed0,#8e4ec6,#e5484d)}
 .sw.any input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0}
+.poseBox{position:relative;margin:4px auto 0;touch-action:none;border-radius:14px;overflow:hidden;background:repeating-conic-gradient(#242931 0 25%,#2b303a 0 50%) 0 0/16px 16px}
+.poseBox canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}

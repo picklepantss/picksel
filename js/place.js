@@ -1,7 +1,7 @@
 'use strict';
 /* Picksel — Place: pieces in a room, by thumb.
    Drag a box and a house of that size stands there, tap and it has its usual one, drag again for the next. It stands on the street by itself, behind what
-   belongs in front of it. A corner pulls it larger, and what hangs on a wall goes with the wall. */
+   belongs in front of it. A corner pulls it larger, and what hangs on a wall or is set into it goes with the wall. */
 
 let hand = null; // the piece in hand ({ by, o }) while stampSource is 'piece'
 const isMade = A => !!(A && A.made && Array.isArray(A.foot) && Object.hasOwn(PIECES, A.made.by)), pieceOf = A => PIECES[A.made.by], fixedSize = A => !!pieceOf(A).fixed;
@@ -24,13 +24,24 @@ function landing(r, P, x, y, tap) { // the height its foot comes to
 const covers = (o, A, r) => objLoops(o, A) || paramsOf(A, o).far > 0 || (A.w >= r.w * .8 && A.h >= r.h * .5); // sky, hills, the street: what fills the room and is not in the way of a finger
 // What stands in front of what: a tree before a wall, a wall before a house. Things without a recipe keep their places, and what hangs on something comes right after it.
 const rankOf = o => { const A = objSrc(o); return isMade(A) ? pieceOf(A).rank : null; };
-function hostOf(r, o, A) { if (!isMade(A) || pieceOf(A).at !== 'hang') return null; const [x, y, w, h] = pieceBox(o, A), X = x + w / 2, Y = y + h / 2; return (r.objects || []).findLast(q => { const B = q !== o && q.id !== o.id && objSrc(q); if (!isMade(B) || ![4, 5, 6].includes(pieceOf(B).rank)) return false; const [a, b, c, d] = pieceBox(q, B); return X >= a && X < a + c && Y >= b && Y < b + d; }) || null; }
-const hangers = (list, id) => list.filter(o => o.on === id);
-function stackIn(list, o, host, r_ = doc) {
-  if (host) { o.on = host.id; const i = list.reduce((m, q, i) => q.id === host.id || q.on === host.id ? i : m, 0); list.splice(i + 1, 0, o); return; } delete o.on;
-  const r = rankOf(o); if (r == null || !o.back) return void list.push(o); let at = -1; list.forEach((q, i) => { const k = rankOf(q); if (q.back && k != null && k <= r) at = i; }); if (at < 0) at = r > 3 ? list.reduce((m, q, i) => q.back && covers(q, objSrc(q) || {}, r_) ? i : m, -1) : -1;
-  while (at + 1 < list.length && list[at] && list[at + 1].on && (list[at + 1].on === list[at].id || list[at + 1].on === list[at].on)) at++; list.splice(at + 1, 0, o); // never between a wall and what hangs on it
+// The wall a sign hangs on, and the one a gate or a door is set into.
+function hostOf(r, o, A) {
+  if (!isMade(A)) return null; const P = pieceOf(A), hang = P.at === 'hang'; if (!hang && !P.set) return null; const [x, y, w, h] = pieceBox(o, A), X = x + w / 2, Y = hang ? y + h / 2 : y + h;
+  return (r.objects || []).findLast(q => { const B = q !== o && q.id !== o.id && objSrc(q), k = isMade(B) ? pieceOf(B).rank : 0; if (k < 4 || k > 6 || k >= P.rank) return false; const [a, b, c, d] = pieceBox(q, B); return X >= a && X < a + c && (hang ? Y >= b && Y < b + d : Math.abs(Y - b - d) < 9); }) || null;
 }
+const standsAlone = o => { const A = objSrc(o); return isMade(A) && pieceOf(A).at !== 'hang'; };
+// All that goes with a thing: what hangs on it, and what hangs on that. fall: only what cannot stay without it.
+function hangers(list, id, fall) { const got = new Set([id]); for (let n = 0; n !== got.size;) { n = got.size; for (const o of list) if (o.on && got.has(o.on) && !(fall && standsAlone(o))) got.add(o.id); } got.delete(id); return list.filter(o => got.has(o.id)); }
+function withoutIt(list, o) { const gone = [o, ...hangers(list, o.id, true)], ids = new Set(gone.map(q => q.id)), left = list.filter(q => !ids.has(q.id)); for (const q of left) if (q.on && ids.has(q.on)) delete q.on; return [left, gone]; } // without a wall its signs are gone and its gate stands alone
+function stackIn(list, o, host, r_ = doc) {
+  if (host) { o.on = host.id; const all = new Set([host, ...hangers(list, host.id)]), i = list.reduce((m, q, i) => all.has(q) ? i : m, 0); list.splice(i + 1, 0, o); return; } delete o.on;
+  const r = rankOf(o); if (r == null || !o.back) return void list.push(o); let at = -1; list.forEach((q, i) => { const k = rankOf(q); if (q.back && k != null && k <= r) at = i; }); if (at < 0) at = r > 3 ? list.reduce((m, q, i) => q.back && covers(q, objSrc(q) || {}, r_) ? i : m, -1) : -1;
+  while (at >= 0 && at + 1 < list.length && list[at + 1].on && list.findIndex(q => q.id === list[at + 1].on) <= at) at++; list.splice(at + 1, 0, o); // never between a wall and what hangs on it
+}
+// It has been moved: now it belongs to whatever it is on.
+function belong(r, o) { const A = objSrc(o), l = r.objects; if (!isMade(A) || !(pieceOf(A).at === 'hang' || pieceOf(A).set)) return; const host = hostOf(r, o, A); if ((host ? host.id : undefined) === o.on) return; const tail = hangers(l, o.id); for (const q of [o, ...tail]) l.splice(l.indexOf(q), 1); stackIn(l, o, host, r); l.splice(l.indexOf(o) + 1, 0, ...tail); }
+// A wall put behind a sign or a gate that is there already: from now on they belong to it.
+function adopt(r, o) { for (const q of r.objects.filter(q => !q.on && q !== o)) if (hostOf(r, q, objSrc(q)) === o) belong(r, q); }
 const freeName = name => { const had = new Set(project.assets.map(a => a.name)); if (!had.has(name)) return name; let n = 2; while (had.has(name + ' ' + n)) n++; return name + ' ' + n; };
 
 /* ---------- as it was made, and what a hand has added ---------- */
@@ -78,8 +89,8 @@ function remake(room, ids, change, { label = 'Look', all = false, anchor = 'l', 
 function putPicture(A, B) { A.w = B.w; A.h = B.h; A.layers = B.layers; A.frames = B.frames; A.tags = B.tags; A.made = clone(B.made); A.foot = B.foot.slice(); A.role = clone(B.role); if (A === doc) { cur = { layer: 0, frame: 0 }; sel = null; } }
 
 /* ---------- the finger in the room ---------- */
-const handSeed = () => { const q = PIECES[hand.by]; return q.vary && hand.n ? { seed: ((hand.o.seed ?? q.o.seed ?? 1) * 31 + 17) % 9973 + 1 } : {}; }; // every house has its own windows and cracks
-function takePiece(by, o = {}, name = '') { hand = { by, o: clone(o), n: 0, name }; S.lately = [{ by, o: clone(o), name }, ...latePieces().filter(q => q.by !== by || q.name !== name)].slice(0, 9); saveS(); stampSource = 'piece'; objSel = null; setTool('objects'); buildPalette(); buildOpts(); req(); }
+const handSeed = () => { const q = PIECES[hand.by]; if (hand.any) return { look: anyBody(hand.any + hand.n * 7919) }; return q.vary && hand.n ? { seed: ((hand.o.seed ?? q.o.seed ?? 1) * 31 + 17) % 9973 + 1 } : {}; }; // every house has its own windows and cracks
+function takePiece(by, o = {}, name = '') { hand = { by, o: clone(o), n: 0, name, any: by === 'person' && name === SOMEBODY ? Date.now() % 1e6 : 0 }; S.lately = [{ by, o: clone(o), name }, ...latePieces().filter(q => q.by !== by || q.name !== name)].slice(0, 9); saveS(); stampSource = 'piece'; objSel = null; setTool('objects'); buildPalette(); buildOpts(); req(); }
 const latePieces = () => (S.lately || []).filter(q => q && Object.hasOwn(PIECES, q.by)); // what was placed last is one tap away
 const handNote = () => { const P = PIECES[hand.by]; return P.fixed ? `Tap where ${/^(Person|Cat|Pigeon)$/.test(P.name) ? 'to put it' : 'it goes'}` : 'Drag a box, or tap'; };
 function usePiece(by, o, name = PIECES[by].name) { // from the shelf
@@ -97,7 +108,7 @@ function pieceForRoom(r, by, o = {}, twin = null, at = null) {
 }
 function addPiece(a, o, label, before = cloneObjs(doc.objects)) {
   const list = objsOf(doc), twin = !PIECES[a.made.by].vary && project.assets.find(q => q !== a && isMade(q) && sameRecipe(q.made, a.made) && same(q.role, a.role) && !(q.rules || []).length && asMade(q)); if (twin) { o.src = twin.id; a = twin; } // the same lamp again is the same sprite
-  together(label, () => { if (!twin) addAssets([a]); if (!list.includes(o)) stackIn(list, o, hostOf(doc, o, a)); pushUndo({ type: 'objs', before, after: cloneObjs(doc.objects) }); }); objSel = o.id; dirty(); buildPalette(); buildOpts(); return o;
+  together(label, () => { if (!twin) addAssets([a]); if (!list.includes(o)) stackIn(list, o, hostOf(doc, o, a)); adopt(doc, o); pushUndo({ type: 'objs', before, after: cloneObjs(doc.objects) }); }); objSel = o.id; dirty(); buildPalette(); buildOpts(); return o;
 }
 const GRIP = 26, gripsOf = (o, A) => { if (!isMade(A) || fixedSize(A) || pieceOf(A).at === 'room') return []; const [x, y, w, h] = pieceBox(o, A), low = pieceOf(A).at === 'hang' || pieceOf(A).at === 'air'; return [[0, 0, x, y], [1, low ? 1 : 0, x + w, low ? y + h : y]]; }; // two corners to pull; whatever stands on the ground keeps its foot there
 const gripAt = (g, z) => [view.ox + g[2] * z + (g[0] ? 9 : -9), view.oy + g[3] * z + (g[1] ? 9 : -9)];
@@ -133,7 +144,7 @@ function pieceTakeBack(s) { // as if the finger had never been here
 }
 function pieceEnd(s) {
   if (s.grip) { if (s.due) { cancelAnimationFrame(s.due); s.due = 0; gripShow(s); } const B = s.moved && objSrc(s.o); if (!B || (B.made.w === s.A.made.w && B.made.h === s.A.made.h)) { pieceTakeBack(s); objSel = s.o.id; buildOpts(); return; } const { w, h } = B.made; pieceTakeBack(s); remake(doc, s.o.id, { w, h }, { label: s.label, anchor: s.grip[0] ? 'l' : 'r' }); if (s.grip[1]) { const o = doc.objects.find(q => q.id === s.o.id), A = objSrc(o), [bx, by] = s.box; if (pieceBox(o, A)[1] !== by) { boxTo(o, A, pieceBox(o, A)[0], by + h); fixLast(); } } objSel = s.o.id; dirty(); buildPalette(); buildOpts(); return; }
-  if (s.due) { cancelAnimationFrame(s.due); s.due = 0; } pieceShow(s, ...(s.moved ? s.at : [s.x0, s.y0]), !s.moved); const { A, o } = s; project.assets = project.assets.filter(a => a.id !== A.id); doc.objects = s.before; hand.o = clone(A.made.o); hand.n = 1; addPiece(A, o, A.name, cloneObjs(s.before));
+  if (s.due) { cancelAnimationFrame(s.due); s.due = 0; } pieceShow(s, ...(s.moved ? s.at : [s.x0, s.y0]), !s.moved); const { A, o } = s; project.assets = project.assets.filter(a => a.id !== A.id); doc.objects = s.before; hand.o = clone(A.made.o); hand.n++; addPiece(A, o, A.name, cloneObjs(s.before));
 }
 const fixLast = () => { const e = hn(H.cur).entry, q = (e.entries || [e]).findLast(q => q.type === 'objs' && q.aid === doc.id); if (q) q.after = cloneObjs(doc.objects); };
 function drawGrips(ctx, o, A) { for (const g of gripsOf(o, A)) { const [x, y] = gripAt(g, view.zoom); ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#14200a'; ctx.stroke(); } }
