@@ -45,6 +45,7 @@ export class World {
   height(x, z) { const { n, ext } = this.man.height, u = clamp((x + ext) / (2 * ext)) * (n - 1.001), v = clamp((-z + ext) / (2 * ext)) * (n - 1.001), i = u | 0, j = v | 0, f = u - i, g = v - j, d = this.hd; return lerp(lerp(d[j * n + i], d[j * n + i + 1], f), lerp(d[j * n + n + i], d[j * n + n + i + 1], f), g); }
   closest(p, max = 6) { const h = this.bvh.closestPointToPoint(p, this.hit, 0, max); return h; }
   ray(o, d, far = 100) { this._r ||= new T.Ray(); this._r.origin.copy(o); this._r.direction.copy(d); const h = this.bvh.raycastFirst(this._r, T.DoubleSide, 0, far); return h; }
+  top(x, z) { const h = this.ray((this._to ||= new T.Vector3()).set(x, 60, z), this._td ||= new T.Vector3(0, -1, 0), 120); return h ? h.point.y : this.height(x, z); }
   // light at a contact point, read straight out of the baked maps
   light(hit, up, a, b) {
     const i = hit.faceIndex * 3, x = this.cg.index.array, v0 = x[i], v1 = x[i + 1], v2 = x[i + 2]; let s = this.src[0]; for (const q of this.src) if (v0 >= q.a) s = q; let d, n;
@@ -55,7 +56,7 @@ export class World {
   clutter() {
     this.cl = []; for (const k in this.man.clutter) {
       const d = this.man.clutter[k], g0 = this.geom(d, { c: 3 }), g = new T.InstancedBufferGeometry(); g.index = g0.index; for (const n in g0.attributes) g.setAttribute(n, g0.attributes[n]); g.setAttribute('iAt', new T.InstancedBufferAttribute(this.arr(d.at), 4)); g.setAttribute('iRot', new T.InstancedBufferAttribute(this.arr(d.rot), 3)); g.setAttribute('iTint', new T.InstancedBufferAttribute(new Uint8Array(this.arr(d.tint)), 4, true)); g.setAttribute('iLuv', new T.InstancedBufferAttribute(this.arr(d.luv), 2, true)); g.instanceCount = d.count;
-      const m = G.clutterMat(d.sway, d.tr, d.rough); m.uniforms.uK.value = d.s; const o = new T.Mesh(g, m); o.frustumCulled = false; this.scene.add(o); this.cl.push(o);
+      const m = G.clutterMat(d.sway, d.tr, d.rough); m.uniforms.uK.value = d.s; m.uniforms.uWide.value = k.startsWith('clover') ? .8 : k === 'fern' ? .5 : k === 'daisy' || k === 'clock' ? .3 : 0; const o = new T.Mesh(g, m); o.frustumCulled = false; this.scene.add(o); this.cl.push(o);
     }
   }
   props() {
@@ -71,7 +72,7 @@ export class World {
     // points of light
     const mg = new T.BufferGeometry(), N = 420, s = new Float32Array(N * 4); for (let i = 0; i < s.length; i++) s[i] = Math.random(); mg.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 3), 3)); mg.setAttribute('s', new T.BufferAttribute(s, 4)); this.motes = new T.Points(mg, G.moteMat()); this.motes.frustumCulled = false; this.motes.renderOrder = 8; S.add(this.motes);
     this.gMax = 160; const gg = new T.BufferGeometry(); gg.setAttribute('position', new T.BufferAttribute(new Float32Array(this.gMax * 3), 3).setUsage(T.DynamicDrawUsage)); gg.setAttribute('g', new T.BufferAttribute(new Float32Array(this.gMax * 4), 4).setUsage(T.DynamicDrawUsage)); this.glows = new T.Points(gg, G.glowMat()); this.glows.frustumCulled = false; this.glows.renderOrder = 9; S.add(this.glows); this.gn = 0;
-    const tg = new T.BufferGeometry(); this.tn = 150; tg.setAttribute('position', new T.BufferAttribute(new Float32Array(this.tn * 3), 3).setUsage(T.DynamicDrawUsage)); tg.setAttribute('t', new T.BufferAttribute(Float32Array.from({ length: this.tn }, (_, i) => i / this.tn), 1)); this.trail = new T.Points(tg, G.trailMat()); this.trail.frustumCulled = false; this.trail.renderOrder = 7; S.add(this.trail);
+    const tg = new T.BufferGeometry(); this.tn = 72; tg.setAttribute('position', new T.BufferAttribute(new Float32Array(this.tn * 3), 3).setUsage(T.DynamicDrawUsage)); tg.setAttribute('t', new T.BufferAttribute(Float32Array.from({ length: this.tn }, (_, i) => i / this.tn), 1)); this.trail = new T.Points(tg, G.trailMat()); this.trail.frustumCulled = false; this.trail.renderOrder = 7; S.add(this.trail);
   }
   ripple(x, z, a) { this.water.material.uniforms.rings.value[this.ri++ % 12].set(x, z, U.uTime.value, a); }
   onPond(p) { return Math.hypot(p.x - this.pond.c.x, p.z - this.pond.c.z) < this.pond.r * .93 && p.y < this.pond.y + .25; }
@@ -85,7 +86,7 @@ export class World {
   blob(p, up, fwd, sx, sz, a) { const i = this.blobs.count; if (i >= this.cMax || a < .02) return; const m = this._m ||= new T.Matrix4(), x = this._x ||= new T.Vector3(), z = this._z ||= new T.Vector3(); x.crossVectors(up, fwd).normalize(); z.crossVectors(x, up); m.makeBasis(x.multiplyScalar(sx), this._u ||= new T.Vector3(), z.multiplyScalar(sz)); this._u.copy(up); m.elements[4] = up.x; m.elements[5] = up.y; m.elements[6] = up.z; m.setPosition(p.x + up.x * .05, p.y + up.y * .05, p.z + up.z * .05); this.blobs.setMatrixAt(i, m); this.cA[i] = a; this.blobs.count++; }
   // t: 0 golden hour … 1 deep night
   mood(t, bulb, fairy) {
-    const K = [[0, [5.0, 3.35, 1.85], [.50, .64, .92], [0, 0, 0], .0055, [1.0, .86, .66]], [.35, [4.3, 2.15, .95], [.54, .52, .82], [0, 0, 0], .0065, [1, .76, .62]], [.62, [1.0, .36, .18], [.36, .34, .64], [.02, .04, .07], .008, [.72, .56, .8]], [.8, [.06, .02, .02], [.17, .21, .46], [.12, .2, .34], .008, [.5, .6, 1]], [1, [0, 0, 0], [.085, .125, .30], [.26, .40, .70], .0075, [.5, .66, 1.1]]];
+    const K = [[0, [4.6, 3.05, 1.65], [.50, .64, .92], [0, 0, 0], .0055, [1.0, .86, .66]], [.35, [4.1, 2.05, .92], [.54, .52, .82], [0, 0, 0], .0065, [1, .76, .62]], [.62, [1.0, .36, .18], [.36, .34, .64], [.02, .04, .07], .008, [.72, .56, .8]], [.8, [.06, .02, .02], [.17, .21, .46], [.12, .2, .34], .008, [.5, .6, 1]], [1, [0, 0, 0], [.085, .125, .30], [.26, .40, .70], .0075, [.5, .66, 1.1]]];
     let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++; const a = K[i], b = K[i + 1], f = clamp((t - a[0]) / (b[0] - a[0])), L = (n, v) => v.set(lerp(a[n][0], b[n][0], f), lerp(a[n][1], b[n][1], f), lerp(a[n][2], b[n][2], f)); L(1, U.uSun.value); L(2, U.uSky.value); L(3, U.uMoon.value); U.uFogD.value = lerp(a[4], b[4], f); L(5, U.uFogTint.value); U.uNight.value = ss(.38, .86, t); U.uBulb.value.set(5.2, 3.3, 1.5).multiplyScalar(bulb); U.uFairy.value = fairy * lerp(.35, 1.9, ss(.3, .9, t)); this.filament.visible = bulb > .01;
   }
   clock(h, dt) { this.time = damp(this.time, h, .6, dt); const t = this.time, m = this._mm ||= new T.Matrix4(), a = [t / 12, t % 1, Math.floor(U.uTime.value) / 60]; this.hands.forEach((o, i) => { m.makeRotationY(-a[i] * Math.PI * 2); o.matrix.multiplyMatrices(this.mw, m); o.matrixWorldNeedsUpdate = true; }); }

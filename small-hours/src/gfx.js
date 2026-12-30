@@ -4,7 +4,7 @@ const v3 = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), u = value => ({ valu
 export const U = {
   uTime: u(0), uSunDir: u(v3(0, 1, 0)), uMoonDir: u(v3(0, 1, 0)), uSun: u(v3()), uSky: u(v3()), uMoon: u(v3()), uBulb: u(v3()), uFairy: u(0), uBulbPos: u(v3(0, 6, -8.5)),
   uEnvD: u(null), uEnvN: u(null), uNight: u(0), uFogD: u(.006), uFogTint: u(v3(1, 1, 1)), uSoilC: u(null), uSoilN: u(null), uSh: u(null), uShM: u(new T.Matrix4()), uShDir: u(v3(0, 1, 0)), uR1: u(v3(1, .15, 1)), uR2: u(v3(.9, .8, 1)),
-  uPush: u(Array.from({ length: 10 }, () => new T.Vector4(0, -99, 0, 0))), uSee: u(new T.Vector4(0, 0, 5, 1)), uLmG: u(null), uLmNG: u(null), uBeat: u(0),
+  uPush: u(Array.from({ length: 10 }, () => new T.Vector4(0, -99, 0, 0))), uSee: u(new T.Vector4(0, 0, 5, 1)), uFoc: u(new T.Vector4(0, 0, 0, 2)), uFill: u(new T.Vector3(.2, .18, .16)), uLmG: u(null), uLmNG: u(null), uBeat: u(0),
 };
 const COMMON = /* glsl */`
 precision highp float;
@@ -54,11 +54,14 @@ void main() {
 }`, { tAlb: u(alb), tD: u(lmD), tN: u(lmN) });
 
 export const clutterMat = (sway, tr, rough) => mat(/* glsl */`
-attribute vec4 iAt; attribute vec3 iRot; attribute vec3 iTint; attribute vec2 iLuv; attribute vec3 c; uniform float uTime; uniform sampler2D uLmG, uLmNG; uniform vec4 uPush[10]; uniform vec3 uR1, uR2; uniform float sway, uK;
+attribute vec4 iAt; attribute vec3 iRot; attribute vec3 iTint; attribute vec2 iLuv; attribute vec3 c; uniform float uTime; uniform sampler2D uLmG, uLmNG; uniform vec4 uPush[10], uFoc; uniform vec3 uR1, uR2; uniform float sway, uK, uWide;
 varying vec3 vC, vW, vN; varying vec3 vD, vM; varying float vZ, vH;
 mat3 R(vec3 r) { float a = cos(r.x), b = sin(r.x), d = cos(r.y), e = sin(r.y), f = cos(r.z), g = sin(r.z); mat3 Z = mat3(a, 0., -b, 0., 1., 0., b, 0., a), X = mat3(1., 0., 0., 0., d, e, 0., -e, d), Y = mat3(f, -g, 0., g, f, 0., 0., 0., 1.); return Z * X * Y; }
 void main() {
-  mat3 m = R(iRot); vec3 p = m * (position * uK) * iAt.w; vN = m * normal; float h = max(p.y, 0.); vec3 w = p + iAt.xyz; vH = clamp(position.y, 0., 1.);
+  mat3 m = R(iRot); vec3 p = m * (position * uK) * iAt.w; vN = m * normal; 
+  // plants duck out of the line between the lens and whoever it is looking at
+  if (sway > .01) { vec3 a = cameraPosition, d = uFoc.xyz - a; vec2 e = iAt.xz - a.xz; float t = clamp(dot(e, d.xz) / max(dot(d.xz, d.xz), .01), 0., 1.), l = length(e - d.xz * t), up = smoothstep(16., 9., a.y + d.y * t - iAt.y); p *= 1. - up * (1. - smoothstep(uFoc.w * 1.15 + iAt.w * uWide, uFoc.w * 2.1 + iAt.w * uWide * 1.35, l)) * smoothstep(1.02, .9, t) * .97; }
+  float h = max(p.y, 0.); vec3 w = p + iAt.xyz; vH = clamp(position.y, 0., 1.);
   float ph = dot(iAt.xz, vec2(.21, .17)); vec2 wd = vec2(sin(uTime * 1.1 + ph) + .45 * sin(uTime * 2.7 + ph * 3.1), .6 * cos(uTime * .9 + ph * 1.3)); w.xz += wd * sway * pow(h, 1.4) * .012; 
   if (sway > .01) for (int i = 0; i < 10; i++) { vec4 q = uPush[i]; if (q.w <= 0.) continue; vec2 e = w.xz - q.xz; float l = length(e) + 1e-3, hh = smoothstep(q.y + q.w * 3.5, q.y - 1., w.y); float k = smoothstep(q.w * 1.25, 0., l) * smoothstep(.0, 1., h) * hh; w.xz += e / l * k * q.w * .9; w.y -= k * h * .16; }
   vec3 d = textureLod(uLmG, iLuv, 1.5).rgb, n = textureLod(uLmNG, iLuv, 1.5).rgb; vD = d * d * uR1; vM = n * n * uR2; vD.b = min(vD.b / .46, 1.); vD = mix(vD, vec3(1., .02, .92), smoothstep(1., 13., h) * .85); vD.r = max(vD.r, .3 + .5 * vH);
@@ -67,12 +70,12 @@ uniform float tr, ro; uniform vec4 uSee; varying vec3 vC, vW, vN, vD, vM; varyin
 float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW); if (dot(N, V) < 0. && tr > .1) N = -N; float h = hash(gl_FragCoord.xy);
-  float near = smoothstep(1.6, 4.5, vZ); vec2 q = (gl_FragCoord.xy - uSee.xy) / uSee.w; float hole = 1. - smoothstep(.13, .30, length(q)); hole *= smoothstep(uSee.z - .8, uSee.z - 2.4, vZ); ${''}if (tr > .1 && h > min(near, 1. - hole * .93)) discard;
+  if (tr > .1 && h > smoothstep(.5, 1.6, vZ)) discard;
   float nl = dot(N, uSunDir), sh = shadow(vW, vec3(0., 1., 0.)); float on = step(.5, 1. - uNight); float sS = mix(1., sh, on), sM = mix(sh, 1., on);
   vec3 E = uSky * vD.r * (.72 + .28 * N.y) + uSun * (vD.b * sS * (max(nl, 0.) * (1. - tr * .3) + tr * .62 * max(-nl, 0.)) + vD.g * 1.5) + uMoon * vM.b * sM * (max(dot(N, uMoonDir), 0.) + tr * .6 * max(-dot(N, uMoonDir), 0.)) + uBulb * vM.r * (.7 + .5 * tr) + fairyCol(vW) * uFairy * vM.g;
   vec3 c = vC * E; c *= mix(1., .45 + .55 * smoothstep(0., .5, vH), step(.4, tr)); vec3 H = normalize(V + uSunDir); float nh = max(dot(N, H), 0.); c += uSun * .04 * ggx(nh, ro) * vD.b * sS * .5; c += env(reflect(-V, N), 5.) * .05 * vD.r;
   c = fogged(c, vW, 0.); ${DEPTHOUT}
-}`, { sway: u(sway), tr: u(tr), ro: u(rough), uK: u(1) }, { side: T.DoubleSide });
+}`, { uWide: u(0), sway: u(sway), tr: u(tr), ro: u(rough), uK: u(1) }, { side: T.DoubleSide });
 
 const SKIN_V = /* glsl */`
 #include <common>
@@ -104,13 +107,13 @@ void mouth(inout vec3 a, inout float r) {
 `;
 export const bugMat = tex => mat(SKIN_V, /* glsl */`
 varying vec3 vB; varying vec2 vUv; varying vec3 vW, vN; varying vec4 vK; varying float vZ; ${FACE}
-uniform sampler2D tAlb; uniform vec3 uL1, uL2, uTint; uniform float uGlow;
+uniform sampler2D tAlb; uniform vec3 uFill; uniform vec3 uL1, uL2, uTint; uniform float uGlow;
 void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW); vec3 a = texture2D(tAlb, vUv).rgb * uTint; float r = vK.x, fz = vK.y, ir = vK.z; bool ey = r < .085 && uEyes > .5; if (ey) { vec4 e = eye(N); a = e.rgb * mix(vec3(1.), uTint, step(.1, e.a)); r = e.a; } else if (uMw > 0. && r < .86) mouth(a, r); a *= ey ? .66 : .62; float nv = clamp(dot(N, V), 0., 1.), rim = pow(1. - nv, 3.);
   float on = step(.5, 1. - uNight), sh = shadow(vW, N), sS = mix(1., sh, on) * uL1.z, sM = mix(sh, 1., on) * uL2.z; float nl = dot(N, uSunDir), nm = dot(N, uMoonDir); vec3 Lb = uBulbPos - vW; float lb = length(Lb); Lb /= lb; float nb = dot(N, Lb);
   // soft skin: light wraps, shadows go warm rather than black
   float w = ey ? .5 : .34 + fz * .25; vec3 up = uSky * uL1.x, dn = vec3(.44, .27, .20) * (uSky * uL1.x * .45 + uSun * uL1.z * .42 + uSun * uL1.y * 2. + uBulb * uL2.x * .8 + uMoon * uL2.z * .3 + uFairy * uL2.y); float wl = clamp((nl + w) / (1. + w), 0., 1.); vec3 sss = vec3(1.10, .92, .86) * wl + vec3(.16, .035, .02) * smoothstep(0., .4, wl) * smoothstep(.9, .4, wl) * (1. - float(ey)); sss *= .80;
-  vec3 E = mix(dn, up, smoothstep(-1., 1., N.y)) + uSun * sS * sss + uSun * uL1.y * 1.5 + uMoon * sM * max((nm + .3) / 1.3, 0.) + uBulb * uL2.x * max((nb + .5) / 1.5, 0.) * 1.5 + fairyCol(vW) * uFairy * uL2.y * 1.1; if (ey) E = mix(E, vec3(dot(E, vec3(.3, .5, .2))), .55) * 1.1;
+  vec3 E = mix(dn, up, smoothstep(-1., 1., N.y)) + uSun * sS * sss + uSun * uL1.y * 1.5 + uMoon * sM * max((nm + .3) / 1.3, 0.) + uBulb * uL2.x * max((nb + .5) / 1.5, 0.) * 1.5 + fairyCol(vW) * uFairy * uL2.y * 1.1 + uFill * (.3 + .7 * nv) * (1. - .65 * sS * on); if (ey) E = mix(E, vec3(dot(E, vec3(.3, .5, .2))), .55) * 1.1;
   vec3 c = a * E; float f0 = .04; vec3 F = vec3(f0 + (1. - f0) * pow(1. - nv, 5.) * (1. - r * .8)); vec3 film = .5 + .5 * cos(6.2832 * (vec3(0., .33, .62) + nv * 1.25 + .1)); F += ir * film * (.10 + .32 * a) * (.45 + .55 * nv);
   c += env(reflect(-V, N), r * 7.) * F * (.25 + .75 * smoothstep(.0, .6, uL1.x)) * (1. - r * .5) * (ey ? .55 : 1.1);
   float gr = max(r, .14); c += uSun * sS * F * ggx(max(dot(N, normalize(V + uSunDir)), 0.), gr) * max(nl, 0.) * .3; c += uMoon * sM * F * ggx(max(dot(N, normalize(V + uMoonDir)), 0.), gr) * max(nm, 0.) * .5; c += uBulb * uL2.x * F * ggx(max(dot(N, normalize(V + Lb)), 0.), max(gr, .16)) * max(nb, 0.) * .5;
@@ -144,9 +147,9 @@ void main() { vec2 g = vec2(0.); for (int i = 0; i < 12; i++) { vec4 r = rings[i
 export const moteMat = () => mat(/* glsl */`attribute vec4 s; uniform float uTime, uPx, uNight; uniform vec3 uC; varying float vA; varying vec3 vW; void main() { vec3 p = s.xyz * vec3(44., 20., 44.); p += vec3(uTime * .35 + sin(uTime * .3 + s.w * 40.) * 1.2, sin(uTime * .23 + s.w * 70.) * 1.4 - uTime * .08, cos(uTime * .27 + s.w * 55.) * 1.2); vec3 b = vec3(44., 20., 44.); p = mod(p - uC + b * .5, b) - b * .5 + uC; vW = p; vec4 v = viewMatrix * vec4(p, 1.); float d = -v.z; float foc = abs(d - 9.) / max(d, .5); float r = .035 + .10 * foc; gl_PointSize = clamp(uPx * r * 2. / max(d, .3), 1., 60. * uPx / 900.); vA = (.030 / r) * smoothstep(.8, 3., d) * smoothstep(24., 14., d) * (.5 + .5 * sin(uTime * (.5 + s.w) + s.w * 90.)); vA *= vA; gl_Position = projectionMatrix * v; }`, /* glsl */`varying float vA; varying vec3 vW; void main() { float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard; float a = smoothstep(1., .75, r) * (.7 + .5 * r); vec3 V = normalize(vW - cameraPosition); float k = .25 + 1.6 * pow(max(dot(V, uSunDir), 0.), 3.); gl_FragColor = vec4((uSun * k * .55 + uMoon * .5 + uBulb * .1) * a, vA * 1.6); }`, { uPx: u(900), uC: u(v3()) }, ADD);
 export const glowMat = () => mat(/* glsl */`attribute vec4 g; uniform float uPx; varying vec4 vG; void main() { vG = g; vec4 v = viewMatrix * vec4(position, 1.); gl_PointSize = min(uPx * .9 * g.w / max(-v.z, .5), 420.); gl_Position = projectionMatrix * v; }`, /* glsl */`varying vec4 vG; void main() { float r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 5.) * .55 + exp(-r * r * 90.) * 3.; a *= smoothstep(1., .6, r); gl_FragColor = vec4(vG.rgb * a, 1.); }`, { uPx: u(900) }, ADD);
 export const decalMat = () => new T.ShaderMaterial({ ...BLEND, uniforms: {}, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, vertexShader: `attribute float iA; varying float vA; varying vec2 vUv; void main() { vA = iA; vUv = uv * 2. - 1.; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.); }`, fragmentShader: `varying float vA; varying vec2 vUv; void main() { float r = length(vUv); gl_FragColor = vec4(.045, .02, .012, vA * pow(max(1. - r, 0.), 1.4)); }` });
-export const trailMat = () => mat(/* glsl */`attribute float t; uniform float uPx, uHead; varying float vA; varying vec3 vW; void main() { float k = fract(t * 9. - uTime * .55); vA = smoothstep(0., .06, t) * smoothstep(1., .8, t) * (.35 + .65 * pow(1. - k, 3.)) * uHead; vW = position + vec3(0., .12 + .1 * sin(uTime * 2. + t * 60.), 0.); vec4 v = viewMatrix * vec4(vW, 1.); gl_PointSize = clamp(uPx * (.24 + .1 * (1. - k)) / max(-v.z, 1.), 2., 40.); gl_Position = projectionMatrix * v; }`.replace('attribute', 'uniform float uTime; attribute'), /* glsl */`varying float vA; varying vec3 vW; void main() { float r = length(gl_PointCoord - .5) * 2.; float a = smoothstep(1., .1, r); vec3 c = mix(vec3(1., .86, .42), vec3(.55, .95, 1.), uNight * .6); gl_FragColor = vec4(c * a * 1.5, vA); }`, { uPx: u(900), uHead: u(0) }, ADD);
+export const trailMat = () => mat(/* glsl */`attribute float t; uniform float uPx, uHead; varying float vA; varying vec3 vW; void main() { float k = fract(t * 4. - uTime * .38); vA = smoothstep(0., .06, t) * smoothstep(1., .8, t) * (.10 + .75 * pow(1. - k, 5.)) * uHead; vW = position + vec3(0., .30 + .16 * sin(uTime * 1.6 + t * 90.), 0.); vec4 v = viewMatrix * vec4(vW, 1.); gl_PointSize = clamp(uPx * (.22 + .34 * pow(1. - k, 5.)) / max(-v.z, 1.), 2., 40.); gl_Position = projectionMatrix * v; }`.replace('attribute', 'uniform float uTime; attribute'), /* glsl */`varying float vA; varying vec3 vW; void main() { float r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 5.) * smoothstep(1., .7, r); vec3 c = mix(vec3(1., .86, .42), vec3(.55, .95, 1.), uNight * .6); gl_FragColor = vec4(c * a * 2.4, vA); }`, { uPx: u(900), uHead: u(0) }, ADD);
 export const slimeMat = () => mat(PLAIN_V, /* glsl */`varying vec3 vW, vN; varying vec2 vUv; varying float vZ; void main() { vec3 V = normalize(cameraPosition - vW); vec3 N = normalize(vec3(sin(vW.x * 9.) * .06, 1., cos(vW.z * 8.) * .06)); float nv = max(dot(N, V), 0.); vec3 c = env(reflect(-V, N), 2.) * (.16 + .8 * pow(1. - nv, 3.)); float e = smoothstep(1., .5, abs(vUv.x * 2. - 1.)); gl_FragColor = vec4(c, e * .55 * vUv.y); }`, {}, { ...ADD, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-export const webMat = () => mat(PLAIN_V, /* glsl */`uniform float uShow; varying vec3 vW, vN; varying vec2 vUv; varying float vZ; void main() { float g = .35 + .65 * pow(abs(sin(vW.x * 3. + vW.y * 5. + uTime * .6)), 8.); vec3 c = (uSky * .9 + uSun * .8 + uMoon * 1.4 + uBulb * .30 + fairyCol(vW) * uFairy * .7) * g; gl_FragColor = vec4(c, uShow * .85); }`, { uShow: u(0) }, { ...BLEND, side: T.DoubleSide });
+export const webMat = () => mat(PLAIN_V, /* glsl */`uniform float uShow; varying vec3 vW, vN; varying vec2 vUv; varying float vZ; void main() { float g = .5 + .9 * pow(abs(sin(vW.x * 1.1 + vW.y * 1.7 + uTime * .5)), 24.); vec3 c = (uSky * .9 + uSun * .8 + uMoon * 1.4 + uBulb * .30 + fairyCol(vW) * uFairy * .7) * g; gl_FragColor = vec4(c, uShow * .5); }`, { uShow: u(0) }, { ...BLEND, side: T.DoubleSide });
 
 // ---------- post ----------
 const FS = 'varying vec2 v; void main() { v = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';

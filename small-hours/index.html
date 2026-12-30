@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Small Hours</title>
+<meta name="claude:search" content="Small Hours, a 3D adventure game about bugs. Play Pip, a little ant who can climb anything, and round up a band of insects among the lost junk under a hedge, for a party under an old lightbulb.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d110c">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three-mesh-bvh":"./lib/three-mesh-bvh.js"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="Small Hours, the game"></canvas>
+<div id="stick" aria-hidden="true"><i></i></div>
+<div id="hud" class="off">
+  <div id="band" role="group" aria-label="The band"></div>
+  <button id="bookb" aria-label="Guest book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.2C6.4 4 9.4 4 12 5.6 14.6 4 17.6 4 20 5.2V18.8C17.6 17.6 14.6 17.6 12 19.2 9.4 17.6 6.4 17.6 4 18.8ZM12 5.6V19.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/></svg><b id="count">0</b></button>
+</div>
+<div id="toast" role="status"></div>
+<div id="hint"></div>
+<button id="act" class="off"></button>
+<div id="bub" class="off" aria-live="polite"><div id="who"></div><p id="txt"></p><i id="more" aria-hidden="true"></i><i id="tail" aria-hidden="true"></i></div>
+<div id="ask" class="off"></div>
+<div id="fade"></div>
+<section id="title">
+  <div id="tl"><h1>Small Hours</h1><p id="sub">Under the hedge, among the lost things, somebody is about to throw a party.</p>
+  <button id="go" disabled><span id="gol">Waking everyone up</span><i id="bar"></i></button></div>
+</section>
+<section id="end" class="off"><div><h2>Small Hours</h2><p id="endp"></p><p id="names"></p><button id="stay">Stay for another dance</button></div></section>
+<section id="book" class="off" role="dialog" aria-label="Guest book"><div id="page"><header><h2>Guest book</h2><button id="shut" aria-label="Close">Close</button></header><p id="bookp"></p><div id="grid"></div><footer><button id="snd">Sound on</button><button id="again">Start the evening again</button></footer></div></section>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -20,23 +20,31 @@ export class Input {
 export class Player {
   constructor(g) {
     this.g = g; this.w = g.w; this.bug = new Bug(g.w, 'pip').add(g.w.scene); this.m = new Mover(g.w, .4); this.m.minY = -.55; this.sp = 0; this.speed = 0; this.dir = V(0, 0, -1); this.mode = 'walk'; this.hop = 0; this.hv = 0; this.carry = [];
-    this.yaw = 0; this.pitch = .40; this.dist = 7; this.d = 7; this.tgt = V(); this.eye = V(); this.cu = V(0, 1, 0); this.shot = null; this.sk = 0; this.shake = 0; this.see = 0; this.bug.onStep = (p, i) => { if (this.sp > 1) g.snd.step(this.hard); if (g.w.onPond(p)) { g.w.ripple(p.x, p.z, .45); if (i % 3 === 0) g.snd.plop(); } };
+    this.yaw = 0; this.pitch = .34; this.dist = 9; this.d = 9; this.tgt = V(); this.eye = V(); this.cu = V(0, 1, 0); this.shot = null; this.sk = 0; this.shake = 0; this.see = 0; this.bug.onStep = (p, i) => { if (this.sp > 1) g.snd.step(this.hard); if (g.w.onPond(p)) { g.w.ripple(p.x, p.z, .45); if (i % 3 === 0) g.snd.plop(); } };
   }
   put(x, z, yaw = 0, y) { this.m.set(x, z, y); this.dir.set(Math.sin(yaw), 0, Math.cos(yaw)); this.bug.place(this.m.p, this.dir, this.m.n); this.yaw = yaw; this.tgt.copy(this.m.p); }
   get pos() { return this.bug.pos; }
   // stick up means "away from the camera", and on a wall that means up the wall
   move(dt, ix, iy) {
+    if (this.goal) { this.auto(dt); return; }
     const l = Math.min(1, Math.hypot(ix, iy)), B = this.bug, m = this.m; const want = l * 8.6 * (this.slow ?? 1); this.sp = damp(this.sp, want, want > this.sp ? 9 : 14, dt);
     if (l > .02) { a.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).negate(); b.set(-a.z, 0, a.x); c.copy(a).multiplyScalar(iy).addScaledVector(b, ix).normalize(); q.setFromUnitVectors(UP, m.un.y < -.98 ? a.set(.1, -.99, 0).normalize() : m.un); c.applyQuaternion(q); m.tangent(c, c).normalize(); this.dir.lerp(c, 1 - Math.exp(-13 * dt)); if (this.dir.lengthSq() < .01) this.dir.copy(c); m.tangent(this.dir, this.dir).normalize(); }
     let gone = 0; if (this.sp > .05) gone = m.go(this.dir, this.sp * dt); if (gone < this.sp * dt * .3) this.sp *= .7; m.smooth(dt, 10); this.speed = gone / Math.max(dt, 1e-3);
     B.fwd.lerp(this.dir, 1 - Math.exp(-14 * dt)); B.up.copy(m.un); B.pos.lerp(m.p, 1 - Math.exp(-26 * dt)); if (B.pos.distanceTo(m.p) > 2) B.pos.copy(m.p);
-    if (this.hop > 0 || this.hv > 0) { this.hv -= 34 * dt; this.hop += this.hv * dt; if (this.hop <= 0) { this.hop = 0; this.hv = 0; B.squash = .78; this.g.snd.step(true); } B.pos.addScaledVector(m.un, 0); B.pose.y = this.hop; B.legMode = this.hop > .12 ? 'tuck' : 'walk'; } else { B.pose.y = damp(B.pose.y, 0, 20, dt); if (B.legMode === 'tuck') { B.legMode = 'walk'; } }
-    B.squash = damp(B.squash, 1, 10, dt); this.yaw -= ix * l * dt * 1.15 * (this.turning ? 0 : 1);
+    if (this.hop > 0 || this.hv > 0) { this.hv -= 34 * dt; this.hop += this.hv * dt; if (this.hop <= 0) { this.hop = 0; this.hv = 0; B.bounce(1.6); this.g.snd.step(true); } B.pose.y = this.hop; B.legMode = this.hop > .12 ? 'tuck' : 'walk'; } else { B.pose.y = damp(B.pose.y, 0, 20, dt); if (B.legMode === 'tuck') { B.legMode = 'walk'; } }
+    this.yaw -= ix * l * dt * 1.15 * (this.turning ? 0 : 1);
   }
-  jump(v = 7.5) { if (this.hop > 0) return false; this.hv = v; this.hop = .01; this.bug.squash = 1.12; this.g.snd.boing(1.5); return true; }
+  // the story walks Pip somewhere
+  auto(dt) { const m = this.m, B = this.bug, d = a.copy(this.goal).sub(m.p).setY(0).length(); this.gt = (this.gt || 0) + dt; const lim = this.goalFor || 4; if (d < .3 || this.gt > lim) { if (this.gt > lim && !this.goalFor) m.set(this.goal.x, this.goal.z); this.goal = null; this.goalFor = 0; this.gt = 0; this.sp = 0; return; } a.normalize(); m.tangent(a, a).normalize(); this.dir.lerp(a, 1 - Math.exp(-10 * dt)); m.tangent(this.dir, this.dir).normalize(); m.go(this.dir, Math.min(d, 6 * dt)); m.smooth(dt, 10); B.fwd.copy(this.dir); B.up.copy(m.un); B.pos.lerp(m.p, 1 - Math.exp(-26 * dt)); }
+  turnTo(p, dt) { a.copy(p).sub(this.pos); this.m.tangent(a, a); if (a.lengthSq() > .02) { this.dir.lerp(a.normalize(), 1 - Math.exp(-7 * dt)); this.m.tangent(this.dir, this.dir).normalize(); } }
+  // on somebody's back
+  hold(o, y, z) { const l = V(0, y, z), p = V(); this.mode = 'ride'; this.bug.legMode = 'sit'; this.seat = () => ({ p: o.bug.toW(l, p), f: o.bug.fwd, u: o.bug.up }); this.g.riding = null; }
+  riding(dt) { const s = this.seat?.(), B = this.bug; if (!s) return; B.pos.copy(s.p); B.up.copy(s.u); B.fwd.copy(s.f); this.dir.copy(s.f); B.pose.y = damp(B.pose.y, 0, 9, dt); B.legMode = 'sit'; this.speed = 0; const w = Math.atan2(s.f.x, s.f.z); let d = w - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.tt = this.turning ? 1.6 : Math.max(0, (this.tt || 0) - dt); if (!this.tt) this.yaw += d * (1 - Math.exp(-1.5 * dt)); }
+  drop(x, y) { this.mode = 'walk'; this.far = 1; this.deep = 1; this.bug.legMode = 'walk'; const z = -y; this.m.set(x, z); this.bug.pos.copy(this.m.p); this.bug.up.copy(this.m.un); this.dir.copy(this.bug.fwd); this.m.tangent(this.dir, this.dir).normalize(); this.bug.plant(); this.bug.bounce(2); this.g.riding = null; this.sp = 0; }
+  jump(v = 7.5) { if (this.hop > 0) return false; this.hv = v; this.hop = .01; this.bug.S.v_sq = 3; this.g.snd.boing(1.5); return true; }
   camera(dt, cam, inp) {
     const g = this.g, w = this.w, B = this.bug; this.yaw -= inp.dx * .0052; this.pitch = clamp(this.pitch + inp.dy * .0036, -.05, 1.25); this.turning = Math.abs(inp.dx) > .5; inp.dx = inp.dy = 0; if (inp.keys.has('q')) this.yaw += dt * 1.8; if (inp.keys.has('r')) this.yaw -= dt * 1.8;
-    const port = cam.aspect < 1, up = B.up, want = (port ? 8.6 : 7.4) * (1 + (inp.zoom || 0)) * (this.far ?? 1); a.copy(B.pos).addScaledVector(up, .95 + this.hop * .5); const kt = this.mode === 'ride' ? 14 : 9; this.tgt.lerp(a, 1 - Math.exp(-kt * dt)); if (this.tgt.distanceTo(a) > 6) this.tgt.copy(a);
+    const port = cam.aspect < 1, up = B.up, want = (port ? 10.6 : 9.4) * (1 + (inp.zoom || 0)) * (this.far ?? 1); a.copy(B.pos).addScaledVector(up, (port ? 2.1 : 1.6) + this.hop * .5); const kt = this.mode === 'ride' ? 14 : 9; this.tgt.lerp(a, 1 - Math.exp(-kt * dt)); if (this.tgt.distanceTo(a) > 6) this.tgt.copy(a);
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch); a.set(-Math.sin(this.yaw) * cp, sp, -Math.cos(this.yaw) * cp); const side = 1 - clamp(up.y); this.cu.lerp(up, 1 - Math.exp(-4 * dt)); const f = a.dot(this.cu); if (f < .42) { a.addScaledVector(this.cu, (.42 - f) * 1.25); a.normalize(); } if (side > .3) a.y += .12, a.normalize();
     // keep the lens out of the furniture
     let d = want; const h = w.ray(this.tgt, a, want + .6); if (h) d = Math.max(1.9, h.distance - .55); this.d = d < this.d ? damp(this.d, d, 16, dt) : damp(this.d, d, 2.2, dt); b.copy(this.tgt).addScaledVector(a, this.d); const near = w.closest(b, .7); if (near && near.distance < .6) { c.copy(b).sub(near.point); if (c.lengthSq() > 1e-6) b.addScaledVector(c.normalize(), .6 - near.distance); }
@@ -44,7 +52,7 @@ export class Player {
     // a story shot blends over the top of the ordinary camera
     if (this.shot) { this.sk = Math.min(1, this.sk + dt / (this.shot.in ?? .9)); this.last = this.shot; } else this.sk = Math.max(0, this.sk - dt / .8); const s = this.last, k = ss(0, 1, this.sk);
     if (s && k > 0) { const E = s.live ? s.live(dt) : s; const g1 = g.still ? 0 : .06, t = U.uTime.value; e.copy(E.eye); e.x += Math.sin(t * .31) * g1; e.y += Math.sin(t * .43) * g1; if (this.cutTo) { this.sk = 1; this.cutTo = false; } b.copy(this.eye).lerp(e, k); c.lerp(E.at, k); foc = lerp(foc, E.focus ?? e.distanceTo(E.at), k); fov = lerp(fov, (E.fov ?? 40) * (port ? 1.32 : 1), k); } else b.copy(this.eye);
-    cam.position.copy(b); cam.up.set(0, 1, 0); cam.lookAt(c); if (Math.abs(cam.fov - fov) > .01) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); g.post.focus.value = damp(g.post.focus.value, foc, 8, dt); this.lookAt = c;
-    a.copy(B.pos).addScaledVector(up, .6).project(cam); const W = g.post.w, H = g.post.h; e.copy(B.pos).applyMatrix4(cam.matrixWorldInverse); U.uSee.value.set((a.x * .5 + .5) * W, (a.y * .5 + .5) * H, s && k > .5 ? foc : -e.z, H);
+    cam.position.copy(b); cam.up.set(0, 1, 0); cam.lookAt(c); if (Math.abs(cam.fov - fov) > .01) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(); g.post.focus.value = damp(g.post.focus.value, foc * (this.deep || 1), 8, dt); this.lookAt = c;
+    a.copy(B.pos).addScaledVector(up, 1.1).project(cam); const W = g.post.w, H = g.post.h; e.copy(B.pos).applyMatrix4(cam.matrixWorldInverse); U.uSee.value.set((a.x * .5 + .5) * W, (a.y * .5 + .5) * H, s && k > .5 ? foc : -e.z, H);
   }
 }

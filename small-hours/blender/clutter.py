@@ -14,7 +14,7 @@ def clover(sd):
     g = np.random.default_rng(sd); h = 1.0; stv, stf = tube(curve([(0, 0, 0), (.06, .03, .5), (0, 0, h)], 6), [.035, .03, .03, .028, .025, .022], 5); parts = [(stv, stf, hexc('7fa04a'))]
     for k in range(3):
         a = k * 2.094 + .3; V, C = [(0, 0, h)], [hexc('8fbf5a')]; m = 14; out = [(math.sin(t) * .3 * (1 + .25 * math.cos(t)), .06 + .36 * (1 - math.cos(t)) * (1 - .13 * math.exp(-((t - math.pi) / .35) ** 2))) for t in np.linspace(.35, 2 * math.pi - .35, m)]
-        for s, c in ((.55, 'cfe39a'), (.68, '5d9a3a'), (1., '3f7f30')): V += [(x * s, y * s, h + .16 * y * s - .5 * (x * s) ** 2 - .05 * s) for x, y in out]; C += [hexc(c)] * m
+        for s, c in ((.55, '7fae4c'), (.68, '5d9a3a'), (1., '3f7f30')): V += [(x * s, y * s, h + .16 * y * s - .5 * (x * s) ** 2 - .05 * s) for x, y in out]; C += [hexc(c)] * m
         F = [(0, 1 + i, 2 + i) for i in range(m - 1)] + [(1 + r * m + i, 1 + (r + 1) * m + i, 2 + (r + 1) * m + i, 2 + r * m + i) for r in range(2) for i in range(m - 1)]; parts.append((np.array(V) @ rotm('Z', math.degrees(a)).T, F, np.array(C)))
     return jn(*parts)
 def pebble(sd, sub): V, F = rock(100 + sd, A(1, .85, .62), sub, .3); return V, F, mix(hexc('e8e0d4'), hexc('b0a698'), fbm(V, 3, 1.5))
