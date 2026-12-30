@@ -1,7 +1,7 @@
 """Printed things: can art, tins, matchbox, cassette, card, ruler, dial. All drawn here, all invented."""
-import os, math, numpy as np
+import os, sys, math, numpy as np
 from PIL import Image, ImageDraw, ImageFont
-FD = os.environ.get('SH_FONTS', '/tmp/claude-0/s/477237620054/scratchpad/fonts')
+FD = os.environ.get('SH_FONTS', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts'))
 F = lambda n, s: ImageFont.truetype(f'{FD}/{n}.ttf', s)
 def T(d, xy, t, f, fill, **k): d.text(xy, t, font=f, fill=fill, anchor=k.pop('anchor', 'mm'), **k)
 def moth(d, x, y, s, c, c2):
@@ -81,4 +81,4 @@ def sample(im, u, v):
     return (im[y0, x0] * (1 - fx) + im[y0, x1] * fx) * (1 - fy) + (im[y1, x0] * (1 - fx) + im[y1, x1] * fx) * fy
 if __name__ == '__main__':
     ims = [Image.fromarray((get(n, *a) * 255).astype(np.uint8)).resize((360, 240)) for n, a in (('soda', ()), ('beans', ()), ('matchbox', ()), ('cassette', ()), ('card', ()), ('cardback', ()), ('ruler', ()), ('dial', ()), ('crayon', ()), ('battery', ()), ('cap', (1,)), ('cap', (2,)))]
-    S = Image.new('RGB', (1440, 720)); [S.paste(m, (i % 4 * 360, i // 4 * 240)) for i, m in enumerate(ims)]; S.save('/tmp/claude-0/s/477237620054/scratchpad/labels.jpg')
+    S = Image.new('RGB', (1440, 720)); [S.paste(m, (i % 4 * 360, i // 4 * 240)) for i, m in enumerate(ims)]; S.save(sys.argv[1] if len(sys.argv) > 1 else 'labels.jpg')

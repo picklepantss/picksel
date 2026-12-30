@@ -66,5 +66,5 @@ L = pickle.load(open(f'{CACHE}/light.pkl', 'rb')); import cv2; RNG = dict(sky=1.
 def dn(a, h): s = np.sqrt(np.clip(a, 0, None)).astype(np.float32); g = cv2.bilateralFilter(s, 7, h, 2.0); return cv2.bilateralFilter(g, 5, h * .6, 1.5) ** 2
 for k, v in L.items():
     e = lambda nm, h: np.sqrt(np.clip(dn(v[nm], h) / RNG[nm], 0, 1)); D = np.dstack([e('sky', .12), e('suni', .12), e('sund', .1)]); Nt = np.dstack([e('bulb', .1), e('fairy', .12), e('moon', .1)]); jpg('lmD' + k, (D * 255).astype(np.uint8), 90); jpg('lmN' + k, (Nt * 255).astype(np.uint8), 90)
-open(f'{OUT}/world.bin', 'wb').write(buf.getvalue()); json.dump(man, open(f'{OUT}/world.json', 'w'), separators=(',', ':'))
+import gzip; open(f'{OUT}/world.bin', 'wb').write(gzip.compress(buf.getvalue(), 9, mtime=0)); json.dump(man, open(f'{OUT}/world.json', 'w'), separators=(',', ':'))
 for f in sorted(os.listdir(OUT)): print(f, os.path.getsize(f'{OUT}/{f}') // 1024, 'KB')
