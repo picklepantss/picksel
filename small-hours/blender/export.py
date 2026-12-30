@@ -1,4 +1,4 @@
-"""Pack caches into the files the game loads: one binary, one manifest, a handful of textures."""
+"""Pack caches into the files the game loads: the shapes, one manifest, a handful of textures."""
 import os, sys, json, pickle, numpy as np, io
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); CACHE = os.environ['SH_CACHE']; OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets'); os.makedirs(OUT, exist_ok=True)
@@ -66,5 +66,5 @@ L = pickle.load(open(f'{CACHE}/light.pkl', 'rb')); import cv2; RNG = dict(sky=1.
 def dn(a, h): s = np.sqrt(np.clip(a, 0, None)).astype(np.float32); g = cv2.bilateralFilter(s, 7, h, 2.0); return cv2.bilateralFilter(g, 5, h * .6, 1.5) ** 2
 for k, v in L.items():
     e = lambda nm, h: np.sqrt(np.clip(dn(v[nm], h) / RNG[nm], 0, 1)); D = np.dstack([e('sky', .12), e('suni', .12), e('sund', .1)]); Nt = np.dstack([e('bulb', .1), e('fairy', .12), e('moon', .1)]); jpg('lmD' + k, (D * 255).astype(np.uint8), 90); jpg('lmN' + k, (Nt * 255).astype(np.uint8), 90)
-import gzip; open(f'{OUT}/world.bin', 'wb').write(gzip.compress(buf.getvalue(), 9, mtime=0)); json.dump(man, open(f'{OUT}/world.json', 'w'), separators=(',', ':'))
+import base64; raw = buf.getvalue(); ST = 3 << 18; rows = [json.dumps(dict(part=i // ST, bytes=len(raw[i:i + ST]), data=base64.b64encode(raw[i:i + ST]).decode()), separators=(',', ':')) for i in range(0, len(raw), ST)]; open(f'{OUT}/shapes.json', 'w').write('[\n' + ',\n'.join(rows) + '\n]\n'); json.dump(man, open(f'{OUT}/world.json', 'w'), separators=(',', ':'))
 for f in sorted(os.listdir(OUT)): print(f, os.path.getsize(f'{OUT}/{f}') // 1024, 'KB')

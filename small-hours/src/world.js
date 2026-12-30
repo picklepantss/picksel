@@ -6,17 +6,17 @@ const { U } = G, AT = { i2: Int16Array, i1: Int8Array, u1: Uint8Array, u2: Uint1
 export const P = (x, y, z = 0) => new T.Vector3(x, z, -y);              // layout coordinates (north is +y) -> scene
 export const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, ss = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 
-// the world travels gzipped; a server may already have unpacked it on the way
-async function unzip(b) {
-  const h = new Uint8Array(await b.slice(0, 2).arrayBuffer()); if (h[0] !== 0x1f || h[1] !== 0x8b) return b.arrayBuffer();
-  if (typeof DecompressionStream === 'undefined') throw Object.assign(Error('needs DecompressionStream'), { old: true });
-  return new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+// the shapes travel as JSON, one base64 record per line, and are joined back into one block of numbers
+function unpack(rows) {
+  const out = new Uint8Array(rows.reduce((n, r) => n + r.bytes, 0)); let o = 0;
+  for (const r of rows) { if (Uint8Array.fromBase64) out.set(Uint8Array.fromBase64(r.data), o); else { const t = atob(r.data); for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); } o += r.bytes; r.data = null; }
+  return out.buffer;
 }
 export async function load(base, onP) {
-  const names = ['albA', 'albB', 'albG', 'lmDA', 'lmDB', 'lmDG', 'lmNA', 'lmNB', 'lmNG', 'soilc', 'soiln', 'skyD', 'skyN', 'bugs'], files = [...names.map(n => n + '.jpg'), 'wings.png', 'world.json', 'world.bin'], tot = {}, got = {}; const report = () => { let a = 0, b = 0; for (const f of files) { a += got[f] || 0; b += tot[f] || SIZES[f] || 4e5; } onP(Math.min(a / b, 1)); };
-  const SIZES = { 'world.bin': 8e6, 'bugs.jpg': 2e6, 'soiln.jpg': 7e5, 'albA.jpg': 6e5, 'world.json': 9e4, 'skyD.jpg': 8e4, 'skyN.jpg': 6e4 };   // for an honest loading bar
+  const names = ['albA', 'albB', 'albG', 'lmDA', 'lmDB', 'lmDG', 'lmNA', 'lmNB', 'lmNG', 'soilc', 'soiln', 'skyD', 'skyN', 'bugs'], files = [...names.map(n => n + '.jpg'), 'wings.png', 'world.json', 'shapes.json'], tot = {}, got = {}; const report = () => { let a = 0, b = 0; for (const f of files) { a += got[f] || 0; b += tot[f] || SIZES[f] || 4e5; } onP(Math.min(a / b, 1)); };
+  const SIZES = { 'shapes.json': 23.3e6, 'bugs.jpg': 2e6, 'soiln.jpg': 7e5, 'albA.jpg': 6e5, 'world.json': 9e4, 'skyD.jpg': 8e4, 'skyN.jpg': 6e4 };   // for an honest loading bar
   const get = async f => { for (let k = 0; ; k++) try { const r = await fetch(base + f); if (!r.ok) throw Error(f + ' ' + r.status); if (!r.body) return new Blob([await r.arrayBuffer()]); const rd = r.body.getReader(), parts = []; got[f] = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[f] += value.length; report(); } tot[f] = got[f]; return new Blob(parts); } catch (e) { if (k > 2) throw e; await new Promise(r => setTimeout(r, 600 * (k + 1))); } };
-  const out = {}; await Promise.all(files.map(async f => { const b = await get(f), k = f.split('.')[0]; if (f.endsWith('json')) out.man = JSON.parse(await b.text()); else if (f.endsWith('bin')) out.bin = await unzip(b); else out[k] = await createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).catch(() => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.translate(0, c.height); g.scale(1, -1); g.drawImage(i, 0, 0); ok(c); }; i.onerror = no; i.src = URL.createObjectURL(b); })); }));
+  const out = {}; await Promise.all(files.map(async f => { const b = await get(f), k = f.split('.')[0]; if (f === 'world.json') out.man = JSON.parse(await b.text()); else if (f === 'shapes.json') out.bin = unpack(JSON.parse(await b.text())); else out[k] = await createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).catch(() => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.translate(0, c.height); g.scale(1, -1); g.drawImage(i, 0, 0); ok(c); }; i.onerror = no; i.src = URL.createObjectURL(b); })); }));
   return out;
 }
 
